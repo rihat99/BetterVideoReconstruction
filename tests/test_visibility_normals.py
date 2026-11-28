@@ -1,50 +1,77 @@
-"""Vertex-normal accumulation must land each face normal on that face's vertices.
+"""The two places where a body's vertex normals decide what a camera sees: the chamfer term's visible vertices
+(``bvr.terms.visual.chamfer``) and the scale ruler's front vertices (``bvr.stages.estimate_scale``).
 
-A regression guard for the indexing bug where the per-face contributions were
-stacked in block order (`cat([fn, fn, fn])`) while the scatter indices were in
-per-face-vertex order (`faces.reshape(-1)`), scrambling normals by ~88°.
+The oracle is geometric: a camera in front of a body sees the half of it nearer to the camera. Faces wound the wrong
+way at either call site turn every normal around, and the camera would see the far half. The normals themselves are
+BetterHuman's ``core.vertex_normals``, tested there against hand-worked and analytic normals.
 """
 
 from __future__ import annotations
 
+import math
+
+import better_human as bh
+import numpy as np
 import torch
-from better_human.core import vertex_normals
+
+from bvr import body, camera
+from bvr.stages import estimate_scale
+from bvr.terms import objective, visual
+
+#: A camera on the world's z axis, 3 m from the origin, looking back at it (rows: image right, image down, forward).
+FRONT_CAMERA = torch.tensor(
+    [[[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 3.0], [0.0, 0.0, 0.0, 1.0]]]
+)
 
 
-def _reference_vertex_normals(vertices: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
-    """Obvious per-face accumulation loop — independent of the vectorized code."""
-    normals = torch.zeros_like(vertices)
-    for face in faces:
-        v0, v1, v2 = vertices[face[0]], vertices[face[1]], vertices[face[2]]
-        fn = torch.cross(v1 - v0, v2 - v0, dim=-1)  # magnitude ∝ area
-        for vi in face:
-            normals[vi] += fn
-    return normals / normals.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_camera_sees(human: bh.HumanModel):
+    """A body at rest, the camera in front: its own vertices nearer to the camera than the median explain the view
+    better than the farther ones, because only vertices facing the camera are matched (3.4 times better here)."""
+    q = torch.zeros(1, 1, human.model.nq)
+    q[..., 6::4] = 1.0  # unit quaternions: the body at rest at the origin
+    state = objective.posed(body.bake(human, torch.zeros(1, 10)), q)
+    vertices = state.vertices[0, 0]
+    depth = camera.to_camera(vertices[None, None], FRONT_CAMERA)[0, 0, :, 2]
+    near = depth < depth.median()
+    losses = []
+    for half in (near, ~near):
+        cloud = vertices[half][None, None]
+        term = visual.chamfer(
+            human,
+            cloud,
+            torch.ones(cloud.shape[:3], dtype=torch.bool),
+            (FRONT_CAMERA, torch.eye(3)[None]),
+            sat_m=1.0,
+            vertex_subsample=500,
+            emphasis_lo=1.0,
+            emphasis_hi=1.0,
+            emphasis_radius=0.1,
+            chunk=1,
+        )
+        losses.append(term(state).item())
+    assert losses[0] < losses[1]
 
 
-def test_vertex_normals_match_reference_on_tetrahedron():
-    # Every vertex touches 3 faces with distinct normals, so a scrambled
-    # accumulation cannot accidentally agree with the correct one.
-    vertices = torch.tensor(
-        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        dtype=torch.float32,
-    )
-    faces = torch.tensor([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], dtype=torch.long)
-
-    got = vertex_normals(vertices[None], faces)[0]
-    expected = _reference_vertex_normals(vertices, faces)
-
-    assert torch.allclose(got, expected, atol=1e-5)
-
-
-def test_vertex_normals_of_a_flat_ccw_quad_point_up():
-    # Two CCW triangles in the z=0 plane → every vertex normal is +z.
-    vertices = torch.tensor(
-        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]],
-        dtype=torch.float32,
-    )
-    faces = torch.tensor([[0, 1, 2], [1, 3, 2]], dtype=torch.long)
-
-    normals = vertex_normals(vertices[None], faces)[0]
-
-    assert torch.allclose(normals, torch.tensor([0.0, 0.0, 1.0]).expand(4, 3), atol=1e-5)
+def test_the_scale_ruler_reads_the_side_of_the_body_that_faces_the_camera(human: bh.HumanModel):
+    """A body 3 m in front of the camera, turned to face it, against a wall of depth points at 3 m that fills the
+    image: the side facing the camera lies in front of the wall, so its log-depth ratio to the wall is negative
+    (-0.012 here); the far side lies behind it."""
+    height, width, focal, depth = 64, 48, 60.0, 3.0
+    pose = {name: np.zeros((1, 1, size), np.float32) for name, size in (("body_pose", 63), ("left_hand_pose", 45))}
+    smplx = {
+        **pose,
+        "right_hand_pose": pose["left_hand_pose"],
+        "betas": np.zeros((1, 1, 10), np.float32),
+        "global_orient": np.array([[[math.pi, 0.0, 0.0]]], np.float32),  # head up in the image, face to the camera
+        "transl": np.array([[[0.0, 0.0, depth]]], np.float32),
+    }
+    v, u = np.mgrid[:height, :width]
+    wall = np.stack(((u - width / 2) * depth / focal, (v - height / 2) * depth / focal, np.full(u.shape, depth)), -1)
+    count = height * width
+    points = {"points": wall.reshape(-1, 3), "confidence": np.ones(count), "obj_id": np.zeros(count)}
+    clouds = estimate_scale.Clouds({**points, "frame_id": np.zeros(count)}, np.zeros(1), np.eye(4)[None])
+    normalized = np.array([[[focal / width, 0.0, 0.5], [0.0, focal / height, 0.5], [0.0, 0.0, 1.0]]])
+    transform = {"vggt_height": height, "vggt_width": width, "intrinsics": normalized}
+    options = {"min_inlier_verts": 50, "conf_drop_q": 0.3}
+    logs, weights = estimate_scale._ruler(human, smplx, np.ones((1, 1), bool), clouds, transform, options)
+    assert weights[0, 0] > 0 and logs[0, 0] < 0
