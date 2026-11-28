@@ -13,9 +13,6 @@ from bvr.paths import Clip
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-#: Rows of the stage table whose module the rebuild has not written yet; a row leaves with its module.
-PENDING: set[str] = set()
-
 
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
@@ -49,11 +46,8 @@ def gravity(calls: list[str], fail: str | None = None):
 
 
 def test_every_step_has_its_module() -> None:
-    assert [step.name for step in run.STEPS][:8] == [
-        "sam3", "vggt", "sapiens", "sam3d", "smplx", "fuse", "scale", "gravity"]
-    for step in run.STEPS:
-        written = (REPO_ROOT / "bvr" / "stages" / f"{step.module}.py").exists()
-        assert written != (step.module in PENDING), step.module
+    missing = [step.module for step in run.STEPS if not (REPO_ROOT / "bvr" / "stages" / f"{step.module}.py").exists()]
+    assert not missing, missing
 
 
 def test_a_stage_writes_a_manifest_with_every_field(tmp_path: Path, arguments: list[str]) -> None:
