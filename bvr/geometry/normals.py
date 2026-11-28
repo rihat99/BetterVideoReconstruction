@@ -54,31 +54,22 @@ def estimate_point_normals(
 
 def load_scene_cloud(
     sc: dict,                      # loaded geometry/scene.npz arrays
-    camera_centers: torch.Tensor,  # (T, 3) world camera centers (fallback orientation)
     *,
     conf_drop_q: float,
-    k: int,
     device,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """``(points, normals, confidence)`` from a scene.npz dict, confidence-gated.
 
     Drops the lowest ``conf_drop_q`` fraction of points by VGGT confidence (the
-    raw scale is arbitrary, hence a quantile). Normals come from the ``normals``
-    fuse stored (subset with the same mask, so they stay index-aligned); for
-    artifacts written before fuse saved normals they are PCA-estimated here with
-    :func:`estimate_point_normals`.
+    raw scale is arbitrary, hence a quantile). Normals are the ``normals`` fuse
+    stored, subset with the same mask so they stay index-aligned.
     """
     pts = torch.as_tensor(sc["points"], dtype=torch.float32, device=device)
     conf = torch.as_tensor(sc["confidence"], dtype=torch.float32, device=device)
-    normals = sc.get("normals")
-    if normals is not None:
-        normals = torch.as_tensor(normals, dtype=torch.float32, device=device)
+    normals = torch.as_tensor(sc["normals"], dtype=torch.float32, device=device)
     if conf_drop_q > 0.0 and conf.numel():
         keep = conf >= torch.quantile(conf, conf_drop_q)
-        pts, conf = pts[keep], conf[keep]
-        normals = normals[keep] if normals is not None else None
-    if normals is None:
-        normals = estimate_point_normals(pts, camera_centers, k=k)
+        pts, conf, normals = pts[keep], conf[keep], normals[keep]
     return pts, normals, conf
 
 

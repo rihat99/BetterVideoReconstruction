@@ -37,8 +37,8 @@ class Evidence:
         self.time = motion.Time(float(transform["fps"]))
         self.image_size = self.tensor([int(transform["image_width"]), int(transform["image_height"])])
         self.scene = scene.Scene(*load_scene_cloud(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), camera.centers(self.cameras[0]),
-            conf_drop_q=config["penetration"]["conf_drop_q"], k=config["penetration"]["normal_k"], device=device))
+            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), conf_drop_q=config["penetration"]["conf_drop_q"],
+            device=device))
         self.keypoints = files.load_npz(clip.find(paths.SAPIENS_POSE), "bvr-keypoints")
         tracked = start["valid_mask"].astype(bool)
         self.people = np.flatnonzero(tracked.any(axis=1) & np.isin(start["object_ids"], self.keypoints["object_ids"]))
@@ -69,26 +69,35 @@ class Evidence:
             time=self.time, attraction=attraction, config=self.config, **more)
 
     def scene_refresh(self, identity: bh.Identity, labels: torch.Tensor | None = None):
-        """A phase's ``on_start``: the scene candidates around the standing body and, given ``labels``, the patches."""
-        prune = {key: self.config["penetration"][key] for key in ("prune_margin_m", "max_candidates")}
-        patch = {key: self.config["contact_acquisition"][key] for key in ("radius_px", "patch_k", "conf_thresh")}
-
-        def on_start(problem: optim.Problem, x: dict[str, torch.Tensor]) -> tuple[dict, dict]:
-            state = objective.posed(identity, x["q"])
-            data = {"scene": scene.candidates(self.scene, objective.reach(state), self.tracked, **prune)}
-            if labels is not None:
-                data["patches"] = scene.patches(
-                    self.scene, body.contact_frames(state), labels, self.cameras, self.image_size, **patch)
-                log.info("contact patches: %d of %d labelled contacts resolved",
-                         len(data["patches"].person), int(labels.sum()))
-            return x, data
-        return on_start
+        """A phase's ``on_start`` on this clip's scene and cameras (:func:`scene_refresh`)."""
+        return scene_refresh(identity, self.scene, self.tracked, self.cameras, self.image_size, self.config, labels)
 
     def header(self, start: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         """The arrays every body file of the clip carries beside the bodies."""
         width, height = self.image_size.tolist()
         return {"object_ids": start["object_ids"], "valid_mask": start["valid_mask"],
                 "fps": np.float32(self.time.fps), "video_width": np.int32(width), "video_height": np.int32(height)}
+
+
+def scene_refresh(identity: bh.Identity, cloud: scene.Scene, tracked: torch.Tensor, cameras: camera.Cameras,
+                  image_size: torch.Tensor, config: dict, labels: torch.Tensor | None = None):
+    """A phase's ``on_start``: the scene candidates around the standing body and, given ``labels``, the patches.
+
+    ``tracked (P, T)`` are the people's tracked frames, ``image_size`` the frame's (width, height) in pixels and
+    ``labels (P, T, F)`` the contact labels whose patches on ``cloud`` the ``cameras`` see.
+    """
+    prune = {key: config["penetration"][key] for key in ("prune_margin_m", "max_candidates")}
+    patch = {key: config["contact_acquisition"][key] for key in ("radius_px", "patch_k", "conf_thresh")}
+
+    def on_start(problem: optim.Problem, x: dict[str, torch.Tensor]) -> tuple[dict, dict]:
+        state = objective.posed(identity, x["q"])
+        data = {"scene": scene.candidates(cloud, objective.reach(state), tracked, **prune)}
+        if labels is not None:
+            data["patches"] = scene.patches(cloud, body.contact_frames(state), labels, cameras, image_size, **patch)
+            log.info("contact patches: %d of %d labelled contacts resolved",
+                     len(data["patches"].person), int(labels.sum()))
+        return x, data
+    return on_start
 
 
 def adam(name: str, iterations: int, config: dict, **phase) -> optim.Phase:

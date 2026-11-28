@@ -76,20 +76,30 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         fitted = dynamics.under_gravity(body.bake(human, tensor(start["betas"])[people]), tensor(down))
         physics = {"edges": edges[people], "held": held[people], "tracked": evidence.tracked, "time": time,
                    "multipliers": config["torque_multipliers"]}
-        weights, iterations = options["weights"], options["iterations"]
-        forces_alone = optim.Problem({"activation": activation[people]})
-        dynamics.register(forces_alone, fitted, **physics, fixed=objective.posed(fitted, q[people]))
-        warm = optim.run(forces_alone, [fit.lbfgs(
-            "forces", iterations["forces"], config, history=options["forces_history"],
-            gradient_tolerance=options["gradient_tolerance"],
-            weights={name: weights[name] for name in dynamics.TERMS})]).x["activation"]
+        warm = warm_forces(fitted, q[people], physics, config)
         problem = evidence.problem(fitted, q[people], config["contact_attraction"], variables={"activation": warm})
         dynamics.register(problem, fitted, **physics)
-        result = optim.run(problem.with_(data={"labels": held[people]}), [
-            fit.lbfgs("joint", iterations["joint"], config, weights=weights, on_start=evidence.scene_refresh(fitted))])
+        result = optim.run(problem.with_(data={"labels": held[people]}), [fit.lbfgs(
+            "joint", options["iterations"]["joint"], config, weights=options["weights"],
+            on_start=evidence.scene_refresh(fitted))])
         q[people], activation[people] = objective.posed(fitted, result.x["q"]).q, result.x["activation"]
 
     save(clip, start, identity, q, activation, edges, held, down, time)
+
+
+def warm_forces(identity: bh.Identity, q: torch.Tensor, physics: dict, config: dict) -> torch.Tensor:
+    """The solve ``forces``: activations ``(P, T, F, 4)`` that carry the bodies of ``identity`` at ``q (P, T, 211)``.
+
+    The pose is held and the forces start at zero. ``physics`` is what :func:`bvr.terms.dynamics.register` takes
+    besides the problem and the identity; the solve is ``[stages.kindyn_1]``'s.
+    """
+    options = config["stages"]["kindyn_1"]
+    problem = optim.Problem({"activation": q.new_zeros(*physics["held"].shape, 4)})
+    dynamics.register(problem, identity, **physics, fixed=objective.posed(identity, q))
+    return optim.run(problem, [fit.lbfgs(
+        "forces", options["iterations"]["forces"], config, history=options["forces_history"],
+        gradient_tolerance=options["gradient_tolerance"],
+        weights={name: options["weights"][name] for name in dynamics.TERMS})]).x["activation"]
 
 
 def save(clip: paths.Clip, start: dict[str, np.ndarray], identity: bh.Identity, q: torch.Tensor,
@@ -101,18 +111,10 @@ def save(clip: paths.Clip, start: dict[str, np.ndarray], identity: bh.Identity, 
     the clip's gravity ``down (3,)``; ``edges`` and ``held`` the pyramids and labels the forces were solved with.
     """
     human, tracked = identity.human, torch.as_tensor(start["valid_mask"].astype(bool), device=q.device)
-    state = objective.posed(identity, q)
-    velocity = motion.velocity(human.model, time)(state.q)
-    weight = dynamics.weight(identity)
-    forces = dynamics.cone_forces(activation, edges, weight)
-    # Where the stencil reads an untracked frame, inverse dynamics differences a pose that was never fitted.
-    stencil = dynamics.stencil_rows(time, tracked)
-    torques = dynamics.torques(state, velocity, time.difference(velocity), forces, time=time) * stencil[..., None]
+    state, weight = objective.posed(identity, q), dynamics.weight(identity)
     counted = dynamics.counted_rows(time, tracked, held)
-    root = torques[..., :6] * counted[..., None]
-    # One size per joint: the root's six rows, then three rows for each of the other joints.
-    sizes = torch.cat((torques[..., :6].norm(dim=-1, keepdim=True),
-                       torques[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)), dim=-1) * counted[..., None]
+    forces, torques, root, sizes = dynamics.readout(state, activation, edges, time=time, tracked=tracked,
+                                                    counted=counted)
     parents = torch.as_tensor(np.array(human.contact_frames.parent_joints), device=q.device)
     joints = len(human.spec.joint_names)
     trust = confidence.force_confidence(root.cpu().numpy(), forces.cpu().numpy(), counted.cpu().numpy(),

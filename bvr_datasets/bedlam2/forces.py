@@ -116,13 +116,8 @@ def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weigh
         options["iterations"]["forces"], name="forces", weights=weights,
         free={"q": torch.zeros(model.nq, dtype=torch.bool, device=device)})])
 
-    with torch.no_grad():
-        forces = dynamics.cone_forces(result.x["activation"], edges, weight)
-        velocity = motion.velocity(model, time)(state.q)
-        torques = dynamics.torques(state, velocity, time.difference(velocity), forces, time=time)
-    root = torques[..., :6] * rows[..., None]
-    sizes = torch.cat((torques[..., :6].norm(dim=-1, keepdim=True),
-                       torques[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)), dim=-1) * rows[..., None]
+    forces, torques, root, sizes = dynamics.readout(state, result.x["activation"], edges, time=time,
+                                                    tracked=tracked, counted=rows)
     parents = torch.as_tensor(human.contact_frames.parent_joints, device=device)
     joints = len(human.spec.joint_names)
 

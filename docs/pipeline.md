@@ -8,7 +8,7 @@ config tables it reads, and the files it reads and writes.
 
 | step | module (`bvr/stages/`) | what it does | writes |
 |---|---|---|---|
-| `sam3` | `track_sam3` | finds the people on frame 0 from a text prompt (or a box, mask or points) and tracks their masks | `sam3/` |
+| `sam3` | `track_sam3` | finds the people on frame 0 from a text prompt (or a prompts file of boxes, masks or points) and tracks their masks | `sam3/` |
 | `vggt` | `estimate_camera_vggt` | one forward of VGGT-Omega over the clip: a camera and a depth map per frame, right up to one unknown scale | `vggt/` |
 | `sapiens` | `estimate_sapiens` | Sapiens2 keypoints in every person's box | `sapiens/pose.npz` |
 | `sam3d` | `estimate_body_sam3d` | SAM 3D Body: an MHR body per person and frame, with VGGT's intrinsics | `sam3d/params.npz` |

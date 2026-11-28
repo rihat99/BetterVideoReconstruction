@@ -22,6 +22,9 @@ signals exist — the residual comes from its force witness).
 from __future__ import annotations
 
 import numpy as np
+import torch
+
+from bvr import camera
 
 
 def cam_motion_ratio(extrinsics: np.ndarray, scene_points: np.ndarray) -> float:
@@ -30,18 +33,16 @@ def cam_motion_ratio(extrinsics: np.ndarray, scene_points: np.ndarray) -> float:
     A hallucinated dolly reads ≫ 0 (high_jump: 1.3); a static camera ~0. Scale
     invariant — both lengths live in the same (possibly up-to-scale) world.
     """
-    ext = np.asarray(extrinsics, np.float64)
-    R, t = ext[:, :3, :3], ext[:, :3, 3]
-    cam = -np.einsum("nij,ni->nj", R, t)
+    cam = camera.centers(torch.as_tensor(extrinsics, dtype=torch.float64)).numpy()
     spread = float(np.linalg.norm(cam - cam.mean(0), axis=1).max()) * 2.0
     depth = float(np.median(np.linalg.norm(
         np.asarray(scene_points, np.float64) - cam.mean(0), axis=1)))
     return spread / max(depth, 1e-9)
 
 
-def smear_stats(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarray,
-                extrinsics: np.ndarray) -> tuple[float, float]:
-    """(median smear, fraction above 2.5) over all measurable (person, frame) clouds.
+def smear_median(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarray,
+                 extrinsics: np.ndarray) -> float:
+    """The median smear over all measurable (person, frame) clouds; NaN where none is measurable.
 
     Grouped per person, matching how the scale stage measures smear: pooling two
     people into one frame cloud would read their body separation as smear when it
@@ -49,15 +50,13 @@ def smear_stats(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarr
     """
     from .depth_smear import alongray_smear
 
-    ext = np.asarray(extrinsics, np.float64)
-    R, t = ext[:, :3, :3], ext[:, :3, 3]
-    cam = -np.einsum("nij,ni->nj", R, t)
+    cam = camera.centers(torch.as_tensor(extrinsics, dtype=torch.float64)).numpy()
     pts = np.asarray(human_points)
     fr = np.asarray(frame_id, np.int64)
     oid = np.asarray(obj_id, np.int64)
     if not pts.shape[0]:
-        return float("nan"), float("nan")
-    key = oid * np.int64(ext.shape[0]) + fr
+        return float("nan")
+    key = oid * np.int64(len(cam)) + fr
     order = np.argsort(key, kind="stable")
     pts, fr, key = pts[order], fr[order], key[order]
     starts = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
@@ -66,8 +65,8 @@ def smear_stats(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarr
               for i in range(starts.size)]
     smears = np.asarray([s for s in smears if np.isfinite(s)])
     if not smears.size:
-        return float("nan"), float("nan")
-    return float(np.median(smears)), float((smears > 2.5).mean())
+        return float("nan")
+    return float(np.median(smears))
 
 
 def quality_flag(cam_ratio: float, res_before_bw: float, smear_med: float, *,

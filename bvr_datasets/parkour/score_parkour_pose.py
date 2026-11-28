@@ -59,7 +59,6 @@ ROWS = {
     "+ forces": (paths.KINDYN_1, "bvr-kindyn"),
 }
 MEASURED = "+ forces, measured contacts"
-POSE_FIELDS = ("global_orient", "body_pose", "transl", "left_hand_pose", "right_hand_pose")
 
 
 def predicted_joints(human: bh.HumanModel, path: Path, format: str) -> tuple[np.ndarray, np.ndarray]:
@@ -70,7 +69,7 @@ def predicted_joints(human: bh.HumanModel, path: Path, format: str) -> tuple[np.
     tensor = lambda array: torch.as_tensor(np.array(array, np.float32))  # noqa: E731
     with torch.no_grad():
         identity, q, _ = bh.from_classic(human, bh.families.SMPLXClassic(
-            betas=tensor(betas), **{name: tensor(saved[name][0]) for name in POSE_FIELDS}))
+            betas=tensor(betas), **{name: tensor(saved[name][0]) for name in body.POSE_FIELDS}))
         joints = identity.forward(q).joint_translations.numpy().astype(np.float64)
     columns = [human.spec.joint_names.index(CORRESPONDENCE[name]) for name in CORRESPONDENCE]
     return joints[:, columns], np.asarray(saved["valid_mask"][0], bool)

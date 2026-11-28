@@ -48,7 +48,7 @@ def combine_log_scales(
     frame_log: np.ndarray,
     frame_weight: np.ndarray,
     *,
-    mad_k: float = 3.0,
+    mad_k: float,
 ) -> dict:
     """Confidence-weighted robust mean of per-frame log-scales → one global scale.
 

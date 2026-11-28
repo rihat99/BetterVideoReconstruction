@@ -114,14 +114,9 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
     tracked = stored["valid_mask"].astype(bool)
     if "q" in stored:
         q, betas = stored["q"], stored["betas"]
-    else:   # classic parameters per frame, in the camera: one shape per person, the mean over the tracked frames
-        betas = (np.where(tracked[..., None], stored["betas"], 0.0).sum(1) / np.maximum(tracked.sum(1), 1)[:, None])
-        fields = ("global_orient", "transl", "body_pose", "left_hand_pose", "right_hand_pose")
+    else:   # classic parameters per frame, in the camera
         with torch.no_grad():
-            _, q, _ = bh.from_classic(human, bh.families.SMPLXClassic(
-                betas=torch.as_tensor(betas, dtype=torch.float32)[:, None],
-                **{name: torch.as_tensor(np.nan_to_num(stored[name])) for name in fields}))
-            q = body.to_world(q, torch.as_tensor(extrinsics)).numpy()
+            betas, q = (part.numpy() for part in body.from_classic(human, stored, tracked, torch.as_tensor(extrinsics)))
 
     labelled = path.parents[1] / labels if labels else None
     contact = forces = None
@@ -134,16 +129,9 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
             forces = labels_file["frame_forces" if labelled == path else "frame_force"]
         else:
             log.warning("%s: other people or contact frames than its body; drawn without labels", labelled)
-    return Bodies(q=_held(np.asarray(q, np.float32), tracked), betas=np.asarray(betas, np.float32), tracked=tracked,
+    # A stored untracked frame may hold zero quaternions, which pose to NaN.
+    return Bodies(q=body.held(np.asarray(q, np.float32), tracked), betas=np.asarray(betas, np.float32), tracked=tracked,
                   object_ids=stored["object_ids"], contact=contact, forces=forces, torques=stored.get("joint_torques"))
-
-
-def _held(q: np.ndarray, tracked: np.ndarray) -> np.ndarray:
-    """``q (P, T, nq)`` with each untracked frame replaced by its person's nearest tracked frame: a stored untracked
-    frame may hold zero quaternions, which pose to NaN."""
-    steps = np.arange(tracked.shape[1])
-    distance = np.abs(steps[:, None] - np.where(tracked[:, None, :], steps, np.inf))
-    return np.take_along_axis(q, distance.argmin(axis=-1)[..., None], axis=1)
 
 
 def _human_points(path: Path, frames: int, cap: int) -> tuple[list[np.ndarray], list[np.ndarray]]:

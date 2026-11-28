@@ -24,7 +24,7 @@ import better_human as bh
 import numpy as np
 import torch
 
-from bvr import body, camera, files, paths, run
+from bvr import body, files, paths, run
 from bvr.contacts import confidence, detector, labels, witness
 from bvr.geometry import quality
 from bvr.geometry.normals import load_scene_cloud
@@ -60,9 +60,7 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
     static = files.load_npz(clip.find(paths.SCENE), "bvr-scene")
     down = files.load_npz(clip.find(paths.GRAVITY), "bvr-gravity")["gravity_world"]
     time = motion.Time(float(transform["fps"]))
-    cloud = scene.Scene(*load_scene_cloud(
-        static, camera.centers(tensor(transform["extrinsics"])), conf_drop_q=options["conf_drop_q"],
-        k=options["normal_k"], device=device))
+    cloud = scene.Scene(*load_scene_cloud(static, conf_drop_q=options["conf_drop_q"], device=device))
 
     tracked, drift = fitted["valid_mask"].astype(bool), tensor(fitted["drift_pre"])
     identity = dynamics.under_gravity(body.bake(human, tensor(fitted["betas"])), tensor(down))
@@ -145,7 +143,7 @@ def _smear(clip: paths.Clip, extrinsics: np.ndarray) -> float:
     if "smear_median" in scale:
         return float(scale["smear_median"])
     points = files.load_npz(clip.find(paths.HUMAN), "bvr-human-points")
-    return quality.smear_stats(points["points"], points["frame_id"], points["obj_id"], extrinsics)[0]
+    return quality.smear_median(points["points"], points["frame_id"], points["obj_id"], extrinsics)
 
 
 if __name__ == "__main__":

@@ -16,11 +16,7 @@ text = "person"             # grounding prompt for frame-0 detection
 top_k = 0                   # max detections per text prompt; 0 keeps all
 confidence = 0.5            # grounding confidence threshold
 min_area_frac = 0.01        # minimum grounded-mask fraction of the image
-bbox = []                   # optional frame-0 xyxy prompt (px); empty uses the text prompt
-mask = ""                   # optional frame-0 mask path; empty disables
-points = []                 # optional point prompts as ["X,Y,+", "X,Y,-"]
-prompts = ""                # optional multi-prompt JSON path; empty disables
-label = ""                  # optional single-object display label; empty uses text
+prompts = ""                # optional prompts JSON path: a box, mask, points or text per object; empty uses text
 part_length = 200           # frames per propagation part
 overlay = true              # render sam3/mask_overlay.mp4
 fps = ""                    # overlay rate; empty uses the source's
@@ -30,7 +26,6 @@ checkpoint = ""             # SAM 3 checkpoint path; empty uses the Hugging Face
 max_frames = 500            # a longer clip stops the step: raise this (about 0.076 GB of GPU memory a frame) or trim it
 image_resolution = 512      # model input resolution (px)
 mode = "balanced"           # image sizing: balanced | max_size
-save_depth = true           # write per-frame depth and confidence (fuse and scale need them)
 checkpoint = "facebook/VGGT-Omega"  # local .pt path or Hugging Face repository
 
 [sapiens]                   # Sapiens2 keypoints -> sapiens/
@@ -278,7 +273,6 @@ max_pen_m = 0.10            # deeper matches are behind an occluder, not a surfa
 huber_m = 0.02              # Huber width (m)
 prune_margin_m = 0.30       # scene candidates within this of the body (m)
 max_candidates = 6000       # scene candidates kept
-normal_k = 16               # neighbours of a scene normal
 
 [contact_attraction]        # labelled contact frames pulled onto the scene
 conf_thresh = 0.1           # scene points below this confidence are ignored
@@ -315,7 +309,6 @@ min_span_s = 0.1            # shortest span of the fused labels (s); frames = ce
 max_dist_m = 0.10           # nearest-neighbour guard (m)
 conf_thresh = 0.1           # scene points below this confidence are ignored
 conf_drop_q = 0.1           # drop this lowest-confidence fraction of the scene
-normal_k = 16               # neighbours of a scene normal
 prune_margin_m = 0.10       # scene candidates within this of the body (m)
 merge_dist_m = 0.03         # bridge a gap the frame moved less than this across (m)
 merge_max_gap_s = 2.0       # only gaps shorter than this (s)

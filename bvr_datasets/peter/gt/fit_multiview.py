@@ -90,10 +90,9 @@ class Trial:
                       for name, offset, extrinsics, intrinsics in zip(
                           VIEWS, cameras["frame_offset"], cameras["extrinsics"], cameras["K"])]
         self.tracked = torch.stack([view.tracked for view in self.views]).any(dim=0)
-        centers = torch.cat([camera.centers(view.cameras[0][:1]) for view in self.views])
         self.scene = scene.Scene(*load_scene_cloud(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), centers,
-            conf_drop_q=config["penetration"]["conf_drop_q"], k=config["penetration"]["normal_k"], device=device))
+            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), conf_drop_q=config["penetration"]["conf_drop_q"],
+            device=device))
 
         precision = 1.0 / np.square(np.maximum(cameras["view_sigma_px"], 1.0))
         shares, fps = (precision / precision.sum()).tolist(), self.time.fps
@@ -110,20 +109,15 @@ class Trial:
         """The camera ``name`` over its frames ``rows``, which show the instants of ``cam_left``'s frames."""
         fitted = files.load_npz(self.clip.find(f"views/{name}/{paths.SMPLX_PARAMS}"), "bvr-smplx")
         detected = files.load_npz(self.clip.find(f"views/{name}/{paths.SAPIENS_POSE}"), "bvr-keypoints")
-        betas = fitted["betas"][:1, rows]
-        pose = {field: fitted[field][:1, rows] for field in refine_kinematics.POSE_FIELDS}
+        stored = {field: fitted[field][:1, rows] for field in ("betas", *body.POSE_FIELDS)}
         # A tracked frame whose converted body is not finite is no observation.
         tracked = fitted["valid_mask"][:1, rows].astype(bool) & np.all(
-            [np.isfinite(values).all(axis=-1) for values in (betas, *pose.values())], axis=0)
-        betas = np.where(tracked[..., None], betas, 0.0).sum(axis=1) / max(tracked.sum(), 1)
-        identity, q, _ = bh.from_classic(self.human, bh.families.SMPLXClassic(
-            betas=self.tensor(betas.astype(np.float32))[:, None],
-            **{field: self.tensor(np.nan_to_num(refine_kinematics.held(values, tracked)))
-               for field, values in pose.items()}))
+            [np.isfinite(values).all(axis=-1) for values in stored.values()], axis=0)
         cameras = extrinsics.expand(tracked.shape[1], 4, 4), intrinsics.expand(tracked.shape[1], 3, 3)
+        betas, q = body.from_classic(self.human, stored, tracked, cameras[0])
         return View(cameras, self.tensor(detected["keypoints"][:1, rows]),
                     self.tensor(detected["keypoint_scores"][:1, rows]), self.tensor(tracked),
-                    objective.posed(identity, body.to_world(q, cameras[0])))
+                    objective.posed(body.bake(self.human, betas), q))
 
     def start(self) -> torch.Tensor:
         """Where a fit starts, ``(1, T, 211)``: ``cam_left``'s estimate, its pelvis at the mean of the cameras'.
@@ -166,20 +160,10 @@ class Trial:
         problem.scalar("wall_penetration", self.wall, weight=0.0)
         return problem
 
-    def look(self, identity: bh.Identity, labels: torch.Tensor | None = None):
-        """A phase's ``on_start``: the scene around the standing body and, given ``labels``, each one's wall patch
-        as ``cam_left`` sees it."""
-        prune = {key: self.config["penetration"][key] for key in ("prune_margin_m", "max_candidates")}
-        patch = {key: self.config["contact_acquisition"][key] for key in ("radius_px", "patch_k", "conf_thresh")}
-
-        def on_start(problem: optim.Problem, x: dict[str, torch.Tensor]) -> tuple[dict, dict]:
-            state = objective.posed(identity, x["q"])
-            data = {"scene": scene.candidates(self.scene, objective.reach(state), self.tracked, **prune)}
-            if labels is not None:
-                data["patches"] = scene.patches(self.scene, body.contact_frames(state), labels,
-                                                self.views[0].cameras, self.image_size, **patch)
-            return x, data
-        return on_start
+    def scene_refresh(self, identity: bh.Identity, labels: torch.Tensor | None = None):
+        """A phase's ``on_start`` (:func:`bvr.fit.scene_refresh`): the wall patches are those ``cam_left`` sees."""
+        return fit.scene_refresh(identity, self.scene, self.tracked, self.views[0].cameras, self.image_size,
+                                 self.config, labels)
 
 
 def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
@@ -209,7 +193,7 @@ def placed(trial: Trial, identity: bh.Identity) -> torch.Tensor:
     weights, placing = ({name: weight for name, weight in table.items() if name != "chamfer"}
                         for table in (options["weights"], root["weights"]))
     free = first(BODY, human) if options["freeze_fingers"] else None
-    iterations, look = options["iterations"], trial.look(identity)
+    iterations, look = options["iterations"], trial.scene_refresh(identity)
     result = optim.run(trial.problem(identity, start).with_(data={"labels": trial.loaded()}), [
         fit.adam("root", root["iterations"], config, weights=placing, free=first(ROOT, human)),
         fit.adam("full", iterations["full"], config, weights=weights | dict.fromkeys(SCENE_TERMS, 0.0), free=free),
@@ -225,7 +209,7 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     start = files.load_npz(clip.find(paths.KINEMATIC_1), "bvr-kinematics")
     labels = trial.tensor(_contacts(clip, human)["frame_contact"]) & trial.tracked[..., None]
     identity = body.bake(human, trial.tensor(start["betas"]))
-    look = trial.look(identity, labels)
+    look = trial.scene_refresh(identity, labels)
     result = optim.run(trial.problem(identity, trial.tensor(start["q"])).with_(data={"labels": labels}), [
         fit.adam(name, options["iterations"][name], config, weights=options["weights"], free=free, on_start=look)
         for name, free in (("root", first(ROOT, human)), ("full", None), ("refine", None))])
@@ -250,21 +234,15 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     edges = dynamics.cone_edges(skin, config["friction"]["half_angle_deg"]) * held[..., None, None]
     physics = {"edges": edges, "held": held, "tracked": trial.tracked, "time": time,
                "multipliers": config["torque_multipliers"]}
-    weights, iterations = options["weights"], options["iterations"]
-
-    forces_alone = optim.Problem({"activation": torch.zeros(*held.shape, 4, device=q.device)})
-    dynamics.register(forces_alone, identity, **physics, fixed=objective.posed(identity, q))
-    warm = optim.run(forces_alone, [fit.lbfgs(
-        "forces", iterations["forces"], config, history=options["forces_history"],
-        gradient_tolerance=options["gradient_tolerance"],
-        weights={name: weights[name] for name in dynamics.TERMS})]).x["activation"]
+    warm = solve_dynamics.warm_forces(identity, q, physics, config)
     problem = trial.problem(identity, q, variables={"activation": warm})
     dynamics.register(problem, identity, **physics)
     counted = dynamics.counted_rows(time, trial.tracked, held)
     problem.scalar("board_force", board_force(human, tensor(contacts["limb_force_world"]), counted,
                                               dynamics.weight(identity)), weight=0.0, reads=("forces",))
-    result = optim.run(problem.with_(data={"labels": held}), [
-        fit.lbfgs("joint", iterations["joint"], config, weights=weights, on_start=trial.look(identity, held))])
+    result = optim.run(problem.with_(data={"labels": held}), [fit.lbfgs(
+        "joint", options["iterations"]["joint"], config, weights=options["weights"],
+        on_start=trial.scene_refresh(identity, held))])
     solve_dynamics.save(clip, start, identity, objective.posed(identity, result.x["q"]).q, result.x["activation"],
                         edges, held, down, time)
 
