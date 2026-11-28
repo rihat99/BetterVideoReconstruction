@@ -53,7 +53,7 @@ from pathlib import Path
 import numpy as np
 
 from bvr import paths
-from bvr_datasets._rigs import LIMBS, SENSOR_FORCES
+from bvr_datasets._rigs import write_sensor_forces
 from bvr_datasets.opencap.paths import LABVALIDATION
 
 #: Where ``bvr_datasets/opencap/import_opencap.py`` writes the clips.
@@ -116,8 +116,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{clip.name}: no out tree, skipped")
             continue
         gt = np.load(clip / "forces.npz", allow_pickle=True)
-        if tuple(str(x) for x in gt["limbs"]) != LIMBS:
-            raise SystemExit(f"{clip.name}: force channels are not {LIMBS}")
         rotation, translation = world_from_mocap(clip)
 
         captured = np.asarray(gt["captured"], bool)                       # (N, 4)
@@ -126,18 +124,13 @@ def main(argv: list[str] | None = None) -> int:
         cop = np.where(blank, np.nan, np.asarray(gt["cop"], np.float64) @ rotation.T + translation)
         torque = np.where(blank, np.nan,
                           np.asarray(gt["free_torque"], np.float64) @ rotation.T)
-        total = reaction.sum(1)                   # a sum missing a limb is not the total
-        total[~captured.all(1)] = np.nan
 
         angle, gravity_source = gravity_check(out_clip, rotation)
-        (out_clip / SENSOR_FORCES).parent.mkdir(parents=True, exist_ok=True)
-        np.savez(
-            out_clip / SENSOR_FORCES,
-            reaction_world=reaction.astype(np.float32),
-            total_world=total.astype(np.float32),
+        write_sensor_forces(
+            out_clip, reaction, gt["limbs"],
             cop_world=cop.astype(np.float32),
             free_torque_world=torque.astype(np.float32),
-            limbs=np.asarray(gt["limbs"]), captured=captured,
+            captured=captured,
             world_aligned=np.bool_(True),
             R_world_from_mocap=rotation.astype(np.float32),
             t_world_from_mocap=translation.astype(np.float32),

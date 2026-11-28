@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from bvr_datasets._rigs import SENSOR_FORCES
+from bvr_datasets._rigs import write_sensor_forces
 from bvr_datasets.peter.paths import PETER
 
 # climb_wall_2 (the 2026-08 demonstrator rig): channels ARE per-limb forces, in
@@ -118,12 +118,8 @@ def main() -> None:
         # climb_wall_3 carries one rotation per wall inclination (the name's middle field).
         clip_rotation = rotation[clip.split("_")[1]] if isinstance(rotation, dict) else rotation
         reaction = -(s @ clip_rotation.T)
-        (out_dir / SENSOR_FORCES).parent.mkdir(parents=True, exist_ok=True)
-        np.savez(
-            out_dir / SENSOR_FORCES,
-            reaction_world=reaction.astype(np.float32),
-            total_world=reaction.sum(1).astype(np.float32),
-            limbs=np.asarray(z["limbs"]),
+        write_sensor_forces(
+            out_dir, reaction, z["limbs"],
             R_sensor_to_world=clip_rotation,
             method=np.str_(method),
             calib_clips=np.array(calib_clips),
