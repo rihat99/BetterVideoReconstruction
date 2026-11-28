@@ -63,11 +63,8 @@ import cv2
 import numpy as np
 
 
-from bvr_datasets.paths import PETER
+from bvr_datasets.peter.gt.extract_frames import CAMS, ORIG
 
-ORIG = PETER / "climb_wall_3_orig"
-
-CAMS = ["cam_left", "cam_right", "cam_3"]
 REFERENCE = "cam_left"  # world, and the first camera of both pairs
 PAIRS = [("cam_left", "cam_right"), ("cam_left", "cam_3")]
 SETS = ["00", "16", "32"]

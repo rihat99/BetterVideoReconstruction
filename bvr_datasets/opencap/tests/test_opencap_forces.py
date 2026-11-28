@@ -28,10 +28,6 @@ from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, origin_moment
 from bvr_datasets.opencap.sensor_forces import main as sensor_forces_main
 from bvr_datasets.paths import LABVALIDATION
 
-#: A plate triple that has no COP does not need a fallback point; pass an unused one.
-NO_FALLBACK = None
-
-
 def triple(force: np.ndarray, moment: np.ndarray, y0: float = 0.006, fallback=None):
     """:func:`plate_triple` with a fallback point that is never reachable by accident."""
     if fallback is None:
