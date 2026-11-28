@@ -13,8 +13,8 @@ from bvr.terms import dynamics, objective
 from bvr.terms.motion import Time
 
 
-def test_no_inverse_dynamics_is_written_where_its_stencil_reads_an_untracked_frame(tmp_path: Path) -> None:
-    human, frames, time = body.load("cpu"), 12, Time(30.0)
+def test_no_inverse_dynamics_is_written_where_its_stencil_reads_an_untracked_frame(tmp_path: Path, human) -> None:
+    frames, time = 12, Time(30.0)
     tracked = np.ones((2, frames), bool)
     tracked[0, 8:] = False  # the first person's track ends mid-clip
     tracked[1, 5:7] = False  # the second's has a gap
