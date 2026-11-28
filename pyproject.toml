@@ -95,8 +95,8 @@ url = "https://download.pytorch.org/whl/cu129"
 explicit = true
 
 [tool.uv.sources]
-better-robot = { git = "https://github.com/rihat99/BetterRobot", rev = "c7e271ebb77c9fbd647fb68848179dceb7d76766" }
-better-human = { git = "https://github.com/rihat99/BetterHuman", rev = "4b2c8e12eb10660471ccb948c2d587d7fbed3456" }
+better-robot = { git = "https://github.com/rihat99/BetterRobot", rev = "81e5bf3907e127547f60cd4d7ff5b5b1f3a79d98" }
+better-human = { git = "https://github.com/rihat99/BetterHuman", rev = "01c8aec1046ae9a6c97bab54597ebb3d9068c1df" }
 sam3 = { path = "third_party/sam3", editable = true }
 sapiens = { path = "third_party/sapiens2", editable = true }
 # VGGT-Omega is not on PyPI: installed editable from its submodule.
