@@ -1,10 +1,9 @@
 """SAM 3 tracks the people of a clip: one mask per person and frame, and their boxes.
 
 Frame 0 seeds the tracker. By default SAM 3's grounding finds every ``[sam3].text`` object
-("person") on it, largest first, and each detection becomes one tracked object. A box, a mask,
-points or a prompts file (``[sam3].bbox``, ``mask``, ``points``, ``prompts``) name the objects
-instead. The tracker then carries every object through the clip in parts of
-``[sam3].part_length`` frames; each part starts from the last masks of the one before.
+("person") on it, largest first, and each detection becomes one tracked object. A prompts file
+(``[sam3].prompts``) names the objects instead. The tracker then carries every object through the
+clip in parts of ``[sam3].part_length`` frames; each part starts from the last masks of the one before.
 
 A prompts file is a JSON list with one entry per object, each with an optional ``label`` and one of
 ``text`` (with optional ``confidence``, ``top_k``, ``min_area_frac``), ``bbox`` (xyxy pixels),
@@ -79,20 +78,10 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
 
 def _prompts(settings: dict) -> list[dict]:
-    """The prompt entries of the config: its prompts file, else one box, mask or point set, else the text."""
+    """The prompt entries of the config: its prompts file, else the text."""
     if settings["prompts"]:
         return json.loads(Path(settings["prompts"]).read_text())
-    label = settings["label"] or settings["text"]
-    if settings["bbox"]:
-        return [{"label": label, "bbox": list(settings["bbox"])}]
-    if settings["mask"]:
-        return [{"label": label, "mask": settings["mask"]}]
-    if settings["points"]:
-        tokens = [point.split(",") for point in settings["points"]]  # "X,Y,+" or "X,Y,-"
-        return [{"label": label, "points": {
-            "positive": [[float(x), float(y)] for x, y, sign in tokens if sign == "+"],
-            "negative": [[float(x), float(y)] for x, y, sign in tokens if sign == "-"]}}]
-    return [{"label": settings["label"], "text": settings["text"]}]
+    return [{"text": settings["text"]}]
 
 
 def _seeds(grounding, settings: dict, prompts: list[dict], frame: Path,
