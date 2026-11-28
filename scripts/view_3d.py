@@ -31,7 +31,7 @@ def main() -> None:
              if clip.find(paths.TRANSFORM).exists()]
     if not clips:
         raise SystemExit(f"no clip of {args.source} under {args.save_dir} has {paths.TRANSFORM} (the scale step)")
-    app.serve(clips, config.load(args.config)["viewer"], record=args.record)
+    app.serve(clips, config.load(args.config), record=args.record)
 
 
 if __name__ == "__main__":

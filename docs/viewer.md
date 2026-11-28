@@ -21,7 +21,7 @@ not record its spacing gets `point_size`.
 
 ## What it shows
 
-The sidebar holds, in the order of the viewer before the rebuild:
+The sidebar holds, in this order:
 
 - Clip: a pager over the clips, when there are several. A switch takes the old clip off the screen at once, then
   reads and draws the new one (a few seconds for the bodies); a clip that fails to read leaves the screen empty.
@@ -33,15 +33,16 @@ The sidebar holds, in the order of the viewer before the rebuild:
   joint torque sizes the joint spheres, drawn orange, instead of colouring them: a sphere is `torque_shrink`
   times its size (0.6) at no torque and `torque_growth` times it (1.4) at the clip's 95th percentile of torque; the
   bones stay as thick as without it (at no torque a finger sphere's radius is 5 mm, its bone's 3.4 mm). "Forces": the
-  contact forces "per joint" (the start,
-  as before the rebuild: the forces of a joint's contact frames summed into one arrow at that joint, a hand's at its
+  contact forces "per joint" (the start:
+  the forces of a joint's contact frames summed into one arrow at that joint, a hand's at its
   wrist, so a gripping hand gets one arrow) or "per contact frame" (one arrow at each frame); a switch draws the
   bodies again (a quarter of a second on the CPU) and keeps the frame.
-- Layers, one checkbox per tag: Scene points, Human points (off at the start, read from `geometry/human.npz` the
+- Layers, one checkbox per tag: Scene points (less the least confident `[contacts].conf_drop_q` of them, the share
+  the contact steps leave out of their cloud), Human points (off at the start, read from `geometry/human.npz` the
   first time they are switched on), Cameras (the frustum, a wireframe, and the camera's path), Gravity, Ground plane
   (the floor the gravity step fitted and accepted, `ground_accepted` of `geocalib/gravity.npz`: ten times its extent,
   half-metre cells, a see-through grey fill; none where the gravity step found no floor), Body (the exact posed mesh,
-  see-through, one colour per person: navy, then salmon, green, lilac, gold), Skeleton (the joint
+  see-through, one colour per person: light blue, then salmon, green, lilac, gold), Skeleton (the joint
   tree, each joint a sphere of one size, smaller on the fingers, coloured by joint torque on a `kindyn_1` body),
   Contact frames (off at the start; red in contact, green free, with their normals and a thin link to the joint each
   hangs on; grey without labels), Forces (the contact forces: `kindyn_1`'s solved ones, and for `kinematics_1` and
