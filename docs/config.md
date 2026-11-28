@@ -61,7 +61,9 @@ terms of `kindyn_1` are in body weights squared. `[contact_confidence]` is fitte
 | `bvr_datasets/opencap/configs/opencap.toml` | OpenCap over `peter.toml`: up to 900 VGGT frames |
 
 The other TOML files under `bvr_datasets/` (`bedlam2/configs/bedlam.toml`, `climbingvideos/configs/corpus.toml`) are
-settings of those tools, not deltas.
+settings of those tools, not deltas. The same loader reads them, with the tool's file as the base the chain ends at
+(`config.load(delta, defaults=<file>)`), so `--config` of `label_bedlam2.py` and `assign_dataset_split.py` takes a
+delta over that file, checked as above.
 
 ## Settings worth knowing
 
