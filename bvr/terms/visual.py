@@ -15,6 +15,7 @@ from __future__ import annotations
 import better_human as bh
 import numpy as np
 import torch
+from better_human.core import vertex_normals
 from better_robot import optim
 from scipy.signal import savgol_filter
 from scipy.sparse import csr_matrix
@@ -24,7 +25,6 @@ from bvr import camera
 from bvr.body import BODY_JOINTS
 from bvr.camera import Cameras
 from bvr.geometry.depth_smear import padded_frame_weights
-from bvr.geometry.normals import vertex_normals
 from bvr.terms import Term
 
 # Sapiens keypoints (Goliath-308 indices) and the body points they name.

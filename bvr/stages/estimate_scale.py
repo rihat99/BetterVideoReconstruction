@@ -55,13 +55,13 @@ from functools import partial
 import better_human as bh
 import numpy as np
 import torch
+from better_human.core import vertex_normals
 from better_robot import optim, terms
 
 from bvr import body, files, paths, run
 from bvr.geometry.depth_smear import alongray_smear, smear_weight
 from bvr.geometry.human_scale import combine_log_scales, weighted_median
 from bvr.geometry.intrinsics import denormalize_K
-from bvr.geometry.normals import vertex_normals
 from bvr.geometry.quality import smear_median
 from bvr.terms import Term, motion, objective, visual
 

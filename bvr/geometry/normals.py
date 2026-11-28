@@ -1,4 +1,4 @@
-"""Surface normals: of an unstructured point cloud, and of a mesh's vertices.
+"""Surface normals of an unstructured point cloud.
 
 The fused scene cloud (``geometry/scene.npz``) is points without a surface, yet the scene terms need
 normals to *sign* a distance: a point behind the local surface, on the far side of the outward normal,
@@ -72,10 +72,3 @@ def load_scene_cloud(
         pts, conf, normals = pts[keep], conf[keep], normals[keep]
     return pts, normals, conf
 
-
-def vertex_normals(vertices: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
-    """Unit normals ``(..., V, 3)`` of mesh vertices ``(..., V, 3)``: the area-weighted mean of their faces' normals."""
-    a, b, c = (vertices[..., faces[:, corner], :] for corner in range(3))
-    normals = torch.zeros_like(vertices).index_add_(
-        -2, faces.reshape(-1), torch.linalg.cross(b - a, c - a).repeat_interleave(3, dim=-2))
-    return torch.nn.functional.normalize(normals, dim=-1)
