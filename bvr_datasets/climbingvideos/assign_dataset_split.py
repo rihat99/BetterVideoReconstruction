@@ -24,7 +24,7 @@ from pathlib import Path
 
 from bvr import config
 from bvr_datasets.climbingvideos.corpus import CONFIG
-from bvr_datasets.climbingvideos.paths import CLIMBING
+from bvr_datasets.paths import CLIMBING
 from bvr_datasets.climbingvideos.scene_db import ScenePaths, select_targets
 
 

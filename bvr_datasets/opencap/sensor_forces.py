@@ -54,7 +54,7 @@ import numpy as np
 
 from bvr import paths
 from bvr_datasets._rigs import write_sensor_forces
-from bvr_datasets.opencap.paths import LABVALIDATION
+from bvr_datasets.paths import LABVALIDATION
 
 #: Where ``bvr_datasets/opencap/import_opencap.py`` writes the clips.
 PROCESSED = LABVALIDATION / "processed"

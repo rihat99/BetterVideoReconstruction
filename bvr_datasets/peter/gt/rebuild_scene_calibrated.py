@@ -67,7 +67,7 @@ from bvr_datasets.peter.gt.reconstruct_vggt import (
 )
 from bvr.geometry.backproject import backproject
 from bvr.geometry.clean import clean_depth
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.paths import PETER
 
 SINGLE_OUT = PETER / "out_climb_wall_3_single"
 #: One clip per inclination — the gravity of its single-camera run says which way is down.

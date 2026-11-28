@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from bvr_datasets._rigs import write_sensor_forces
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.paths import PETER
 
 # climb_wall_2 (the 2026-08 demonstrator rig): channels ARE per-limb forces, in
 # the datasheet's board frame (+x up along the wall, +y the climber's right, +z out

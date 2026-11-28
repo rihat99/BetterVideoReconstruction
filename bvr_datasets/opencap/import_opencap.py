@@ -101,7 +101,7 @@ from imageio_ffmpeg import get_ffmpeg_exe, read_frames
 from bvr.terms.dynamics import GRAVITY
 from bvr_datasets._rigs import LIMBS
 from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, origin_moment
-from bvr_datasets.opencap.paths import LABVALIDATION
+from bvr_datasets.paths import LABVALIDATION
 
 SRC = LABVALIDATION
 DST = SRC / "processed"

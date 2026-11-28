@@ -28,7 +28,7 @@ from pathlib import Path
 
 from bvr import config, run
 from bvr_datasets.climbingvideos import scene_db
-from bvr_datasets.climbingvideos.paths import CLIMBING
+from bvr_datasets.paths import CLIMBING
 
 #: The corpus settings, which ``assign_dataset_split.py`` also reads.
 CONFIG = Path(__file__).resolve().parent / "configs" / "corpus.toml"

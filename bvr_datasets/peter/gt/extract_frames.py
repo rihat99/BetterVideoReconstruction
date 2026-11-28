@@ -23,7 +23,7 @@ from pathlib import Path
 import cv2
 
 
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.paths import PETER
 
 ORIG = PETER / "climb_wall_3_orig"
 CAMS = ["cam_left", "cam_right", "cam_3"]

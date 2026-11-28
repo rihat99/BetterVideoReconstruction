@@ -26,7 +26,7 @@ from bvr_datasets import _rigs
 from bvr_datasets.opencap.export_opencap_mot import COLUMNS, plate_triple, write_mot
 from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, origin_moment
 from bvr_datasets.opencap.sensor_forces import main as sensor_forces_main
-from bvr_datasets.opencap.paths import LABVALIDATION
+from bvr_datasets.paths import LABVALIDATION
 
 #: A plate triple that has no COP does not need a fallback point; pass an unused one.
 NO_FALLBACK = None

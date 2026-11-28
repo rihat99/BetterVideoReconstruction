@@ -81,7 +81,7 @@ from bvr import files, paths
 from bvr.terms.dynamics import GRAVITY
 from bvr_datasets._rigs import LIMBS
 from bvr_datasets.opencap.export_opencap_mot import frame_positions
-from bvr_datasets.opencap.paths import LABVALIDATION
+from bvr_datasets.paths import LABVALIDATION
 from bvr_datasets.opencap.plates import LOADED_N
 
 PROCESSED = LABVALIDATION / "processed"

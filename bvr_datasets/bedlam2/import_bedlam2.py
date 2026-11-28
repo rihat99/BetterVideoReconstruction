@@ -105,7 +105,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from bvr_datasets.bedlam2.paths import BEDLAM2, BEDLAM2_OUR
+from bvr_datasets.paths import BEDLAM2, BEDLAM2_OUR
 from bvr_datasets.climbingvideos.scene_db import ScenePaths, shard
 
 SRC = BEDLAM2

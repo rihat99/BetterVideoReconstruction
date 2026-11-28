@@ -51,7 +51,7 @@ from bvr import files, paths
 from bvr.geometry.intrinsics import normalize_K
 from bvr.geometry.normals import estimate_point_normals
 from bvr_datasets.peter.gt.extract_frames import SETS
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.paths import PETER
 from bvr_datasets.peter.sensor_forces import R_CW3_WALL_TO_WORLD, per_frame
 
 CLIPS_DIR = PETER / "climb_wall_3"

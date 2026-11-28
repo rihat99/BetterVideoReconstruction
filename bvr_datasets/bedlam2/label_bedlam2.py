@@ -86,7 +86,7 @@ from bvr.terms.dynamics import GRAVITY
 from bvr_datasets.bedlam2.contacts import save_contacts, scene_contacts
 from bvr_datasets.bedlam2.forces import save_forces, scene_forces
 from bvr_datasets.bedlam2.masks import save_boxes, scene_masks
-from bvr_datasets.bedlam2.paths import BEDLAM2_OUR
+from bvr_datasets.paths import BEDLAM2_OUR
 from bvr_datasets.climbingvideos import scene_db
 
 #: The labelling knobs; ``--config`` names a delta over it.

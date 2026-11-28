@@ -6,7 +6,7 @@ are flat planes, so person masks, ground contact and frozen-pose contact forces 
 
 - **Where:** the download `<data root>/BEDLAM2/` (`b2_imagedata_download/`, `bedlam2_render_database-*/bedlam2.sqlite`, `b2_motions_npz_training/`);
   our copy `<data root>/BEDLAM2_our/` in the ClimbingVideos layout (`scenes/`, `frames/`, one feature stage `features/gt/<aa>/<bb>/<scene>/`
-  with `smplx.npz`, camera and gravity, plus the labels below). `paths.py: BEDLAM2, BEDLAM2_OUR`.
+  with `smplx.npz`, camera and gravity, plus the labels below). `bvr_datasets/paths.py: BEDLAM2, BEDLAM2_OUR`.
 - **Import:** `uv run python bvr_datasets/bedlam2/import_bedlam2.py --step plan|scenes|features|frames|db|verify|all [--sample 12 | --scenes … | --limit N] [--workers N --skip-existing]`.
 - **Label:** `uv run python bvr_datasets/bedlam2/label_bedlam2.py --step masks|contacts|forces|select|all [--scenes … | --sample N | --limit N] [--apply]` —
   `masks`: z-buffered instance maps + `bboxes.npz` with the per-frame `valid` flag (`masks.py`, `rasterize.py`); `contacts`: the 35 contact frames

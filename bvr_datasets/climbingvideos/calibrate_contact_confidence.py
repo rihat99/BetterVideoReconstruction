@@ -31,7 +31,7 @@ from bvr import config, files
 from bvr.contacts.confidence import (
     REPORT_GROUPS, fold_contacts, fold_drift, report_joints, transition_seconds, witness_features,
 )
-from bvr_datasets.climbingvideos.paths import CLIMBING
+from bvr_datasets.paths import CLIMBING
 from bvr_datasets.climbingvideos.scene_db import ScenePaths
 from bvr_datasets.examples.score_frame_contacts import fold_for_schema
 

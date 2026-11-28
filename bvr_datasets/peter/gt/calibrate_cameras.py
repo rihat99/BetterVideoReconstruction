@@ -63,7 +63,7 @@ import cv2
 import numpy as np
 
 
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.paths import PETER
 
 ORIG = PETER / "climb_wall_3_orig"
 
