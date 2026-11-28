@@ -14,7 +14,6 @@ filming camera (BetterRobot's ``Viewer.aim``).
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -95,8 +94,10 @@ class App:
             self.viewer.set_fps(data.fps)
             if source is not None:
                 self.viewer.sidebar.set_value("Body", "Source", value=source)
-            self.view = self.viewer.aim(
-                azimuth=opening_azimuth(data, bodies, np.asarray(self.viewer.theme.up_vector)))
+            # Seen from the filming camera's side; with neither bodies nor a scene the cameras alone are framed,
+            # and their mean has no side.
+            cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
+            self.view = self.viewer.aim(look_from=cameras if bodies or data.scene is not None else None)
             for tag in later:
                 self.viewer.set_visible(tag, True)
             people = sum(tag == "body" for tag, _, _ in bodies)
@@ -170,19 +171,6 @@ class App:
             if tag in hidden:
                 layer.set_visible(False)
             self.viewer.add(layer, tags=tag, valid=tracked)
-
-
-def opening_azimuth(data: clips_module.ClipData, bodies: list[layers.Placed], up: np.ndarray) -> float:
-    """The azimuth of ``Viewer.aim`` about ``up (3,)`` that looks at the people (else the scene, else the cameras)
-    from the side of the mean camera centre."""
-    cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
-    roots = [layer.q[:, :3].numpy()[tracked] for tag, layer, tracked in bodies if tag == "skeleton"]
-    centre = (np.concatenate(roots).mean(axis=0) if roots
-              else cameras if data.scene is None else data.scene[0].mean(axis=0))
-    away = cameras - centre
-    # Viewer.aim looks from `side` at azimuth 0 and from `up x side` at 90 degrees (its code; documented for +z up).
-    side = np.cross([0.0, 0.0, 1.0] if abs(up[2]) < 0.9 else [1.0, 0.0, 0.0], up)
-    return math.atan2(float(away @ np.cross(up, side)), float(away @ side))
 
 
 def serve(clips: list[paths.Clip], config: dict, *, record: Path | None = None) -> None:
