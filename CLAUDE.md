@@ -25,7 +25,7 @@ uv run python scripts/pipeline.py --source $BVR_DATA_ROOT/examples/data --save-d
     --upstream $BVR_DATA_ROOT/bvr_baseline_2026-11-20/examples --steps kinematics_1,contacts_1,kinematics_2,contacts_2,kindyn_1
 #   the five human steps on the 13 example clips: 21 min
 uv run python bvr_datasets/examples/score_frame_contacts.py --predictions <root> --contacts 1   # under a second
-uv run python scripts/compare_runs.py <root a> <root b> --annotations $BVR_DATA_ROOT/examples/data   # 8 s a clip
+uv run python scripts/compare_runs.py <root a> <root b> --annotations $BVR_DATA_ROOT/examples/data   # 10 s, 13 clips
 uv run python scripts/view_3d.py --source <video|folder> --save-dir <root>                # serves on [viewer].port
 uv run python scripts/view_3d.py --source <video> --save-dir <root> --record <file.mp4>    # 67 s, two people, CPU
 ```

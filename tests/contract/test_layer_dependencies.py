@@ -28,7 +28,8 @@ ALLOWED = {
     "bvr.run": {"bvr.config", "bvr.paths", "bvr.manifest"},
     "bvr.viewer": {"bvr.files", "bvr.paths", "bvr.body", "bvr.camera"},
     "bvr_datasets": CORE | {"bvr.stages", "bvr.run", "bvr.viewer"},
-    "scripts": {"bvr.run", "bvr.viewer", "bvr.config", "bvr.paths", "bvr.terms", "bvr_datasets"},
+    "scripts": {"bvr.run", "bvr.viewer", "bvr.config", "bvr.paths", "bvr.files", "bvr.body", "bvr.terms",
+                "bvr_datasets"},
 }
 
 #: package -> the sibling libraries it may import.
@@ -40,6 +41,7 @@ LIBRARIES = {
     "bvr.stages": {"better_robot", "better_human"},
     "bvr.viewer": {"better_robot", "better_human"},
     "bvr_datasets": {"better_robot", "better_human"},
+    "scripts": {"better_robot", "better_human"},
 }
 
 #: The third-party models; each is imported by exactly one module, a stage.
