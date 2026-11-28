@@ -33,15 +33,15 @@ from bvr_datasets.peter.paths import PETER
 # the datasheet's board frame (+x up along the wall, +y the climber's right, +z out
 # toward the climber; wall inclined 16 deg). That frame is LEFT-handed (the author
 # confirmed it), so this is a reflection (det -1), not a rotation. Built from the
-# datasheet (<data root>/peter/_provenance/cw2_wall_datasheet.py, 2026-08-20): up = -gravity from the
+# datasheet (<data root>/peter/_provenance/cw2_wall_datasheet.py): up = -gravity from the
 # 3-view floor fit (<data root>/peter/_provenance/cw2_gravity_fit.py), tilt pinned to the spec's EXACT
 # 16 deg overhang (z = cos16*h - sin16*up, x = sin16*h + cos16*up), y = x cross z
 # (the climber's right; the camera sees the climber's back, so that is image right),
 # and only the wall's horizontal facing direction h read from the fused-scene
-# normal. Zero force fitting. 2026-09-06: the y column was MIRRORED until now
-# (built right-handed as z cross x = the climber's left); the fix halves the
-# per-limb measured-vs-kindyn angles (25/26/17/21 -> 11/10/8/11 deg) and turns the
-# solve-free check corr(lateral CoM accel, summed lateral force) from -0.30 to +0.65.
+# normal. Zero force fitting. Built right-handed instead (y = z cross x, the
+# climber's left), the per-limb measured-vs-kindyn angles double (11/10/8/11 ->
+# 25/26/17/21 deg) and the solve-free check corr(lateral CoM accel, summed lateral
+# force) turns from +0.65 to -0.30.
 R_CW2_WALL_TO_WORLD = np.array([
     [+0.0934, +0.9280, +0.3608],
     [-0.8488, -0.1152, +0.5160],

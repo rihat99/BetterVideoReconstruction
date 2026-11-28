@@ -44,9 +44,7 @@ Three things the ground truth does *not* give you. BEDLAM2 ships one
 anyone standing on a step or platform. Measured over all 26,178 people: the body's
 lowest point sits a median 7.6 mm *below* the plane (shoe thickness -- the mesh is
 naked), exactly **one** person never comes within 5 cm of it, and 333 (1.27%) spend
-most of their clip more than 2 cm above it. An earlier version of this line claimed
-5% of people never come within 5 cm; that is wrong by three orders of magnitude and
-no definition of the gap reproduces it. The classic
+most of their clip more than 2 cm above it. The classic
 ``body_pose`` arrays are AMASS axis-angle copied verbatim, including rotation
 vectors past 2*pi, so they do not match ``better_human.to_classic(identity, q)`` elementwise
 — ``q`` is the canonical form. And no *stage* in this repo reads ``features/gt``;
@@ -107,11 +105,13 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-
 from bvr_datasets.bedlam2.paths import BEDLAM2, BEDLAM2_OUR
+from bvr_datasets.climbingvideos.scene_db import ScenePaths, shard
 
 SRC = BEDLAM2
 DST = BEDLAM2_OUR
+#: The ClimbingVideos layout of the copy: ``features/<stage>/<aa>/<bb>/<scene_id>``.
+LAYOUT = ScenePaths(DST)
 
 IMAGE_DIR = SRC / "b2_imagedata_download"
 RENDER_DB = SRC / "bedlam2_render_database-20250318" / "bedlam2.sqlite"
@@ -162,11 +162,6 @@ def make_scene_id(job_index: int, seq_index: int) -> str:
     return f"{job_code(job_index)}{seq_index:06d}"
 
 
-def shard(scene_id: str) -> tuple[str, str]:
-    """``scene_id`` → its two-level shard, matching ``bvr_datasets/climbingvideos/scene_db.py``."""
-    return scene_id[:2], scene_id[2:4]
-
-
 def unreal2cv2(points: np.ndarray) -> np.ndarray:
     """Unreal centimetres ``(...,3)`` → OpenCV-axis metres: ``(x,y,z) -> (y,-z,x)/100``."""
     return np.roll(points, 2, axis=-1) * np.array([1.0, -1.0, 1.0]) / 100.0
@@ -184,14 +179,6 @@ def axis_rotation(axis: int, degrees: np.ndarray | float) -> Rotation:
 def parse_comment(comment: str) -> dict[str, str]:
     """``be_seq.csv`` packs its metadata as ``key=value;key=value`` in one column."""
     return dict(kv.split("=", 1) for kv in comment.split(";") if "=" in kv)
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def save_npz(path: Path, **arrays) -> None:
@@ -399,11 +386,6 @@ def run_scenes(plan: list[dict], workers: int) -> None:
 # ---------------------------------------------------------------------------
 # step: features
 # ---------------------------------------------------------------------------
-
-def feature_dir(scene_id: str) -> Path:
-    aa, bb = shard(scene_id)
-    return DST / "features" / "gt" / aa / bb / scene_id
-
 
 def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.ndarray]:
     """Per-frame camera-from-world extrinsics and pixel intrinsics, OpenCV axes."""
@@ -647,7 +629,7 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
 
 
 def build_features(scene: dict) -> str:
-    out = feature_dir(scene["scene_id"])
+    out = LAYOUT.feature_dir("gt", scene["scene_id"])
     out.mkdir(parents=True, exist_ok=True)
     conn = open_render_db()
     rows = conn.execute(
@@ -675,7 +657,7 @@ def _features_worker(scene: dict) -> tuple[str, str]:
 
 def run_features(plan: list[dict], workers: int, skip_existing: bool) -> None:
     todo = [s for s in plan
-            if not skip_existing or not (feature_dir(s["scene_id"]) / "smplx.npz").is_file()]
+            if not skip_existing or not (LAYOUT.feature_dir("gt", s["scene_id"]) / "smplx.npz").is_file()]
     print(f"[features] {len(todo):,} of {len(plan):,} scenes to build", flush=True)
     failures: list[str] = []
     with ProcessPoolExecutor(workers) as pool:
@@ -818,14 +800,16 @@ def _db_row(scene: dict, now: str) -> tuple[tuple, tuple] | None:
     clip = scene_mp4(scene_id)
     if not clip.is_file():
         return None
-    camera = np.load(feature_dir(scene_id) / "camera.npz")
+    camera = np.load(LAYOUT.feature_dir("gt", scene_id) / "camera.npz")
     width, height = int(camera["image_width"]), int(camera["image_height"])
     n_frames = scene["n_frames"]
     aa, bb = shard(scene_id)
+    with open(clip, "rb") as handle:
+        checksum = hashlib.file_digest(handle, "sha256").hexdigest()
     scenes_row = (
         scene_id, scene["job"], "bedlam2", scene["seq_index"],
         0.0, n_frames / FPS, n_frames / FPS, n_frames, 0,
-        width, height, FPS, clip.stat().st_size, sha256_file(clip),
+        width, height, FPS, clip.stat().st_size, checksum,
         f"{aa}/{bb}/{scene_id}.mp4", now, 1,
         0, None, "", None, None,
         1, now, 1, None, scene["environment_code"], 0,
@@ -887,8 +871,8 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
     stats = []
     for scene in picks:
         scene_id = scene["scene_id"]
-        camera = np.load(feature_dir(scene_id) / "camera.npz")
-        smplx = np.load(feature_dir(scene_id) / "smplx.npz")
+        camera = np.load(LAYOUT.feature_dir("gt", scene_id) / "camera.npz")
+        smplx = np.load(LAYOUT.feature_dir("gt", scene_id) / "smplx.npz")
         frame = int(rng.integers(0, scene["n_frames"]))
         capture = cv2.VideoCapture(str(scene_mp4(scene_id)))
         capture.set(cv2.CAP_PROP_POS_FRAMES, frame)
