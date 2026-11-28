@@ -90,10 +90,9 @@ class Trial:
                       for name, offset, extrinsics, intrinsics in zip(
                           VIEWS, cameras["frame_offset"], cameras["extrinsics"], cameras["K"])]
         self.tracked = torch.stack([view.tracked for view in self.views]).any(dim=0)
-        centers = torch.cat([camera.centers(view.cameras[0][:1]) for view in self.views])
         self.scene = scene.Scene(*load_scene_cloud(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), centers,
-            conf_drop_q=config["penetration"]["conf_drop_q"], k=config["penetration"]["normal_k"], device=device))
+            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), conf_drop_q=config["penetration"]["conf_drop_q"],
+            device=device))
 
         precision = 1.0 / np.square(np.maximum(cameras["view_sigma_px"], 1.0))
         shares, fps = (precision / precision.sum()).tolist(), self.time.fps

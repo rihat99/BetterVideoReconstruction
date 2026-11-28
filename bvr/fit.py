@@ -37,8 +37,8 @@ class Evidence:
         self.time = motion.Time(float(transform["fps"]))
         self.image_size = self.tensor([int(transform["image_width"]), int(transform["image_height"])])
         self.scene = scene.Scene(*load_scene_cloud(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), camera.centers(self.cameras[0]),
-            conf_drop_q=config["penetration"]["conf_drop_q"], k=config["penetration"]["normal_k"], device=device))
+            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), conf_drop_q=config["penetration"]["conf_drop_q"],
+            device=device))
         self.keypoints = files.load_npz(clip.find(paths.SAPIENS_POSE), "bvr-keypoints")
         tracked = start["valid_mask"].astype(bool)
         self.people = np.flatnonzero(tracked.any(axis=1) & np.isin(start["object_ids"], self.keypoints["object_ids"]))

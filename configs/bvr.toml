@@ -278,7 +278,6 @@ max_pen_m = 0.10            # deeper matches are behind an occluder, not a surfa
 huber_m = 0.02              # Huber width (m)
 prune_margin_m = 0.30       # scene candidates within this of the body (m)
 max_candidates = 6000       # scene candidates kept
-normal_k = 16               # neighbours of a scene normal
 
 [contact_attraction]        # labelled contact frames pulled onto the scene
 conf_thresh = 0.1           # scene points below this confidence are ignored
@@ -315,7 +314,6 @@ min_span_s = 0.1            # shortest span of the fused labels (s); frames = ce
 max_dist_m = 0.10           # nearest-neighbour guard (m)
 conf_thresh = 0.1           # scene points below this confidence are ignored
 conf_drop_q = 0.1           # drop this lowest-confidence fraction of the scene
-normal_k = 16               # neighbours of a scene normal
 prune_margin_m = 0.10       # scene candidates within this of the body (m)
 merge_dist_m = 0.03         # bridge a gap the frame moved less than this across (m)
 merge_max_gap_s = 2.0       # only gaps shorter than this (s)
