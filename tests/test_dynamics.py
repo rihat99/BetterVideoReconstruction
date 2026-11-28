@@ -1,4 +1,5 @@
 """The pieces of the dynamics that are easy to get wrong: the friction pyramid, the stencil, the force split."""
+
 from __future__ import annotations
 
 import math
@@ -31,7 +32,7 @@ def test_rates_are_the_velocity_and_acceleration_per_second_at_every_frame_rate(
     inside = slice(time.stride, -time.stride)
     assert torch.allclose(a[0, inside, 0], torch.tensor(3.0), atol=2e-2)
     assert torch.allclose(v[0, inside, 0], (3.0 * seconds + 2.0)[inside], atol=1e-3)
-    assert not v[0, :time.stride].any() and not a[0, -time.stride:].any()
+    assert not v[0, : time.stride].any() and not a[0, -time.stride :].any()
 
 
 def test_inverse_dynamics_count_only_where_the_whole_stencil_is_tracked() -> None:
@@ -51,4 +52,5 @@ def test_the_force_split_sends_a_change_of_size_and_a_turn_to_different_parts() 
     turning = 100.0 * torch.stack((torch.cos(0.1 * frames), torch.sin(0.1 * frames), torch.zeros(8)), dim=-1)
     rate = dynamics.force_split(turning[None, :, None], time=time, order=1)
     assert rate[..., 0].abs().max() < 1e-3 and torch.allclose(
-        rate[..., 1].norm(dim=-1), torch.tensor(200.0 * math.sin(0.05)), atol=1e-3)
+        rate[..., 1].norm(dim=-1), torch.tensor(200.0 * math.sin(0.05)), atol=1e-3
+    )

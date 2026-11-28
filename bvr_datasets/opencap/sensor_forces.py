@@ -62,8 +62,10 @@ PROCESSED = LABVALIDATION / "processed"
 #: Mocap up axis — the OpenSim ground frame is Y up, so this is where "down" lives.
 MOCAP_DOWN = np.array([0.0, -1.0, 0.0])
 
-METHOD = ("OpenCap LabValidation force plates, rotated into our world by the dataset's own "
-          "camera calibration (R_cam_from_mocap; no force or pose fitting)")
+METHOD = (
+    "OpenCap LabValidation force plates, rotated into our world by the dataset's own "
+    "camera calibration (R_cam_from_mocap; no force or pose fitting)"
+)
 
 
 def world_from_mocap(clip: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -75,11 +77,12 @@ def world_from_mocap(clip: Path) -> tuple[np.ndarray, np.ndarray]:
     rotation = np.asarray(meta["R_cam_from_mocap"], np.float64).reshape(3, 3)
     translation = np.asarray(meta["t_cam_from_mocap"], np.float64).reshape(3)
     if np.abs(rotation @ rotation.T - np.eye(3)).max() > 1e-3 or np.linalg.det(rotation) < 0:
-        raise SystemExit(f"{clip.name}: R_cam_from_mocap is not a rotation "
-                         f"(det {np.linalg.det(rotation):.3f})")
-    if np.linalg.norm(translation) > 50.0:      # a lab camera sits metres, not millimetres, away
-        raise SystemExit(f"{clip.name}: t_cam_from_mocap is {np.linalg.norm(translation):.0f} "
-                         "long — metres expected, this looks like millimetres")
+        raise SystemExit(f"{clip.name}: R_cam_from_mocap is not a rotation (det {np.linalg.det(rotation):.3f})")
+    if np.linalg.norm(translation) > 50.0:  # a lab camera sits metres, not millimetres, away
+        raise SystemExit(
+            f"{clip.name}: t_cam_from_mocap is {np.linalg.norm(translation):.0f} "
+            "long — metres expected, this looks like millimetres"
+        )
     return rotation, translation
 
 
@@ -108,8 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     written = 0
-    clips = sorted(p for p in args.source.iterdir()
-                   if (p / "forces.npz").exists() and (p / "meta.json").exists())
+    clips = sorted(p for p in args.source.iterdir() if (p / "forces.npz").exists() and (p / "meta.json").exists())
     for clip in clips:
         out_clip = args.save_dir / clip.name
         if not out_clip.is_dir():
@@ -118,29 +120,36 @@ def main(argv: list[str] | None = None) -> int:
         gt = np.load(clip / "forces.npz", allow_pickle=True)
         rotation, translation = world_from_mocap(clip)
 
-        captured = np.asarray(gt["captured"], bool)                       # (N, 4)
+        captured = np.asarray(gt["captured"], bool)  # (N, 4)
         blank = ~captured[..., None]
         reaction = np.where(blank, np.nan, np.asarray(gt["force"], np.float64) @ rotation.T)
         cop = np.where(blank, np.nan, np.asarray(gt["cop"], np.float64) @ rotation.T + translation)
-        torque = np.where(blank, np.nan,
-                          np.asarray(gt["free_torque"], np.float64) @ rotation.T)
+        torque = np.where(blank, np.nan, np.asarray(gt["free_torque"], np.float64) @ rotation.T)
 
         angle, gravity_source = gravity_check(out_clip, rotation)
         write_sensor_forces(
-            out_clip, reaction, gt["limbs"],
+            out_clip,
+            reaction,
+            gt["limbs"],
             cop_world=cop.astype(np.float32),
             free_torque_world=torque.astype(np.float32),
             captured=captured,
             world_aligned=np.bool_(True),
             R_world_from_mocap=rotation.astype(np.float32),
             t_world_from_mocap=translation.astype(np.float32),
-            gravity_check_deg=np.float32(angle), gravity_source=np.str_(gravity_source),
-            mass_kg=np.float32(gt["mass_kg"]), height_m=np.float32(gt["height_m"]),
+            gravity_check_deg=np.float32(angle),
+            gravity_source=np.str_(gravity_source),
+            mass_kg=np.float32(gt["mass_kg"]),
+            height_m=np.float32(gt["height_m"]),
             method=np.str_(METHOD),
-            video_fps=np.float32(gt["fps"]), source=gt["source"])
-        print(f"{clip.name}: wrote sensor_forces.npz  ({len(reaction)} frames, "
-              f"{int((~captured).sum())} unmeasured limb-frames, "
-              f"gravity check {angle:.1f} deg vs {gravity_source})")
+            video_fps=np.float32(gt["fps"]),
+            source=gt["source"],
+        )
+        print(
+            f"{clip.name}: wrote sensor_forces.npz  ({len(reaction)} frames, "
+            f"{int((~captured).sum())} unmeasured limb-frames, "
+            f"gravity check {angle:.1f} deg vs {gravity_source})"
+        )
         written += 1
     print(f"\n[sensor_forces] {written} clip(s) of {len(clips)}")
     return 0

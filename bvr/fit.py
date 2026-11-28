@@ -5,6 +5,7 @@ cameras, its static scene and its Sapiens keypoints. :class:`Evidence` reads the
 step can fit and builds their problem (:func:`bvr.terms.objective.kinematics_problem`). :func:`adam` and
 :func:`lbfgs` are the two kinds of phase a step runs; each logs every person's loss and terms as it goes.
 """
+
 from __future__ import annotations
 
 import logging
@@ -36,9 +37,13 @@ class Evidence:
         self.cameras = self.tensor(transform["extrinsics"]), self.tensor(transform["intrinsics_px_orig"])
         self.time = motion.Time(float(transform["fps"]))
         self.image_size = self.tensor([int(transform["image_width"]), int(transform["image_height"])])
-        self.scene = scene.Scene(*load_scene_cloud(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene"), conf_drop_q=config["penetration"]["conf_drop_q"],
-            device=device))
+        self.scene = scene.Scene(
+            *load_scene_cloud(
+                files.load_npz(clip.find(paths.SCENE), "bvr-scene"),
+                conf_drop_q=config["penetration"]["conf_drop_q"],
+                device=device,
+            )
+        )
         self.keypoints = files.load_npz(clip.find(paths.SAPIENS_POSE), "bvr-keypoints")
         tracked = start["valid_mask"].astype(bool)
         self.people = np.flatnonzero(tracked.any(axis=1) & np.isin(start["object_ids"], self.keypoints["object_ids"]))
@@ -52,9 +57,18 @@ class Evidence:
         clouds = []
         for person, start_pixels, seen in zip(self.object_ids, pixels, self.tracked.cpu().numpy()):
             own = points["obj_id"] == person
-            clouds.append(visual.human_points(
-                self.human, points["points"][own], points["confidence"][own], points["frame_id"][own],
-                start_pixels, seen, self.cameras, **sampling))
+            clouds.append(
+                visual.human_points(
+                    self.human,
+                    points["points"][own],
+                    points["confidence"][own],
+                    points["frame_id"][own],
+                    start_pixels,
+                    seen,
+                    self.cameras,
+                    **sampling,
+                )
+            )
         return tuple(self.tensor(np.stack(part)) for part in zip(*clouds))
 
     def problem(self, identity: bh.Identity, start: torch.Tensor, attraction: dict, **more) -> optim.Problem:
@@ -64,9 +78,17 @@ class Evidence:
         """
         rows = [list(self.keypoints["object_ids"]).index(person) for person in self.object_ids]
         return objective.kinematics_problem(
-            identity, start, keypoints=self.tensor(self.keypoints["keypoints"][rows]),
-            scores=self.tensor(self.keypoints["keypoint_scores"][rows]), tracked=self.tracked, cameras=self.cameras,
-            time=self.time, attraction=attraction, config=self.config, **more)
+            identity,
+            start,
+            keypoints=self.tensor(self.keypoints["keypoints"][rows]),
+            scores=self.tensor(self.keypoints["keypoint_scores"][rows]),
+            tracked=self.tracked,
+            cameras=self.cameras,
+            time=self.time,
+            attraction=attraction,
+            config=self.config,
+            **more,
+        )
 
     def scene_refresh(self, identity: bh.Identity, labels: torch.Tensor | None = None):
         """A phase's ``on_start`` on this clip's scene and cameras (:func:`scene_refresh`)."""
@@ -75,12 +97,24 @@ class Evidence:
     def header(self, start: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         """The arrays every body file of the clip carries beside the bodies."""
         width, height = self.image_size.tolist()
-        return {"object_ids": start["object_ids"], "valid_mask": start["valid_mask"],
-                "fps": np.float32(self.time.fps), "video_width": np.int32(width), "video_height": np.int32(height)}
+        return {
+            "object_ids": start["object_ids"],
+            "valid_mask": start["valid_mask"],
+            "fps": np.float32(self.time.fps),
+            "video_width": np.int32(width),
+            "video_height": np.int32(height),
+        }
 
 
-def scene_refresh(identity: bh.Identity, cloud: scene.Scene, tracked: torch.Tensor, cameras: camera.Cameras,
-                  image_size: torch.Tensor, config: dict, labels: torch.Tensor | None = None):
+def scene_refresh(
+    identity: bh.Identity,
+    cloud: scene.Scene,
+    tracked: torch.Tensor,
+    cameras: camera.Cameras,
+    image_size: torch.Tensor,
+    config: dict,
+    labels: torch.Tensor | None = None,
+):
     """A phase's ``on_start``: the scene candidates around the standing body and, given ``labels``, the patches.
 
     ``tracked (P, T)`` are the people's tracked frames, ``image_size`` the frame's (width, height) in pixels and
@@ -94,9 +128,11 @@ def scene_refresh(identity: bh.Identity, cloud: scene.Scene, tracked: torch.Tens
         data = {"scene": scene.candidates(cloud, objective.reach(state), tracked, **prune)}
         if labels is not None:
             data["patches"] = scene.patches(cloud, body.contact_frames(state), labels, cameras, image_size, **patch)
-            log.info("contact patches: %d of %d labelled contacts resolved",
-                     len(data["patches"].person), int(labels.sum()))
+            log.info(
+                "contact patches: %d of %d labelled contacts resolved", len(data["patches"].person), int(labels.sum())
+            )
         return x, data
+
     return on_start
 
 
@@ -106,31 +142,45 @@ def adam(name: str, iterations: int, config: dict, **phase) -> optim.Phase:
     solver = optim.TorchOptim(
         lambda parameters: torch.optim.Adam(parameters, lr=rate),
         scheduler=lambda optimizer: torch.optim.lr_scheduler.MultiStepLR(
-            optimizer, [iterations // 2, 3 * iterations // 4], gamma=decay))
+            optimizer, [iterations // 2, 3 * iterations // 4], gamma=decay
+        ),
+    )
     return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations), stop_every=0, **phase)
 
 
-def lbfgs(name: str, iterations: int, config: dict, *, history: int | None = None,
-          gradient_tolerance: float | None = None, **phase) -> optim.Phase:
+def lbfgs(
+    name: str,
+    iterations: int,
+    config: dict,
+    *,
+    history: int | None = None,
+    gradient_tolerance: float | None = None,
+    **phase,
+) -> optim.Phase:
     """A phase of BetterRobot's L-BFGS, which keeps one memory and one line search per person.
 
     It ends early once no person's search finds a step. ``history`` defaults to ``[optimizer].lbfgs_history``
     and ``gradient_tolerance`` to the solver's own.
     """
     search = config["optimizer"]
-    solver = optim.LBFGS(history=search["lbfgs_history"] if history is None else history,
-                         line_search=search["lbfgs_line_search"], gradient_tolerance=gradient_tolerance)
+    solver = optim.LBFGS(
+        history=search["lbfgs_history"] if history is None else history,
+        line_search=search["lbfgs_line_search"],
+        gradient_tolerance=gradient_tolerance,
+    )
     return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations), **phase)
 
 
 def _report(name: str, iterations: int) -> Callable[[optim.Problem, optim.State], None]:
     """A phase's ``on_step``: log each person's loss and terms at every quarter of the phase and at its end."""
+
     def on_step(problem: optim.Problem, state: optim.State) -> None:
         step = state.iteration - 1
         if step % max(1, iterations // 4) == 0 or step == iterations - 1 or bool(state.done.all()):
             values = {term: loss / problem.weights[term] for term, loss in state.extra["terms"].items()}
             numbers = "  ".join(f"{term} {_numbers(value)}" for term, value in values.items())
             log.info("%-6s %4d  loss %s  %s", name, step, _numbers(state.loss), numbers)
+
     return on_step
 
 

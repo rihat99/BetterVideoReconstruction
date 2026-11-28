@@ -1,4 +1,5 @@
 """``bvr.stages.refine_kinematics``: the finger smoothing, which runs before any fit and that no fit corrects."""
+
 from __future__ import annotations
 
 import numpy as np

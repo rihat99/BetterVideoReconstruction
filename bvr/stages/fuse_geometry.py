@@ -32,6 +32,7 @@ Writes, under the clip's directory::
     geometry/fused/human.npz       bvr-human-points: points (n, 3), colors, confidence; frame_id (n,) the
                                    row of the transform, obj_id (n,) the person; frame_indices (T,)
 """
+
 from __future__ import annotations
 
 import logging
@@ -92,8 +93,15 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
         depth, confidence, colors, scene_pixels, human_pixels, owner = (torch.from_numpy(a).to(device) for a in maps)
         cameras = torch.from_numpy(intrinsics[row]).to(device), torch.from_numpy(extrinsics[row]).to(device)
         scene.append((backproject(depth, *cameras, mask=scene_pixels), confidence[scene_pixels], colors[scene_pixels]))
-        human.append((backproject(depth, *cameras, mask=human_pixels), confidence[human_pixels], colors[human_pixels],
-                      owner[human_pixels], torch.full_like(owner[human_pixels], row)))
+        human.append(
+            (
+                backproject(depth, *cameras, mask=human_pixels),
+                confidence[human_pixels],
+                colors[human_pixels],
+                owner[human_pixels],
+                torch.full_like(owner[human_pixels], row),
+            )
+        )
     if not medians:
         raise ValueError(f"{clip.name}: no scene depth survives the masks and the filters")
 
@@ -112,25 +120,54 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
     human_points, human_confidence, human_colors, people, frames = (torch.cat(part) for part in zip(*human))
     with files.staged_directory(clip.path(paths.FUSED)) as folder:
         files.save_npz(
-            folder / "transform.npz", "bvr-transform", extrinsics=extrinsics.astype(np.float32),
-            intrinsics_px_orig=intrinsics_video, intrinsics=camera["intrinsics"], fov_x_deg=camera["fov_x_deg"],
-            fov_y_deg=camera["fov_y_deg"], frame_indices=camera["frame_indices"].astype(np.int32),
+            folder / "transform.npz",
+            "bvr-transform",
+            extrinsics=extrinsics.astype(np.float32),
+            intrinsics_px_orig=intrinsics_video,
+            intrinsics=camera["intrinsics"],
+            fov_x_deg=camera["fov_x_deg"],
+            fov_y_deg=camera["fov_y_deg"],
+            frame_indices=camera["frame_indices"].astype(np.int32),
             image_width=np.int32(width),
-            image_height=np.int32(height), vggt_width=np.int32(size[1]), vggt_height=np.int32(size[0]),
-            fps=np.float32(files.frame_rate(clip.video)), static_camera=np.bool_(motion < options["static_motion_max"]),
-            camera_motion=np.float32(motion), scale=np.float32(1.0), metric=np.bool_(False))
-        files.save_npz(folder / "scene.npz", "bvr-scene", voxel_size=np.float32(voxel), **_numpy(
-            points=points, colors=colors, confidence=confidence, normals=normals, count=count))
-        files.save_npz(folder / "human.npz", "bvr-human-points", frame_indices=camera["frame_indices"].astype(np.int32),
-                       **_numpy(points=human_points, colors=human_colors, confidence=human_confidence, frame_id=frames,
-                                obj_id=people))
-    log.info("scene %d points (voxel %.4f, %d hidden, %d in small clusters); human %d points of %s; camera slides "
-             "%.2f %% of the width", len(points), voxel, int((~seen).sum()), int((seen & ~kept).sum()),
-             len(human_points), climbers.tolist(), 100 * motion)
+            image_height=np.int32(height),
+            vggt_width=np.int32(size[1]),
+            vggt_height=np.int32(size[0]),
+            fps=np.float32(files.frame_rate(clip.video)),
+            static_camera=np.bool_(motion < options["static_motion_max"]),
+            camera_motion=np.float32(motion),
+            scale=np.float32(1.0),
+            metric=np.bool_(False),
+        )
+        files.save_npz(
+            folder / "scene.npz",
+            "bvr-scene",
+            voxel_size=np.float32(voxel),
+            **_numpy(points=points, colors=colors, confidence=confidence, normals=normals, count=count),
+        )
+        files.save_npz(
+            folder / "human.npz",
+            "bvr-human-points",
+            frame_indices=camera["frame_indices"].astype(np.int32),
+            **_numpy(
+                points=human_points, colors=human_colors, confidence=human_confidence, frame_id=frames, obj_id=people
+            ),
+        )
+    log.info(
+        "scene %d points (voxel %.4f, %d hidden, %d in small clusters); human %d points of %s; camera slides "
+        "%.2f %% of the width",
+        len(points),
+        voxel,
+        int((~seen).sum()),
+        int((seen & ~kept).sum()),
+        len(human_points),
+        climbers.tolist(),
+        100 * motion,
+    )
 
 
-def _merge(points: torch.Tensor, confidence: torch.Tensor, colors: torch.Tensor,
-           voxel: float) -> tuple[torch.Tensor, ...]:
+def _merge(
+    points: torch.Tensor, confidence: torch.Tensor, colors: torch.Tensor, voxel: float
+) -> tuple[torch.Tensor, ...]:
     """Merge a cloud ``(N, 3)`` into voxels twice: ``(points, confidence, colors, count, cells)`` per merged point.
 
     The first pass takes each voxel's centroid, its largest confidence and its mean colour. The second merges those
@@ -149,14 +186,31 @@ def _merge(points: torch.Tensor, confidence: torch.Tensor, colors: torch.Tensor,
     total = group_reduce(weight, members, second, "sum")
 
     def mean(values: torch.Tensor) -> torch.Tensor:
-        return torch.zeros((second, 3), dtype=values.dtype, device=points.device).index_add_(
-            0, members, values * weight[:, None]) / total[:, None]
-    return (mean(centroids), group_reduce(confidence, members, second, "amax"),
-            mean(colors).round().to(torch.uint8), total.to(torch.int32), cells)
+        return (
+            torch.zeros((second, 3), dtype=values.dtype, device=points.device).index_add_(
+                0, members, values * weight[:, None]
+            )
+            / total[:, None]
+        )
+
+    return (
+        mean(centroids),
+        group_reduce(confidence, members, second, "amax"),
+        mean(colors).round().to(torch.uint8),
+        total.to(torch.int32),
+        cells,
+    )
 
 
-def _visible(points: torch.Tensor, extrinsics: np.ndarray, intrinsics: np.ndarray, size: tuple[int, int], *,
-             bin_px: float, voxel: float) -> torch.Tensor:
+def _visible(
+    points: torch.Tensor,
+    extrinsics: np.ndarray,
+    intrinsics: np.ndarray,
+    size: tuple[int, int],
+    *,
+    bin_px: float,
+    voxel: float,
+) -> torch.Tensor:
     """Which points ``(M,)`` lie within one voxel of the front of their image bin in at least one frame.
 
     The bins are ``bin_px`` pixels wide, the merge voxel's own footprint, so a bin holds about one point of a surface;

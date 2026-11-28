@@ -10,6 +10,7 @@ forces per joint or per contact frame, and on a dynamics body the root's residua
 turns the page white when one is removed with a browser open, and the app removes bodies on every switch of clip or
 source.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -45,73 +46,113 @@ HIDDEN = ("human_points", "contact_frames")
 FORCE_DISPLAYS = ("per joint", "per contact frame")
 
 #: The people's colours in order: light blue, salmon, green, lilac and gold.
-HUES = tuple((red / 255, green / 255, blue / 255) for red, green, blue in
-             ((166, 189, 219), (242, 153, 102), (153, 217, 140), (204, 166, 224), (242, 217, 115)))
+HUES = tuple(
+    (red / 255, green / 255, blue / 255)
+    for red, green, blue in ((166, 189, 219), (242, 153, 102), (153, 217, 140), (204, 166, 224), (242, 217, 115))
+)
 ACCENT = (31 / 255, 58 / 255, 104 / 255)  # the sidebar's navy (#1f3a68)
-BODY_OPACITY = 0.7                       # see-through, so the skeleton and the contact frames show
-FORCE_SCALE, TORQUE_SCALE = 1.5e-3, 4.8e-3   # metres per newton and per newton-metre
+BODY_OPACITY = 0.7  # see-through, so the skeleton and the contact frames show
+FORCE_SCALE, TORQUE_SCALE = 1.5e-3, 4.8e-3  # metres per newton and per newton-metre
 FRAME_RADIUS, NORMAL_LENGTH = 0.012, 0.06
-LINK_RADIUS, LINK = 0.0036, (0.59, 0.75, 0.63)   # a contact frame's link to its joint: thin, yet no hairline
-FINGERS = ("index", "middle", "pinky", "ring", "thumb")   # a joint whose name holds one is a finger joint
+LINK_RADIUS, LINK = 0.0036, (0.59, 0.75, 0.63)  # a contact frame's link to its joint: thin, yet no hairline
+FINGERS = ("index", "middle", "pinky", "ring", "thumb")  # a joint whose name holds one is a finger joint
 CONTACT, FREE, UNLABELLED = (0.92, 0.18, 0.18), (0.24, 0.78, 0.35), (0.55, 0.58, 0.62)
 FORCE, ROOT_FORCE, ROOT_TORQUE = (0.92, 0.18, 0.18), (0.24, 0.86, 0.35), (0.86, 0.24, 0.86)
 CAMERA, PATH, DOWN, FALLBACK_DOWN = (0.92, 0.16, 0.16), (1.0, 0.55, 0.0), (0.92, 0.16, 0.16), (0.96, 0.67, 0.16)
-FLOOR = (0.43, 0.43, 0.43), (0.27, 0.27, 0.27), (0.59, 0.59, 0.59)   # cell lines, section lines, fill
-FLOOR_FILL = 0.25                        # the floor's grey fill, see-through
+FLOOR = (0.43, 0.43, 0.43), (0.27, 0.27, 0.27), (0.59, 0.59, 0.59)  # cell lines, section lines, fill
+FLOOR_FILL = 0.25  # the floor's grey fill, see-through
 FORCE_ARROW = {"shaft_radius": 0.012, "head_radius": 0.028, "head_length": 0.05}
 
 Placed = tuple[str, Layer, np.ndarray | None]
 
 
-def scene_layers(data: ClipData, *, point_size: float, point_size_spacings: float, human_point_size: float,
-                 camera_scale: float) -> list[Placed]:
+def scene_layers(
+    data: ClipData, *, point_size: float, point_size_spacings: float, human_point_size: float, camera_scale: float
+) -> list[Placed]:
     """The layers of ``data`` that every body source shares; the scene's points are ``point_size_spacings`` of its
     sample spacing in radius, so a surface reads closed at any spacing, or ``point_size`` where it is not recorded."""
     poses = camera_poses(data.extrinsics)
     placed: list[Placed] = []
     if data.scene is not None:
         size = point_size if data.spacing is None else point_size_spacings * data.spacing
-        placed.append(("scene", PointsLayer("points", data.scene[0], colors=data.scene[1] / 255.0,
-                                            point_size=size), None))
+        placed.append(
+            ("scene", PointsLayer("points", data.scene[0], colors=data.scene[1] / 255.0, point_size=size), None)
+        )
     if data.human is not None:
         placed.append(("human_points", HumanPoints(data.human, len(poses), point_size=human_point_size), None))
     intrinsics = np.median(data.intrinsics, axis=0)
     # The frustum is cut where its volume is 4 camera_scale^3, as viser sizes one, at any field of view.
-    halves = np.asarray(data.size) / (2.0 * intrinsics[[0, 1], [0, 1]])   # tan of the half fields of view, x and y
+    halves = np.asarray(data.size) / (2.0 * intrinsics[[0, 1], [0, 1]])  # tan of the half fields of view, x and y
     placed += [
-        ("cameras", CameraLayer("camera", poses, intrinsics=intrinsics, size=data.size,
-                                scale=camera_scale / float(np.cbrt(halves.prod() / 3.0)), color=CAMERA), None),
+        (
+            "cameras",
+            CameraLayer(
+                "camera",
+                poses,
+                intrinsics=intrinsics,
+                size=data.size,
+                scale=camera_scale / float(np.cbrt(halves.prod() / 3.0)),
+                color=CAMERA,
+            ),
+            None,
+        ),
         ("cameras", LinesLayer("path", np.stack([poses[:-1, :3], poses[1:, :3]], axis=1), colors=PATH), None),
     ]
     if data.gravity is not None:
-        down = ArrowsLayer("down", poses[:, :3].mean(axis=0)[None], vectors=data.gravity[None] * 5.0 * camera_scale,
-                           colors=FALLBACK_DOWN if data.gravity_source == "fallback_down" else DOWN,
-                           shaft_radius=0.12 * camera_scale, head_radius=0.25 * camera_scale,
-                           head_length=0.4 * camera_scale)
+        down = ArrowsLayer(
+            "down",
+            poses[:, :3].mean(axis=0)[None],
+            vectors=data.gravity[None] * 5.0 * camera_scale,
+            colors=FALLBACK_DOWN if data.gravity_source == "fallback_down" else DOWN,
+            shaft_radius=0.12 * camera_scale,
+            head_radius=0.25 * camera_scale,
+            head_length=0.4 * camera_scale,
+        )
         placed.append(("gravity", down, None))
     if data.ground is not None:
         centroid, normal, extent = data.ground
         # Ten times the floor's extent in the scene, in half-metre cells, coarser past 80 cells and finer below 8.
         size = 10.0 * extent
         cell = min(max(0.5, size / 80.0), size / 8.0)
-        floor = GroundLayer("floor", size=size, cell_size=cell, section_size=5.0 * cell, origin=centroid,
-                            normal=normal, fill=FLOOR_FILL, cell_color=FLOOR[0], section_color=FLOOR[1],
-                            fill_color=FLOOR[2])
+        floor = GroundLayer(
+            "floor",
+            size=size,
+            cell_size=cell,
+            section_size=5.0 * cell,
+            origin=centroid,
+            normal=normal,
+            fill=FLOOR_FILL,
+            cell_color=FLOOR[0],
+            section_color=FLOOR[1],
+            fill_color=FLOOR[2],
+        )
         placed.append(("ground_plane", floor, None))
     return placed
 
 
-def body_layers(bodies: Bodies, human: bh.HumanModel, theme: Theme, *, opacity: float, joint_radius: float,
-                finger_joint_radius: float, torque_size: bool, torque_shrink: float,
-                torque_growth: float, force_display: str) -> list[Placed]:
+def body_layers(
+    bodies: Bodies,
+    human: bh.HumanModel,
+    theme: Theme,
+    *,
+    opacity: float,
+    joint_radius: float,
+    finger_joint_radius: float,
+    torque_size: bool,
+    torque_shrink: float,
+    torque_growth: float,
+    force_display: str,
+) -> list[Placed]:
     """The layers of the people of one body source, in the theme's hue of each person, the meshes at ``opacity``;
     the skeleton's joints are spheres of ``joint_radius``, ``finger_joint_radius`` on the fingers, and with
     ``torque_size`` a dynamics body's torque sizes them instead of colouring them, from ``torque_shrink`` times that
     radius at no torque to ``torque_growth`` times it at the clip's 95th percentile; the bones keep their thickness.
     The contact forces are drawn as ``force_display``, one of :data:`FORCE_DISPLAYS`."""
     placed: list[Placed] = []
-    radii = {name: finger_joint_radius if any(finger in name for finger in FINGERS) else joint_radius
-             for name in human.model.joint_names[1:]}
+    radii = {
+        name: finger_joint_radius if any(finger in name for finger in FINGERS) else joint_radius
+        for name in human.model.joint_names[1:]
+    }
     # A joint with a torque is drawn in the top colour of the torque ramp, orange: torque as colour paints over it,
     # torque as size keeps it, and it stands out of the person's hue.
     torqued = {} if bodies.torques is None else dict.fromkeys(human.model.joint_names[2:], theme.ramp[1])
@@ -131,8 +172,11 @@ def body_layers(bodies: Bodies, human: bh.HumanModel, theme: Theme, *, opacity: 
             summed_at.append(joint)
         forces = np.zeros((*bodies.forces.shape[:2], len(human.spec.joint_names), 3), np.float32)
         np.add.at(forces, (slice(None), slice(None), summed_at), bodies.forces)
-    torques = None if bodies.torques is None else np.linalg.norm(
-        bodies.torques[..., 6:].reshape(*bodies.torques.shape[:2], -1, 3), axis=-1)       # (P, T, 51) per joint
+    torques = (
+        None
+        if bodies.torques is None
+        else np.linalg.norm(bodies.torques[..., 6:].reshape(*bodies.torques.shape[:2], -1, 3), axis=-1)
+    )  # (P, T, 51) per joint
     top = 1.0 if torques is None else float(np.percentile(torques[bodies.tracked], 95)) or 1.0
     for person, object_id in enumerate(bodies.object_ids):
         tracked, q, hue, name = bodies.tracked[person], bodies.q[person], theme.hue(person), f"person_{object_id}"
@@ -151,25 +195,89 @@ def body_layers(bodies: Bodies, human: bh.HumanModel, theme: Theme, *, opacity: 
         colors = UNLABELLED if bodies.contact is None else np.where(bodies.contact[person][..., None], CONTACT, FREE)
         placed += [
             ("body", bh.viz.mesh_layer(state, name=name, color=hue, opacity=opacity), tracked),
-            ("skeleton", RobotVisual(identity.model, q, name=name, style="medium", medium=medium, minimal=minimal,
-                                     hue=hue, joint_values=values, value_range=(0.0, top),
-                                     values_as="size" if torque_size else "color"), tracked),
-            ("contact_frames", SpheresLayer(name, positions, radii=np.full(positions.shape[1], FRAME_RADIUS),
-                                            colors=colors, opacity=1.0), tracked),
-            ("contact_frames", ArrowsLayer(f"{name}_normals", positions, vectors=normals * NORMAL_LENGTH, colors=colors,
-                                           shaft_radius=0.003, head_radius=0.007, head_length=0.018), tracked),
-            ("contact_frames", ArrowsLayer(f"{name}_links", anchors, vectors=positions - anchors, colors=LINK,
-                                           shaft_radius=LINK_RADIUS, head_radius=LINK_RADIUS, head_length=0.0), tracked),
+            (
+                "skeleton",
+                RobotVisual(
+                    identity.model,
+                    q,
+                    name=name,
+                    style="medium",
+                    medium=medium,
+                    minimal=minimal,
+                    hue=hue,
+                    joint_values=values,
+                    value_range=(0.0, top),
+                    values_as="size" if torque_size else "color",
+                ),
+                tracked,
+            ),
+            (
+                "contact_frames",
+                SpheresLayer(
+                    name, positions, radii=np.full(positions.shape[1], FRAME_RADIUS), colors=colors, opacity=1.0
+                ),
+                tracked,
+            ),
+            (
+                "contact_frames",
+                ArrowsLayer(
+                    f"{name}_normals",
+                    positions,
+                    vectors=normals * NORMAL_LENGTH,
+                    colors=colors,
+                    shaft_radius=0.003,
+                    head_radius=0.007,
+                    head_length=0.018,
+                ),
+                tracked,
+            ),
+            (
+                "contact_frames",
+                ArrowsLayer(
+                    f"{name}_links",
+                    anchors,
+                    vectors=positions - anchors,
+                    colors=LINK,
+                    shaft_radius=LINK_RADIUS,
+                    head_radius=LINK_RADIUS,
+                    head_length=0.0,
+                ),
+                tracked,
+            ),
         ]
         if forces is not None:
-            placed.append(("forces", ArrowsLayer(name, joints if per_joint else positions, vectors=forces[person],
-                                                 scale=FORCE_SCALE, colors=FORCE, **FORCE_ARROW), tracked))
+            placed.append(
+                (
+                    "forces",
+                    ArrowsLayer(
+                        name,
+                        joints if per_joint else positions,
+                        vectors=forces[person],
+                        scale=FORCE_SCALE,
+                        colors=FORCE,
+                        **FORCE_ARROW,
+                    ),
+                    tracked,
+                )
+            )
         if bodies.torques is not None:
             # The root's residual force and torque, stored in the root's frame: a consistent solve makes them short.
-            wrench = so3.act(torch.as_tensor(q[:, None, 3:7]), torch.as_tensor(
-                bodies.torques[person, :, :6].reshape(-1, 2, 3))).numpy() * [[FORCE_SCALE], [TORQUE_SCALE]]
-            placed.append(("root_wrench", ArrowsLayer(name, q[:, None, :3].repeat(2, axis=1), vectors=wrench,
-                                                      colors=[ROOT_FORCE, ROOT_TORQUE], **FORCE_ARROW), tracked))
+            wrench = so3.act(
+                torch.as_tensor(q[:, None, 3:7]), torch.as_tensor(bodies.torques[person, :, :6].reshape(-1, 2, 3))
+            ).numpy() * [[FORCE_SCALE], [TORQUE_SCALE]]
+            placed.append(
+                (
+                    "root_wrench",
+                    ArrowsLayer(
+                        name,
+                        q[:, None, :3].repeat(2, axis=1),
+                        vectors=wrench,
+                        colors=[ROOT_FORCE, ROOT_TORQUE],
+                        **FORCE_ARROW,
+                    ),
+                    tracked,
+                )
+            )
     return placed
 
 
@@ -183,8 +291,9 @@ class HumanPoints(Layer):
     ``(N_t, 3)`` uint8 the first time the layer is shown: their file is large (310 MB on boulder_1) and the layer
     starts hidden, so a switch of clip does not read it."""
 
-    def __init__(self, read: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]], frames: int, *,
-                 point_size: float) -> None:
+    def __init__(
+        self, read: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]], frames: int, *, point_size: float
+    ) -> None:
         super().__init__("points", frames)
         self.read, self.point_size = read, point_size
         self.cloud: PointsLayer | None = None
@@ -198,8 +307,9 @@ class HumanPoints(Layer):
             return
         if self.cloud is None:
             points, colors = self.read()
-            self.cloud = PointsLayer("points", points, colors=[rgb / 255.0 for rgb in colors],
-                                     point_size=self.point_size)
+            self.cloud = PointsLayer(
+                "points", points, colors=[rgb / 255.0 for rgb in colors], point_size=self.point_size
+            )
             self.cloud.build(*self._root)
         self.cloud.set_step(step)
 

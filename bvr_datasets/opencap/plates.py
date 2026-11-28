@@ -45,8 +45,7 @@ def origin_moment(cop: np.ndarray, force: np.ndarray, free_torque: np.ndarray) -
     return np.cross(cop, force) + free_torque
 
 
-def cop_free_torque(force: np.ndarray, moment: np.ndarray,
-                    y0: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def cop_free_torque(force: np.ndarray, moment: np.ndarray, y0: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Wrench about the ground origin → ``(cop (N, 3), free_torque (N, 3), defined (N,))``.
 
     :param force: ``(N, 3)`` force in the OpenSim ground frame, newtons.

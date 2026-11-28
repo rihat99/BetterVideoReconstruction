@@ -38,6 +38,7 @@ Vertex min/max is the exact box of the projected surface, not an approximation: 
 triangle is a convex combination of its corners, so the surface's bounding box is
 its vertices' bounding box.
 """
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -69,8 +70,7 @@ PNG_LEVEL = 6
 PNG_THREADS = 4
 
 
-def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None,
-                chunk: int = POSE_CHUNK) -> dict:
+def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None, chunk: int = POSE_CHUNK) -> dict:
     """Rasterise one BEDLAM2 scene and measure every person-frame.
 
     :param gt_dir: the scene's ``features/gt/<aa>/<bb>/<scene_id>`` directory.
@@ -105,14 +105,14 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None,
     for start in range(0, frames, chunk):
         stop = min(start + chunk, frames)
         with torch.no_grad():
-            verts = identity.forward(q[:, start:stop]).vertices            # (P, B, V, 3)
+            verts = identity.forward(q[:, start:stop]).vertices  # (P, B, V, 3)
         camera = torch.einsum("bij,pbvj->pbvi", extrinsics[start:stop, :3, :3], verts)
         camera = camera + extrinsics[start:stop, None, :3, 3]
         depth = camera[..., 2]
         focal = torch.stack((intrinsics[start:stop, 0, 0], intrinsics[start:stop, 1, 1]), -1)
         centre = torch.stack((intrinsics[start:stop, 0, 2], intrinsics[start:stop, 1, 2]), -1)
         uv = camera[..., :2] / depth.clamp_min(1e-6).unsqueeze(-1)
-        uv = uv * focal[None, :, None, :] + centre[None, :, None, :]       # (P, B, V, 2)
+        uv = uv * focal[None, :, None, :] + centre[None, :, None, :]  # (P, B, V, 2)
 
         front = depth > NEAR_M
         near_clip[:, start:stop] = (~front).any(-1).cpu().numpy()
@@ -120,20 +120,23 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None,
         # over the ones in front; the flag above already condemns the frame.
         big = torch.where(front.unsqueeze(-1), uv, torch.full_like(uv, float("inf")))
         small = torch.where(front.unsqueeze(-1), uv, torch.full_like(uv, float("-inf")))
-        box = torch.cat((big.amin(2), small.amax(2)), -1)                  # (P, B, 4) xyxy
+        box = torch.cat((big.amin(2), small.amax(2)), -1)  # (P, B, 4) xyxy
         # Nothing in front of the camera leaves +-inf corners; store an empty box
         # instead, which :func:`out_of_frame_ratio` already reads as wholly outside.
         box = torch.where(front.any(-1).unsqueeze(-1), box, torch.zeros_like(box))
         bbox_full[:, start:stop] = box.cpu().numpy()
 
         for i in range(stop - start):
-            ids, zbuf, dropped = instance_map(uv[:, i], depth[:, i], faces,
-                                              height=height, width=width)
+            ids, zbuf, dropped = instance_map(uv[:, i], depth[:, i], faces, height=height, width=width)
             slivers += dropped
             painted = ids.cpu().numpy()
             if writer is not None:
-                writer.submit(cv2.imwrite, str(masks_dir / f"{start + i:06d}.png"),
-                              painted, [cv2.IMWRITE_PNG_COMPRESSION, PNG_LEVEL])
+                writer.submit(
+                    cv2.imwrite,
+                    str(masks_dir / f"{start + i:06d}.png"),
+                    painted,
+                    [cv2.IMWRITE_PNG_COMPRESSION, PNG_LEVEL],
+                )
             # Each instance's own buffer is the silhouette before the other bodies
             # cover it, so mask_area / surface_area is how much of the person survives.
             surface_area[:, start + i] = torch.isfinite(zbuf).sum((1, 2)).cpu().numpy()
@@ -144,28 +147,34 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None,
                 if area:
                     rows = np.flatnonzero(own.any(1))
                     cols = np.flatnonzero(own.any(0))
-                    bbox_visible[person, start + i] = (cols[0], rows[0],
-                                                       cols[-1] + 1, rows[-1] + 1)
+                    bbox_visible[person, start + i] = (cols[0], rows[0], cols[-1] + 1, rows[-1] + 1)
 
     if writer is not None:
-        writer.shutdown(wait=True)                 # every PNG on disk before we return
+        writer.shutdown(wait=True)  # every PNG on disk before we return
     out_ratio = out_of_frame_ratio(bbox_full, width=width, height=height)
     valid = (out_ratio <= MAX_OUT_OF_FRAME) & (mask_area > 0) & ~near_clip
     return {
-        "bbox_full": bbox_full, "bbox_visible": bbox_visible,
-        "mask_area": mask_area, "surface_area": surface_area,
-        "out_of_frame_ratio": out_ratio, "near_clip": near_clip,
+        "bbox_full": bbox_full,
+        "bbox_visible": bbox_visible,
+        "mask_area": mask_area,
+        "surface_area": surface_area,
+        "out_of_frame_ratio": out_ratio,
+        "near_clip": near_clip,
         # ``person_valid`` is the literal rule — a person with no usable frame is gone.
         # ``valid_frac`` is beside it because that rule is very permissive: one good
         # frame in five hundred keeps a person, and 0.7% of the ones kept are kept on
         # under 5% of their frames.
-        "valid": valid, "person_valid": valid.any(1),
+        "valid": valid,
+        "person_valid": valid.any(1),
         "valid_frac": valid.mean(1).astype(np.float32),
         "object_ids": np.asarray(meta["object_ids"], np.int32),
-        "num_people": np.int32(people), "num_frames": np.int32(frames),
-        "video_width": np.int32(width), "video_height": np.int32(height),
+        "num_people": np.int32(people),
+        "num_frames": np.int32(frames),
+        "video_width": np.int32(width),
+        "video_height": np.int32(height),
         "max_out_of_frame": np.float32(MAX_OUT_OF_FRAME),
-        "near_m": np.float32(NEAR_M), "slivers_dropped": np.int32(slivers),
+        "near_m": np.float32(NEAR_M),
+        "slivers_dropped": np.int32(slivers),
     }
 
 
@@ -178,8 +187,9 @@ def out_of_frame_ratio(bbox: np.ndarray, *, width: int, height: int) -> np.ndarr
     """
     x0, y0, x1, y1 = (bbox[..., i] for i in range(4))
     full = np.clip(x1 - x0, 0, None) * np.clip(y1 - y0, 0, None)
-    inner = (np.clip(np.minimum(x1, width) - np.maximum(x0, 0), 0, None)
-             * np.clip(np.minimum(y1, height) - np.maximum(y0, 0), 0, None))
+    inner = np.clip(np.minimum(x1, width) - np.maximum(x0, 0), 0, None) * np.clip(
+        np.minimum(y1, height) - np.maximum(y0, 0), 0, None
+    )
     with np.errstate(invalid="ignore", divide="ignore"):
         ratio = 1.0 - inner / full
     return np.where(full > 0, ratio, 1.0).astype(np.float32)

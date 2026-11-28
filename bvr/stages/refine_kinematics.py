@@ -20,6 +20,7 @@ contact was enforced, and the labels it froze (1, or -1 for none). ``kinematics_
 unchanged, because a drift measured after contact terms held a frame still would confirm the
 labels that held it.
 """
+
 from __future__ import annotations
 
 import logging
@@ -49,8 +50,11 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     """Fit the pre-fit (or converter) bodies of ``clip`` to its video and write ``kinematic_1.npz``."""
     prefit = clip.find(paths.PREFIT)
-    start = (files.load_npz(prefit, "bvr-prefit") if prefit.exists()
-             else files.load_npz(clip.find(paths.SMPLX_PARAMS), "bvr-smplx"))
+    start = (
+        files.load_npz(prefit, "bvr-prefit")
+        if prefit.exists()
+        else files.load_npz(clip.find(paths.SMPLX_PARAMS), "bvr-smplx")
+    )
     evidence = fit.Evidence(clip, human, config, start)
     options, tracked = config["stages"]["kinematics_1"], start["valid_mask"].astype(bool)
     betas, q = body.from_classic(human, start, tracked, evidence.cameras[0])
@@ -65,22 +69,42 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         problem = evidence.problem(fitted, own, config["auto_contact"], cloud=evidence.depth_points(fitted, own))
         iterations, weights, root = options["iterations"], options["weights"], config["stages"]["root"]
         free = first(BODY, human) if options["freeze_fingers"] else None
-        placed = optim.run(problem, [
-            fit.adam("root", root["iterations"], config, weights=root["weights"], free=first(ROOT, human)),
-            fit.adam("full", iterations["full"], config, free=free,
-                  weights=weights | dict.fromkeys(objective.CONTACT_TERMS, 0.0)),
-        ])
+        placed = optim.run(
+            problem,
+            [
+                fit.adam("root", root["iterations"], config, weights=root["weights"], free=first(ROOT, human)),
+                fit.adam(
+                    "full",
+                    iterations["full"],
+                    config,
+                    free=free,
+                    weights=weights | dict.fromkeys(objective.CONTACT_TERMS, 0.0),
+                ),
+            ],
+        )
         labels[evidence.people], drift[evidence.people] = _detect_contacts(
-            objective.posed(fitted, placed.x["q"]), evidence, config)
+            objective.posed(fitted, placed.x["q"]), evidence, config
+        )
         look = evidence.scene_refresh(fitted)
-        result = optim.run(problem.with_(data={"labels": labels[evidence.people]}), [
-            fit.adam("refine", iterations["refine"], config, weights=weights, free=free, on_start=look),
-            fit.lbfgs("polish", iterations["polish"], config, weights=weights, free=free, on_start=look),
-        ], x=placed.x)
+        result = optim.run(
+            problem.with_(data={"labels": labels[evidence.people]}),
+            [
+                fit.adam("refine", iterations["refine"], config, weights=weights, free=free, on_start=look),
+                fit.lbfgs("polish", iterations["polish"], config, weights=weights, free=free, on_start=look),
+            ],
+            x=placed.x,
+        )
         q[evidence.people] = objective.posed(fitted, result.x["q"]).q
 
-    body.save(clip.path(paths.KINEMATIC_1), "bvr-kinematics", identity, q, **evidence.header(start),
-              drift_pre=drift.cpu().numpy(), auto_labels=np.where(labels.cpu().numpy(), 1, -1).astype(np.int8))
+    body.save(
+        clip.path(paths.KINEMATIC_1),
+        "bvr-kinematics",
+        identity,
+        q,
+        **evidence.header(start),
+        drift_pre=drift.cpu().numpy(),
+        auto_labels=np.where(labels.cpu().numpy(), 1, -1).astype(np.int8),
+    )
 
 
 def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
@@ -97,18 +121,40 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         # A person the contact readout does not list has no labels and is fitted without them.
         listed = {person: row for row, person in enumerate(contacts["object_ids"])}
         nowhere = np.zeros(contacts["frame_contact"].shape[1:], bool)
-        labels = tensor(np.stack([contacts["frame_contact"][listed[person]] if person in listed else nowhere
-                                  for person in evidence.object_ids])) & evidence.tracked[..., None]
+        labels = (
+            tensor(
+                np.stack(
+                    [
+                        contacts["frame_contact"][listed[person]] if person in listed else nowhere
+                        for person in evidence.object_ids
+                    ]
+                )
+            )
+            & evidence.tracked[..., None]
+        )
         fitted = body.bake(human, betas[evidence.people])
         problem = evidence.problem(fitted, q[evidence.people], config["contact_attraction"])
         look = evidence.scene_refresh(fitted, labels)
-        result = optim.run(problem.with_(data={"labels": labels}), [
-            fit.adam(name, options["iterations"][name], config, weights=options["weights"], free=free, on_start=look)
-            for name, free in (("root", first(ROOT, human)), ("full", None), ("refine", None))])
+        result = optim.run(
+            problem.with_(data={"labels": labels}),
+            [
+                fit.adam(
+                    name, options["iterations"][name], config, weights=options["weights"], free=free, on_start=look
+                )
+                for name, free in (("root", first(ROOT, human)), ("full", None), ("refine", None))
+            ],
+        )
         q[evidence.people] = objective.posed(fitted, result.x["q"]).q
 
-    body.save(clip.path(paths.KINEMATIC_2), "bvr-kinematics", body.bake(human, betas), q, **evidence.header(start),
-              drift_pre=start["drift_pre"], auto_labels=start["auto_labels"])
+    body.save(
+        clip.path(paths.KINEMATIC_2),
+        "bvr-kinematics",
+        body.bake(human, betas),
+        q,
+        **evidence.header(start),
+        drift_pre=start["drift_pre"],
+        auto_labels=start["auto_labels"],
+    )
 
 
 def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict) -> tuple[torch.Tensor, torch.Tensor]:
@@ -122,17 +168,28 @@ def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict)
     labels, drifts = [], []
     for frames, seen in zip(body.contact_frames(state), evidence.tracked):
         drift = detector.drift(frames[..., :3], seen, fps=fps, window_s=gate["window_s"])
-        signals = detector.scene_signals(frames[..., :3], body.frame_normals(frames), evidence.scene,
-                                         prune_margin_m=auto["prune_margin_m"])
+        signals = detector.scene_signals(
+            frames[..., :3], body.frame_normals(frames), evidence.scene, prune_margin_m=auto["prune_margin_m"]
+        )
         found = detector.detect(
-            signals, drift, names=names, close_thresh_m=auto["detect_thresh_m"], exit_thresh_m=auto["detect_exit_m"],
-            min_frames=gate["detect_min_frames"], still_m=gate["still_m"],
-            still_override_m=gate["still_override_m"], max_dist_m=auto["max_dist_m"], conf_thresh=auto["conf_thresh"])
+            signals,
+            drift,
+            names=names,
+            close_thresh_m=auto["detect_thresh_m"],
+            exit_thresh_m=auto["detect_exit_m"],
+            min_frames=gate["detect_min_frames"],
+            still_m=gate["still_m"],
+            still_override_m=gate["still_override_m"],
+            max_dist_m=auto["max_dist_m"],
+            conf_thresh=auto["conf_thresh"],
+        )
         labels.append(evidence.tensor(found.contact) & seen[:, None])
         drifts.append(drift)
     labels = torch.stack(labels)
-    log.info("detected contacts: %s", ", ".join(
-        f"{name} {count}" for name, count in zip(names, labels.sum(dim=(0, 1)).tolist()) if count))
+    log.info(
+        "detected contacts: %s",
+        ", ".join(f"{name} {count}" for name, count in zip(names, labels.sum(dim=(0, 1)).tolist()) if count),
+    )
     return labels, torch.stack(drifts)
 
 

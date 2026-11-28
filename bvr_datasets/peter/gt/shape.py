@@ -11,6 +11,7 @@ shape. A climber's shape is the mean over the trials given, written to ``<run>/_
 
 ``--source``, ``--save-dir`` and ``--upstream`` are those of ``fit_multiview``, which then reads the shapes.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -68,12 +69,17 @@ def fitted(trial: Trial) -> torch.Tensor:
     problem.scalar("shape_prior", lambda betas: (betas - converted).square().sum(dim=-1))
 
     options = config["stages"]["kinematics_1"]
-    weights = WEIGHTS | {name: options["weights"][name]
-                         for name in ("views_keypoints", "pose_prior", "orientation_prior")}
+    weights = WEIGHTS | {
+        name: options["weights"][name] for name in ("views_keypoints", "pose_prior", "orientation_prior")
+    }
     free = first(BODY, human) if options["freeze_fingers"] else None
-    result = optim.run(problem, [
-        fit.adam("shape", options["iterations"]["refine"], config, weights=weights, free=free),
-        fit.lbfgs("polish", options["iterations"]["polish"], config, weights=weights, free=free)])
+    result = optim.run(
+        problem,
+        [
+            fit.adam("shape", options["iterations"]["refine"], config, weights=weights, free=free),
+            fit.lbfgs("polish", options["iterations"]["polish"], config, weights=weights, free=free),
+        ],
+    )
     return result.x["betas"][0]
 
 
@@ -91,8 +97,10 @@ def main() -> None:
     human = _rigs.human(config["run"]["device"])
     clips = {clip.name: clip for clip in paths.clips(options.source, options.save_dir, options.upstream)}
     names = options.clips.split(",")
-    files = {climber: options.save_dir / "_shapes" / f"{climber.upper()}.npz"
-             for climber in sorted({name[0] for name in names})}
+    files = {
+        climber: options.save_dir / "_shapes" / f"{climber.upper()}.npz"
+        for climber in sorted({name[0] for name in names})
+    }
     if kept := [str(file) for file in files.values() if file.exists()]:
         parser.error(f"{', '.join(kept)} exist; a shape is fitted once (move the file away to fit it again)")
     shapes: dict[str, dict[str, torch.Tensor]] = {climber: {} for climber in files}
@@ -104,10 +112,21 @@ def main() -> None:
         identity = body.bake(human, betas[None])
         written = files[climber]
         written.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(written, betas=betas.cpu().numpy(), clips=np.array(list(trials)),
-                 height_m=np.float32(height(identity).item()), mass_kg=np.float32(mass(identity).item()))
-        log.info("%s: height %.3f m, mass %.1f kg from %d trial(s) -> %s", climber.upper(),
-                 height(identity).item(), mass(identity).item(), len(trials), written)
+        np.savez(
+            written,
+            betas=betas.cpu().numpy(),
+            clips=np.array(list(trials)),
+            height_m=np.float32(height(identity).item()),
+            mass_kg=np.float32(mass(identity).item()),
+        )
+        log.info(
+            "%s: height %.3f m, mass %.1f kg from %d trial(s) -> %s",
+            climber.upper(),
+            height(identity).item(),
+            mass(identity).item(),
+            len(trials),
+            written,
+        )
 
 
 if __name__ == "__main__":

@@ -45,10 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         categories=tuple(corpus["categories"]),
         rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"],
     )
-    labels = {
-        r["scene_id"]: r["dataset_split"]
-        for r in conn.execute("SELECT scene_id, dataset_split FROM scenes")
-    }
+    labels = {r["scene_id"]: r["dataset_split"] for r in conn.execute("SELECT scene_id, dataset_split FROM scenes")}
 
     by_video: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
@@ -94,11 +91,9 @@ def main(argv: list[str] | None = None) -> int:
 
     n_test = sum(1 for side in assign.values() if side == "test")
     print(f"corpus: {len(rows)} scenes / {len(by_video)} videos / {total_frames} frames")
-    print(f"target test frames: {target} ({test_frac:.0%}); reached: {test_frames} "
-          f"({test_frames / total_frames:.1%})")
+    print(f"target test frames: {target} ({test_frac:.0%}); reached: {test_frames} ({test_frames / total_frames:.1%})")
     print(f"new test videos ({len(chosen)}, ≤{max_scenes} scenes each): {sorted(chosen)}")
-    print(f"assigning: {n_test} test + {len(assign) - n_test} train "
-          f"(previously unlabelled scenes)")
+    print(f"assigning: {n_test} test + {len(assign) - n_test} train (previously unlabelled scenes)")
     if args.dry_run:
         return 0
 

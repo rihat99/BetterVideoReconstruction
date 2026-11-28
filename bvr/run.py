@@ -14,6 +14,7 @@ of every stage module, which makes ``python -m bvr.stages.<module>`` the same co
 starts. A clip that fails is data: its manifest says ``failed``, the other clips go on, and the
 exit code is 1 at the end.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -46,48 +47,104 @@ VIDEO = "video"
 class Step:
     """One row of the stage table."""
 
-    name: str                   # what --steps, the manifests and the logs call it
-    module: str                 # python -m bvr.stages.<module>
-    sections: tuple[str, ...]   # the config tables it reads, as dotted paths
-    inputs: tuple[str, ...]     # VIDEO, and files and folders relative to the clip
-    outputs: tuple[str, ...]    # files and folders relative to the clip
+    name: str  # what --steps, the manifests and the logs call it
+    module: str  # python -m bvr.stages.<module>
+    sections: tuple[str, ...]  # the config tables it reads, as dotted paths
+    inputs: tuple[str, ...]  # VIDEO, and files and folders relative to the clip
+    outputs: tuple[str, ...]  # files and folders relative to the clip
 
 
 _GEOMETRY = (paths.TRANSFORM, paths.SCENE, paths.HUMAN)
-_KINEMATIC = ("optimizer", "chamfer", "keypoints", "reprojection_start", "penetration", "contact_attraction",
-              "contact_acquisition", "contact_velocity", "auto_contact", "contact_gate")
+_KINEMATIC = (
+    "optimizer",
+    "chamfer",
+    "keypoints",
+    "reprojection_start",
+    "penetration",
+    "contact_attraction",
+    "contact_acquisition",
+    "contact_velocity",
+    "auto_contact",
+    "contact_gate",
+)
 _CONTACTS = ("contacts", "contact_force", "contact_gate", "contact_confidence", "quality", "friction")
 
 STEPS = (
     Step("sam3", "track_sam3", ("sam3",), (VIDEO,), (paths.SAM3,)),
     Step("vggt", "estimate_camera_vggt", ("vggt",), (VIDEO,), (paths.VGGT,)),
     Step("sapiens", "estimate_sapiens", ("sapiens",), (VIDEO, paths.SAM3_BBOXES), (paths.SAPIENS,)),
-    Step("sam3d", "estimate_body_sam3d", ("sam3d",), (VIDEO, paths.SAM3, paths.SAM3_BBOXES, paths.VGGT_CAMERA),
-         (paths.SAM3D_PARAMS, paths.SAM3D_OVERLAY)),
+    Step(
+        "sam3d",
+        "estimate_body_sam3d",
+        ("sam3d",),
+        (VIDEO, paths.SAM3, paths.SAM3_BBOXES, paths.VGGT_CAMERA),
+        (paths.SAM3D_PARAMS, paths.SAM3D_OVERLAY),
+    ),
     Step("smplx", "convert_mhr_to_smplx", ("smplx",), (paths.SAM3D_PARAMS,), (paths.SMPLX_PARAMS,)),
-    Step("fuse", "fuse_geometry", ("fuse",),
-         (VIDEO, paths.VGGT_CAMERA, paths.VGGT_DEPTH, paths.SAM3, paths.SAM3_BBOXES, paths.SMPLX_PARAMS),
-         (paths.FUSED,)),
-    Step("scale", "estimate_scale", ("scale",), (paths.FUSED, paths.SAPIENS_POSE, paths.SMPLX_PARAMS),
-         (*_GEOMETRY, paths.SCALE, paths.PREFIT)),
+    Step(
+        "fuse",
+        "fuse_geometry",
+        ("fuse",),
+        (VIDEO, paths.VGGT_CAMERA, paths.VGGT_DEPTH, paths.SAM3, paths.SAM3_BBOXES, paths.SMPLX_PARAMS),
+        (paths.FUSED,),
+    ),
+    Step(
+        "scale",
+        "estimate_scale",
+        ("scale",),
+        (paths.FUSED, paths.SAPIENS_POSE, paths.SMPLX_PARAMS),
+        (*_GEOMETRY, paths.SCALE, paths.PREFIT),
+    ),
     Step("gravity", "estimate_gravity", ("gravity",), (VIDEO, paths.TRANSFORM, paths.SCENE), (paths.GEOCALIB,)),
-    Step("kinematics_1", "refine_kinematics", (*_KINEMATIC, "stages.root", "stages.kinematics_1"),
-         (paths.SMPLX_PARAMS, paths.PREFIT, paths.SAPIENS_POSE, *_GEOMETRY), (paths.KINEMATIC_1,)),
-    Step("contacts_1", "estimate_contacts", _CONTACTS, (paths.KINEMATIC_1, *_GEOMETRY, paths.SCALE, paths.GRAVITY),
-         (paths.CONTACTS_1,)),
-    Step("kinematics_2", "refine_kinematics", (*_KINEMATIC, "stages.kinematics_2"),
-         (paths.KINEMATIC_1, paths.CONTACTS_1, paths.SAPIENS_POSE, *_GEOMETRY), (paths.KINEMATIC_2,)),
-    Step("contacts_2", "estimate_contacts", _CONTACTS, (paths.KINEMATIC_2, *_GEOMETRY, paths.SCALE, paths.GRAVITY),
-         (paths.CONTACTS_2,)),
-    Step("kindyn_1", "solve_dynamics", (*_KINEMATIC, "stages.kindyn_1", "torque_multipliers", "friction"),
-         (paths.KINEMATIC_2, paths.CONTACTS_2, paths.GRAVITY, paths.SAPIENS_POSE, paths.TRANSFORM, paths.SCENE),
-         (paths.KINDYN_1,)),
+    Step(
+        "kinematics_1",
+        "refine_kinematics",
+        (*_KINEMATIC, "stages.root", "stages.kinematics_1"),
+        (paths.SMPLX_PARAMS, paths.PREFIT, paths.SAPIENS_POSE, *_GEOMETRY),
+        (paths.KINEMATIC_1,),
+    ),
+    Step(
+        "contacts_1",
+        "estimate_contacts",
+        _CONTACTS,
+        (paths.KINEMATIC_1, *_GEOMETRY, paths.SCALE, paths.GRAVITY),
+        (paths.CONTACTS_1,),
+    ),
+    Step(
+        "kinematics_2",
+        "refine_kinematics",
+        (*_KINEMATIC, "stages.kinematics_2"),
+        (paths.KINEMATIC_1, paths.CONTACTS_1, paths.SAPIENS_POSE, *_GEOMETRY),
+        (paths.KINEMATIC_2,),
+    ),
+    Step(
+        "contacts_2",
+        "estimate_contacts",
+        _CONTACTS,
+        (paths.KINEMATIC_2, *_GEOMETRY, paths.SCALE, paths.GRAVITY),
+        (paths.CONTACTS_2,),
+    ),
+    Step(
+        "kindyn_1",
+        "solve_dynamics",
+        (*_KINEMATIC, "stages.kindyn_1", "torque_multipliers", "friction"),
+        (paths.KINEMATIC_2, paths.CONTACTS_2, paths.GRAVITY, paths.SAPIENS_POSE, paths.TRANSFORM, paths.SCENE),
+        (paths.KINDYN_1,),
+    ),
 )
 
 
-def chain(source: Path, save_dir: Path, *, config_path: Path | None = None, steps: Sequence[str] | None = None,
-          upstream: Path | None = None, skip_existing: bool = False, shard: tuple[int, int] = (1, 1),
-          dry_run: bool = False) -> int:
+def chain(
+    source: Path,
+    save_dir: Path,
+    *,
+    config_path: Path | None = None,
+    steps: Sequence[str] | None = None,
+    upstream: Path | None = None,
+    skip_existing: bool = False,
+    shard: tuple[int, int] = (1, 1),
+    dry_run: bool = False,
+) -> int:
     """Run steps of the chain over the clips of ``source``; return the process exit code.
 
     :param source: a video, or a folder of videos (each a clip).
@@ -102,7 +159,7 @@ def chain(source: Path, save_dir: Path, *, config_path: Path | None = None, step
     _log_to_console(logging.getLogger("bvr"))
     config = configuration.load(config_path)
     selected = _steps(config["run"]["steps"] if steps is None else steps)
-    clips = paths.clips(source, save_dir, upstream)[shard[0] - 1::shard[1]]
+    clips = paths.clips(source, save_dir, upstream)[shard[0] - 1 :: shard[1]]
     code, dependencies = manifest.code(None if dry_run else save_dir), manifest.dependencies()
     log.info("%d clip(s) -> %s; steps: %s", len(clips), save_dir, ", ".join(step.name for step in selected))
     failed: set[str] = set()
@@ -114,12 +171,21 @@ def chain(source: Path, save_dir: Path, *, config_path: Path | None = None, step
         if not todo:
             log.info("%s: nothing to do", step.name)
             continue
-        command = [sys.executable, "-m", f"bvr.stages.{step.module}", "--step", step.name,
-                   "--source", str(source), "--save-dir", str(save_dir),
-                   *([] if config_path is None else ["--config", str(config_path)]),
-                   *([] if upstream is None else ["--upstream", str(upstream)]),
-                   # One token: a clip named "-x" after a bare --clips would read as an option.
-                   "--clips=" + ",".join(clip.name for clip in todo)]
+        command = [
+            sys.executable,
+            "-m",
+            f"bvr.stages.{step.module}",
+            "--step",
+            step.name,
+            "--source",
+            str(source),
+            "--save-dir",
+            str(save_dir),
+            *([] if config_path is None else ["--config", str(config_path)]),
+            *([] if upstream is None else ["--upstream", str(upstream)]),
+            # One token: a clip named "-x" after a bare --clips would read as an option.
+            "--clips=" + ",".join(clip.name for clip in todo),
+        ]
         log.info("%s", shlex.join(command))
         if dry_run:
             # A step that would run rewrites the inputs of the steps after it.
@@ -138,8 +204,8 @@ def chain(source: Path, save_dir: Path, *, config_path: Path | None = None, step
 class Stage:
     """What a stage module's ``load`` receives: one step of one run."""
 
-    step: str                   # the step's name; a module that serves two steps reads it
-    config: dict                # the config tables of the step's row, and [run]
+    step: str  # the step's name; a module that serves two steps reads it
+    config: dict  # the config tables of the step's row, and [run]
     device: torch.device
 
 
@@ -226,14 +292,26 @@ def stage(module: str, load: Callable[[Stage], Callable[[Clip], None]], argument
         except Exception as raised:  # a clip that fails is data: it is recorded and the next one runs
             log.exception("%s: %s failed", step.name, clip.name)
             outputs, error, failed = {}, f"{type(raised).__name__}: {raised}", failed + 1
-        manifest.write(clip.manifest(step.name), manifest.record(
-            step=step.name, status="complete" if error is None else "failed", error=error,
-            started=started.isoformat(timespec="seconds"), finished=datetime.now(UTC).isoformat(timespec="seconds"),
-            seconds=round(time.monotonic() - clock, 3), command=command, config=stage_config, code=code,
-            environment=environment, seed=settings["seed"],
-            device=f"{device} ({torch.cuda.get_device_name(device)})" if on_gpu else str(device),
-            peak_gpu_bytes=torch.cuda.max_memory_allocated(device) if on_gpu else 0,
-            inputs=inputs, outputs=outputs))
+        manifest.write(
+            clip.manifest(step.name),
+            manifest.record(
+                step=step.name,
+                status="complete" if error is None else "failed",
+                error=error,
+                started=started.isoformat(timespec="seconds"),
+                finished=datetime.now(UTC).isoformat(timespec="seconds"),
+                seconds=round(time.monotonic() - clock, 3),
+                command=command,
+                config=stage_config,
+                code=code,
+                environment=environment,
+                seed=settings["seed"],
+                device=f"{device} ({torch.cuda.get_device_name(device)})" if on_gpu else str(device),
+                peak_gpu_bytes=torch.cuda.max_memory_allocated(device) if on_gpu else 0,
+                inputs=inputs,
+                outputs=outputs,
+            ),
+        )
         for logger in loggers:
             logger.removeHandler(file_log)
         file_log.close()
@@ -265,8 +343,13 @@ def _inputs(step: Step, clip: Clip) -> dict:
 
 
 def _stale(step: Step, clip: Clip, config: dict, code: dict, environment: dict) -> bool:
-    reason = manifest.stale(manifest.read(clip.manifest(step.name)), config=_config(step, config), code=code,
-                            environment=environment, inputs=_inputs(step, clip))
+    reason = manifest.stale(
+        manifest.read(clip.manifest(step.name)),
+        config=_config(step, config),
+        code=code,
+        environment=environment,
+        inputs=_inputs(step, clip),
+    )
     log.info("%s: %s: %s", step.name, clip.name, reason or "complete")
     return reason is not None
 

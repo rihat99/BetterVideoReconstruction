@@ -19,6 +19,7 @@ runs only with ``--save-dir``.
 Several GPUs fill one root with ``--shard i/n``, one process per GPU. Which scenes the corpus holds is
 ``[corpus]`` of ``configs/corpus.toml``; ``--scenes``, ``--sample`` and ``--limit`` narrow it.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -48,8 +49,11 @@ def view(paths: scene_db.ScenePaths, rows: list, root: Path, *, create: set[str]
         for stage in create:
             paths.feature_dir(stage, scene).mkdir(parents=True, exist_ok=True)
         links = {root / f"{scene}{video.suffix}": video}
-        links |= {root / scene / stage: paths.feature_dir(stage, scene) for stage in STAGES
-                  if paths.feature_dir(stage, scene).is_dir()}
+        links |= {
+            root / scene / stage: paths.feature_dir(stage, scene)
+            for stage in STAGES
+            if paths.feature_dir(stage, scene).is_dir()
+        }
         for link, target in links.items():
             if not link.is_symlink():
                 link.parent.mkdir(parents=True, exist_ok=True)
@@ -73,11 +77,14 @@ def main(argv: list[str] | None = None) -> int:
     corpus = config.load(defaults=CONFIG)["corpus"]
     paths = scene_db.ScenePaths(CLIMBING)
     with paths.connect() as connection:
-        rows = scene_db.select_targets(connection, categories=tuple(corpus["categories"]),
-                                       rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"])
+        rows = scene_db.select_targets(
+            connection,
+            categories=tuple(corpus["categories"]),
+            rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"],
+        )
     rows = scene_db.resolve_rows(rows, scenes=args.scenes, sample=args.sample, limit=args.limit, seed=corpus["seed"])
     index, count = (int(part) for part in args.shard.split("/"))
-    rows = rows[index - 1::count]     # shards link and run disjoint scenes
+    rows = rows[index - 1 :: count]  # shards link and run disjoint scenes
     if not rows:
         print("[corpus] no scene matches the selection", flush=True)
         return 1
@@ -100,9 +107,15 @@ def main(argv: list[str] | None = None) -> int:
         for row in rows:
             video = paths.clip_path(row)
             (Path(source) / f"{row['scene_id']}{video.suffix}").symlink_to(video)
-        return run.chain(Path(source), args.save_dir or root, config_path=args.config, steps=names,
-                         upstream=None if args.save_dir is None else root, skip_existing=args.skip_existing,
-                         dry_run=args.dry_run)
+        return run.chain(
+            Path(source),
+            args.save_dir or root,
+            config_path=args.config,
+            steps=names,
+            upstream=None if args.save_dir is None else root,
+            skip_existing=args.skip_existing,
+            dry_run=args.dry_run,
+        )
 
 
 if __name__ == "__main__":

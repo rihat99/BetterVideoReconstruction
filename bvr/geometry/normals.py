@@ -18,7 +18,7 @@ from scipy.spatial import cKDTree
 
 
 def estimate_point_normals(
-    points: torch.Tensor,          # (M, 3) world points
+    points: torch.Tensor,  # (M, 3) world points
     camera_centers: torch.Tensor,  # (T, 3) world camera centers
     *,
     k: int,
@@ -32,28 +32,28 @@ def estimate_point_normals(
     penetration loss read "behind the surface" as a negative signed distance.
     """
     dev = points.device
-    pts = np.ascontiguousarray(points.detach().cpu().numpy(), dtype=np.float64)   # (M, 3)
+    pts = np.ascontiguousarray(points.detach().cpu().numpy(), dtype=np.float64)  # (M, 3)
     if pts.shape[0] == 0:
         return torch.zeros((0, 3), dtype=torch.float32, device=dev)
     cams = np.ascontiguousarray(camera_centers.detach().cpu().numpy(), dtype=np.float64)
     kk = min(int(k), pts.shape[0])
 
-    _, idx = cKDTree(pts).query(pts, k=kk)               # (M, kk) — includes self
-    idx = idx.reshape(pts.shape[0], kk)                  # k=1 queries drop the axis
-    nb = pts[idx]                                        # (M, kk, 3)
+    _, idx = cKDTree(pts).query(pts, k=kk)  # (M, kk) — includes self
+    idx = idx.reshape(pts.shape[0], kk)  # k=1 queries drop the axis
+    nb = pts[idx]  # (M, kk, 3)
     X = nb - nb.mean(axis=1, keepdims=True)
-    cov = np.einsum("mki,mkj->mij", X, X) / kk           # (M, 3, 3)
-    n = np.linalg.eigh(cov)[1][..., 0]                   # smallest-eigenvalue axis (M, 3)
+    cov = np.einsum("mki,mkj->mij", X, X) / kk  # (M, 3, 3)
+    n = np.linalg.eigh(cov)[1][..., 0]  # smallest-eigenvalue axis (M, 3)
 
-    _, cami = cKDTree(cams).query(pts, k=1)              # nearest camera per point
-    flip = ((cams[cami] - pts) * n).sum(axis=-1) < 0     # normal points away from camera
+    _, cami = cKDTree(cams).query(pts, k=1)  # nearest camera per point
+    flip = ((cams[cami] - pts) * n).sum(axis=-1) < 0  # normal points away from camera
     n[flip] *= -1.0
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-8)
     return torch.as_tensor(n, dtype=torch.float32, device=dev)
 
 
 def load_scene_cloud(
-    sc: dict,                      # loaded geometry/scene.npz arrays
+    sc: dict,  # loaded geometry/scene.npz arrays
     *,
     conf_drop_q: float,
     device,
@@ -71,4 +71,3 @@ def load_scene_cloud(
         keep = conf >= torch.quantile(conf, conf_drop_q)
         pts, conf, normals = pts[keep], conf[keep], normals[keep]
     return pts, normals, conf
-

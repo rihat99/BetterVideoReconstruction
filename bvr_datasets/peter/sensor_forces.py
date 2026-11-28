@@ -19,6 +19,7 @@ forces): ``reaction_world (N, 4, 3)`` per channel and ``total_world (N, 3)``.
 Usage:
     uv run python bvr_datasets/peter/sensor_forces.py --rig climb_wall_3 --save-dir <run>
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,15 +43,20 @@ from bvr_datasets.paths import PETER
 # climber's left), the per-limb measured-vs-kindyn angles double (11/10/8/11 ->
 # 25/26/17/21 deg) and the solve-free check corr(lateral CoM accel, summed lateral
 # force) turns from +0.65 to -0.30.
-R_CW2_WALL_TO_WORLD = np.array([
-    [+0.0934, +0.9280, +0.3608],
-    [-0.8488, -0.1152, +0.5160],
-    [-0.5204, +0.3544, -0.7769],
-], dtype=np.float32)
-NOTE_CW2 = ("channels are TRUE per-limb contact forces (one board per limb; "
-            "verified: only the touched channel responds at the sync tap, a "
-            "released limb reads ~0 mid-climb); coupling is only a <1 s "
-            "structural ring after impacts")
+R_CW2_WALL_TO_WORLD = np.array(
+    [
+        [+0.0934, +0.9280, +0.3608],
+        [-0.8488, -0.1152, +0.5160],
+        [-0.5204, +0.3544, -0.7769],
+    ],
+    dtype=np.float32,
+)
+NOTE_CW2 = (
+    "channels are TRUE per-limb contact forces (one board per limb; "
+    "verified: only the touched channel responds at the sync tap, a "
+    "released limb reads ~0 mid-climb); coupling is only a <1 s "
+    "structural ring after impacts"
+)
 
 # gt dataset name -> (rotation, method tag, calibration clips, note)
 # climb_wall_3 (the 2026-09-03 session on the same demonstrator rig): the same
@@ -62,36 +68,48 @@ NOTE_CW2 = ("channels are TRUE per-limb contact forces (one board per limb; "
 # the name's 0 / 16 / 32, azimuth from the fused scene's wall normal (the scene
 # normal sat 3-4 deg from the pinned tilt in all three). Left-handed, det -1.
 R_CW3_WALL_TO_WORLD = {
-    "00": np.array([
-        [+0.0299, +0.9807, +0.1930],
-        [-0.9892, +0.0568, -0.1350],
-        [+0.1434, +0.1869, -0.9719],
-    ], dtype=np.float32),
-    "16": np.array([
-        [+0.0783, +0.9966, +0.0250],
-        [-0.9743, +0.0712, +0.2138],
-        [-0.2113, +0.0411, -0.9766],
-    ], dtype=np.float32),
-    "32": np.array([
-        [+0.0444, +0.9808, +0.1899],
-        [-0.8627, -0.0582, +0.5023],
-        [-0.5037, +0.1862, -0.8436],
-    ], dtype=np.float32),
+    "00": np.array(
+        [
+            [+0.0299, +0.9807, +0.1930],
+            [-0.9892, +0.0568, -0.1350],
+            [+0.1434, +0.1869, -0.9719],
+        ],
+        dtype=np.float32,
+    ),
+    "16": np.array(
+        [
+            [+0.0783, +0.9966, +0.0250],
+            [-0.9743, +0.0712, +0.2138],
+            [-0.2113, +0.0411, -0.9766],
+        ],
+        dtype=np.float32,
+    ),
+    "32": np.array(
+        [
+            [+0.0444, +0.9808, +0.1899],
+            [-0.8627, -0.0582, +0.5023],
+            [-0.5037, +0.1862, -0.8436],
+        ],
+        dtype=np.float32,
+    ),
 }
 
 RIGS = {
-    "climb_wall_2": (R_CW2_WALL_TO_WORLD, "wall-datasheet-v1",
-                     [f"trial_0{n}{p}" for n, parts in [(1, 2), (2, 2), (3, 3)]
-                      for p in [f"_part{i + 1}" for i in range(parts)]], NOTE_CW2),
-    "climb_wall_3": (R_CW3_WALL_TO_WORLD, "wall-datasheet-v1", ["(per inclination, no fit)"],
-                     NOTE_CW2),
+    "climb_wall_2": (
+        R_CW2_WALL_TO_WORLD,
+        "wall-datasheet-v1",
+        [f"trial_0{n}{p}" for n, parts in [(1, 2), (2, 2), (3, 3)] for p in [f"_part{i + 1}" for i in range(parts)]],
+        NOTE_CW2,
+    ),
+    "climb_wall_3": (R_CW3_WALL_TO_WORLD, "wall-datasheet-v1", ["(per inclination, no fit)"], NOTE_CW2),
 }
 
 
 def per_frame(forces: np.ndarray, ratio: float, n_frames: int) -> np.ndarray:
     """Average the ~98.85 Hz samples into per-video-frame values, ``(N, 4, 3)``."""
-    return np.stack([forces[int(i * ratio):max(int((i + 1) * ratio), int(i * ratio) + 1)].mean(0)
-                     for i in range(n_frames)])
+    return np.stack(
+        [forces[int(i * ratio) : max(int((i + 1) * ratio), int(i * ratio) + 1)].mean(0) for i in range(n_frames)]
+    )
 
 
 def main() -> None:
@@ -113,13 +131,14 @@ def main() -> None:
             print(f"{clip}: not 3-axis data, skipped")
             continue
         n = int(z["n_frames"])
-        s = per_frame(np.asarray(z["forces"], np.float32),
-                      float(z["fps"]) / float(z["video_fps"]), n)
+        s = per_frame(np.asarray(z["forces"], np.float32), float(z["fps"]) / float(z["video_fps"]), n)
         # climb_wall_3 carries one rotation per wall inclination (the name's middle field).
         clip_rotation = rotation[clip.split("_")[1]] if isinstance(rotation, dict) else rotation
         reaction = -(s @ clip_rotation.T)
         write_sensor_forces(
-            out_dir, reaction, z["limbs"],
+            out_dir,
+            reaction,
+            z["limbs"],
             R_sensor_to_world=clip_rotation,
             method=np.str_(method),
             calib_clips=np.array(calib_clips),

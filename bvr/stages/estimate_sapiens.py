@@ -18,6 +18,7 @@ Writes, under the clip's directory::
                               keypoint_scheme = "goliath_308"
     sapiens/overlay/pose.mp4  the skeletons over the video, with [sapiens].overlay
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -76,8 +77,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     flip_indices = metainfo["flip_indices"] if model.cfg.val_cfg.get("flip_test", False) else None
 
     def crop(image: np.ndarray, box: np.ndarray) -> tuple[torch.Tensor, dict]:
-        data = model.data_preprocessor(model.pipeline(
-            dict(img=image, bbox=box[None], bbox_score=np.ones(1, np.float32))))
+        data = model.data_preprocessor(
+            model.pipeline(dict(img=image, bbox=box[None], bbox_score=np.ones(1, np.float32)))
+        )
         return data["inputs"], data["data_samples"]["meta"]
 
     def decode(heatmaps: np.ndarray, meta: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -89,8 +91,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         tracked = files.load_npz(clip.find(paths.SAM3_BBOXES), "bvr-bboxes")
         people = np.flatnonzero(tracked["labels"] == settings["label"])
         if not people.size:
-            raise ValueError(f"no object labelled {settings['label']!r} in {paths.SAM3_BBOXES}: "
-                             f"{list(tracked['labels'])}")
+            raise ValueError(
+                f"no object labelled {settings['label']!r} in {paths.SAM3_BBOXES}: {list(tracked['labels'])}"
+            )
         boxes = tracked["bboxes_per_obj"][people].astype(np.float32)  # (P, N, 4)
         count = boxes.shape[1]
         keypoints = np.zeros((len(people), count, _KEYPOINTS, 2), np.float32)
@@ -105,8 +108,11 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             with ThreadPoolExecutor(8) as pool:
                 # Frames go in windows of ``batch`` frames, so a forward holds about ``batch`` crops.
                 for first in range(0, count, batch):
-                    jobs = [(person, frame) for frame in range(first, min(count, first + batch))
-                            for person in np.flatnonzero(valid[:, frame])]
+                    jobs = [
+                        (person, frame)
+                        for frame in range(first, min(count, first + batch))
+                        for person in np.flatnonzero(valid[:, frame])
+                    ]
                     images = {frame: cv2.imread(str(frame_paths[frame])) for _, frame in jobs}
                     crops = [crop(images[frame], boxes[person, frame]) for person, frame in jobs]
                     if not crops:
@@ -114,34 +120,58 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     inputs = torch.cat([inputs for inputs, _ in crops]).to(next(model.parameters()).dtype)
                     with torch.no_grad():
                         for start in range(0, len(jobs), batch):
-                            chunk = inputs[start:start + batch]
+                            chunk = inputs[start : start + batch]
                             heatmaps = model(chunk)
                             if flip_indices is not None:
                                 heatmaps = (heatmaps + model(chunk.flip(-1)).flip(-1)[:, flip_indices]) / 2.0
                             heatmaps = heatmaps.float().cpu().numpy()
-                            for k, job in enumerate(jobs[start:start + batch]):
+                            for k, job in enumerate(jobs[start : start + batch]):
                                 pending.append((job, pool.submit(decode, heatmaps[k], crops[start + k][1])))
                 for (person, frame), decoded in pending:
                     keypoints[person, frame], scores[person, frame] = decoded.result()
             with files.staged_directory(clip.path(paths.SAPIENS)) as out:
                 files.save_npz(
-                    out / Path(paths.SAPIENS_POSE).name, "bvr-keypoints",
-                    keypoints=keypoints, keypoint_scores=scores, bboxes=boxes, valid_mask=valid,
+                    out / Path(paths.SAPIENS_POSE).name,
+                    "bvr-keypoints",
+                    keypoints=keypoints,
+                    keypoint_scores=scores,
+                    bboxes=boxes,
+                    valid_mask=valid,
                     object_ids=tracked["object_ids"][people].astype(np.int32),
                     labels=tracked["labels"][people].astype(str),
-                    num_people=np.int32(len(people)), num_frames=np.int32(count), image_height=np.int32(height),
-                    image_width=np.int32(width), keypoint_scheme=np.str_("goliath_308"))
+                    num_people=np.int32(len(people)),
+                    num_frames=np.int32(count),
+                    image_height=np.int32(height),
+                    image_width=np.int32(width),
+                    keypoint_scheme=np.str_("goliath_308"),
+                )
                 if settings["overlay"]:
                     (out / "overlay").mkdir()
-                    _overlay(out / "overlay" / "pose.mp4", frame_paths, keypoints, scores, valid, metainfo,
-                             settings["score_thresh"], float(settings["fps"] or files.frame_rate(clip.video)))
+                    _overlay(
+                        out / "overlay" / "pose.mp4",
+                        frame_paths,
+                        keypoints,
+                        scores,
+                        valid,
+                        metainfo,
+                        settings["score_thresh"],
+                        float(settings["fps"] or files.frame_rate(clip.video)),
+                    )
         log.info("%d person(s) x %d frame(s), %d with a box", len(people), count, int(valid.sum()))
 
     return process
 
 
-def _overlay(path: Path, frame_paths: list[Path], keypoints: np.ndarray, scores: np.ndarray, valid: np.ndarray,
-             metainfo: dict, threshold: float, fps: float) -> None:
+def _overlay(
+    path: Path,
+    frame_paths: list[Path],
+    keypoints: np.ndarray,
+    scores: np.ndarray,
+    valid: np.ndarray,
+    metainfo: dict,
+    threshold: float,
+    fps: float,
+) -> None:
     """Draw every person's skeleton and keypoints above ``threshold`` in the model's own colours."""
     links = np.asarray(metainfo["skeleton_links"], np.int32)
     link_colours = np.asarray(metainfo["skeleton_link_colors"], np.int32)[:, ::-1]  # RGB -> BGR
@@ -154,8 +184,14 @@ def _overlay(path: Path, frame_paths: list[Path], keypoints: np.ndarray, scores:
             points, confident = keypoints[person, frame], scores[person, frame] >= threshold
             for (a, b), colour in zip(links, link_colours):
                 if confident[a] and confident[b]:
-                    cv2.line(image, tuple(np.round(points[a]).astype(int)), tuple(np.round(points[b]).astype(int)),
-                             colour.tolist(), 2, cv2.LINE_AA)
+                    cv2.line(
+                        image,
+                        tuple(np.round(points[a]).astype(int)),
+                        tuple(np.round(points[b]).astype(int)),
+                        colour.tolist(),
+                        2,
+                        cv2.LINE_AA,
+                    )
             for point, colour in zip(points[confident], point_colours[confident]):
                 cv2.circle(image, tuple(np.round(point).astype(int)), 2, colour.tolist(), -1, cv2.LINE_AA)
         writer.write(image)

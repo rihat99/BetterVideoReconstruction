@@ -34,6 +34,7 @@ Once the model steps have run on the views (``views/<view>/sapiens/pose.npz``), 
 
     uv run python bvr_datasets/peter/gt/prepare_human.py --save-dir <root> [--clips a_00_01_part3,...] [--cam3]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -60,8 +61,7 @@ SINGLE_OUT = PETER / "out_climb_wall_3_single"
 FPS = 30.0
 #: The six first clips: both climbers at every inclination, mid-climb parts, and
 #: only 16-degree recordings whose cam_3 pose the calibration video saw (set 16).
-DEFAULT_CLIPS = ["a_00_01_part3", "b_00_02_part2", "a_16_01_part2",
-                 "b_16_01_part3", "a_32_01_part3", "b_32_02_part2"]
+DEFAULT_CLIPS = ["a_00_01_part3", "b_00_02_part2", "a_16_01_part2", "b_16_01_part3", "a_32_01_part3", "b_32_02_part2"]
 #: A keypoint places cam_3 when Sapiens scores it at least this in all three cameras ...
 CAM3_MIN_SCORE = 0.6
 #: ... and it lies within this distance (px) of its epipolar line in the front pair.
@@ -89,9 +89,14 @@ def load_cameras(scene: Path, set_name: str) -> dict:
         extr[2] = np.asarray(cloud["extrinsics"][2], np.float64)
         cam3_source = f"vggt ({str(cloud['scale_source'])})"
         print(f"  cam_3 pose of set {set_name} is NOT calibrated — using the scaled VGGT pose")
-    return {"K": np.asarray(calib["K"], np.float64), "dist": np.asarray(calib["dist"], np.float64),
-            "extrinsics": extr, "image_size": np.asarray(calib["image_size"], int),
-            "frame_offset": np.array([0, *calib["frame_offset"]], np.int32), "cam3_pose_source": cam3_source}
+    return {
+        "K": np.asarray(calib["K"], np.float64),
+        "dist": np.asarray(calib["dist"], np.float64),
+        "extrinsics": extr,
+        "image_size": np.asarray(calib["image_size"], int),
+        "frame_offset": np.array([0, *calib["frame_offset"]], np.int32),
+        "cam3_pose_source": cam3_source,
+    }
 
 
 def count_frames(video: Path) -> int:
@@ -102,15 +107,38 @@ def count_frames(video: Path) -> int:
     return n
 
 
-def write_video(src: Path, dst: Path, n_frames: int, K: np.ndarray, dist: np.ndarray,
-                size_wh: tuple[int, int], rotate: bool) -> None:
+def write_video(
+    src: Path, dst: Path, n_frames: int, K: np.ndarray, dist: np.ndarray, size_wh: tuple[int, int], rotate: bool
+) -> None:
     """Decode ``src``, rotate (cam_3) + undistort every frame, encode ``n_frames`` of them."""
     w, h = size_wh
     map1, map2 = cv2.initUndistortRectifyMap(K, dist, None, K, (w, h), cv2.CV_16SC2)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
-           "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-",
-           "-c:v", "libx264", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p", str(dst)]
+    cmd = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-s",
+        f"{w}x{h}",
+        "-r",
+        str(FPS),
+        "-i",
+        "-",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        "12",
+        "-pix_fmt",
+        "yuv420p",
+        str(dst),
+    ]
     cap = cv2.VideoCapture(str(src))
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as enc:
         for _ in range(n_frames):
@@ -129,23 +157,29 @@ def write_video(src: Path, dst: Path, n_frames: int, K: np.ndarray, dist: np.nda
         raise RuntimeError(f"{dst}: wrote {got} frames, expected {n_frames}")
 
 
-def write_view_camera(view_dir: Path, K: np.ndarray, extr: np.ndarray, size_wh: tuple[int, int],
-                      n_frames: int) -> None:
+def write_view_camera(view_dir: Path, K: np.ndarray, extr: np.ndarray, size_wh: tuple[int, int], n_frames: int) -> None:
     """The per-view camera in the ``vggt/camera.npz`` layout SAM-3D-Body reads."""
     w, h = size_wh
     idx = np.arange(n_frames, dtype=np.int32)
     (view_dir / "vggt").mkdir(parents=True, exist_ok=True)
-    np.savez(view_dir / "vggt" / "camera.npz",
-             extrinsics=np.repeat(extr[None].astype(np.float32), n_frames, 0),
-             intrinsics=np.repeat(normalize_K(K, h, w)[None].astype(np.float32), n_frames, 0),
-             intrinsics_px=np.repeat(K[None].astype(np.float32), n_frames, 0),
-             frame_indices=idx, view_ids=np.zeros(n_frames, np.int32),
-             image_height=np.int32(h), image_width=np.int32(w), num_frames=np.int32(n_frames),
-             scale=np.str_("metric"), source=np.str_("chessboard calibration (prepare_human.py)"))
+    np.savez(
+        view_dir / "vggt" / "camera.npz",
+        extrinsics=np.repeat(extr[None].astype(np.float32), n_frames, 0),
+        intrinsics=np.repeat(normalize_K(K, h, w)[None].astype(np.float32), n_frames, 0),
+        intrinsics_px=np.repeat(K[None].astype(np.float32), n_frames, 0),
+        frame_indices=idx,
+        view_ids=np.zeros(n_frames, np.int32),
+        image_height=np.int32(h),
+        image_width=np.int32(w),
+        num_frames=np.int32(n_frames),
+        scale=np.str_("metric"),
+        source=np.str_("chessboard calibration (prepare_human.py)"),
+    )
 
 
-def wall_plane(points: np.ndarray, normals: np.ndarray, camera: np.ndarray,
-               tol_m: float = 0.015, iters: int = 400, seed: int = 0) -> tuple[np.ndarray, np.ndarray, float]:
+def wall_plane(
+    points: np.ndarray, normals: np.ndarray, camera: np.ndarray, tol_m: float = 0.015, iters: int = 400, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray, float]:
     """The climbing wall as a plane: RANSAC over the cloud points that face the camera.
 
     Returns ``(normal, point, inlier_fraction)`` with the normal pointing toward ``camera``
@@ -199,54 +233,86 @@ def write_scene(clip_dir: Path, scene: Path, set_name: str, cams: dict, n_frames
     centres = np.stack([-e[:3, :3].T @ e[:3, 3] for e in rig]).astype(np.float32)
     normals = estimate_point_normals(torch.from_numpy(pts), torch.from_numpy(centres), k=16).numpy()
     source = np.str_(str(src.relative_to(scene.parent)))
-    files.save_npz(clip_dir / paths.SCENE, "bvr-scene", points=pts, colors=np.asarray(z["colors"]),
-                   confidence=np.asarray(z["conf"], np.float32), normals=normals,
-                   view_id=np.asarray(z["view_id"]), metric=np.bool_(True), scale=np.float32(1.0),
-                   source=source, camera_set=np.str_(set_name))
+    files.save_npz(
+        clip_dir / paths.SCENE,
+        "bvr-scene",
+        points=pts,
+        colors=np.asarray(z["colors"]),
+        confidence=np.asarray(z["conf"], np.float32),
+        normals=normals,
+        view_id=np.asarray(z["view_id"]),
+        metric=np.bool_(True),
+        scale=np.float32(1.0),
+        source=source,
+        camera_set=np.str_(set_name),
+    )
     normal, point, inliers = wall_plane(pts, normals, centres[0])
-    np.savez(clip_dir / "geometry" / "wall.npz", normal=normal.astype(np.float32), point=point.astype(np.float32),
-             inlier_frac=np.float32(inliers), source=source,
-             note=np.str_("the climbing wall's plane: normal points out of the wall toward the cameras; "
-                          "holds stand in front of it, nothing of the climber can be behind it"))
+    np.savez(
+        clip_dir / "geometry" / "wall.npz",
+        normal=normal.astype(np.float32),
+        point=point.astype(np.float32),
+        inlier_frac=np.float32(inliers),
+        source=source,
+        note=np.str_(
+            "the climbing wall's plane: normal points out of the wall toward the cameras; "
+            "holds stand in front of it, nothing of the climber can be behind it"
+        ),
+    )
     print(f"  wall plane: normal {normal.round(3)}, {inliers:.0%} of the cloud within 1.5 cm")
     K_left = cams["K"][0].astype(np.float32)
     w, h = (int(x) for x in cams["image_size"][0])
-    files.save_npz(clip_dir / paths.TRANSFORM, "bvr-transform",
-                   scale=np.float32(1.0), metric=np.bool_(True), static_camera=np.bool_(True),
-                   extrinsics=np.repeat(np.eye(4, dtype=np.float32)[None], n_frames, 0),
-                   intrinsics_px_orig=np.repeat(K_left[None], n_frames, 0),
-                   intrinsics=np.repeat(normalize_K(K_left, h, w)[None].astype(np.float32), n_frames, 0),
-                   frame_indices=np.arange(n_frames, dtype=np.int32),
-                   image_height=np.int32(h), image_width=np.int32(w), fps=np.float32(FPS),
-                   scale_method=np.str_("chessboard calibration (metres)"))
+    files.save_npz(
+        clip_dir / paths.TRANSFORM,
+        "bvr-transform",
+        scale=np.float32(1.0),
+        metric=np.bool_(True),
+        static_camera=np.bool_(True),
+        extrinsics=np.repeat(np.eye(4, dtype=np.float32)[None], n_frames, 0),
+        intrinsics_px_orig=np.repeat(K_left[None], n_frames, 0),
+        intrinsics=np.repeat(normalize_K(K_left, h, w)[None].astype(np.float32), n_frames, 0),
+        frame_indices=np.arange(n_frames, dtype=np.int32),
+        image_height=np.int32(h),
+        image_width=np.int32(w),
+        fps=np.float32(FPS),
+        scale_method=np.str_("chessboard calibration (metres)"),
+    )
 
 
 def write_sensor_forces(clip: str, clip_dir: Path, n_frames: int) -> None:
     """Board forces per video frame, world frame (reaction on the climber) + board frame."""
     z = np.load(CLIPS_DIR / clip / "forces.npz", allow_pickle=True)
     incl = clip.split("_")[1]
-    board = per_frame(np.asarray(z["forces"], np.float32),
-                      float(z["fps"]) / float(z["video_fps"]), n_frames)          # (N, 4, 3) board frame
+    board = per_frame(
+        np.asarray(z["forces"], np.float32), float(z["fps"]) / float(z["video_fps"]), n_frames
+    )  # (N, 4, 3) board frame
     rotation = R_CW3_WALL_TO_WORLD[incl]
     reaction = -(board @ rotation.T)
-    np.savez(clip_dir / "sensor_forces.npz",
-             reaction_world=reaction.astype(np.float32), total_world=reaction.sum(1).astype(np.float32),
-             board_frame=board.astype(np.float32), limbs=np.asarray(z["limbs"]),
-             R_board_to_world=rotation, wall_decline_deg=np.float32(z["wall_decline_deg"]),
-             video_fps=np.float32(z["video_fps"]), source=z["source"],
-             note=np.str_("reaction_world = force ON the climber, world = cam_left camera frame; "
-                          "board_frame = the logged per-limb force in the board frame "
-                          "(+x up the wall, +y right, +z out toward the climber)"))
+    np.savez(
+        clip_dir / "sensor_forces.npz",
+        reaction_world=reaction.astype(np.float32),
+        total_world=reaction.sum(1).astype(np.float32),
+        board_frame=board.astype(np.float32),
+        limbs=np.asarray(z["limbs"]),
+        R_board_to_world=rotation,
+        wall_decline_deg=np.float32(z["wall_decline_deg"]),
+        video_fps=np.float32(z["video_fps"]),
+        source=z["source"],
+        note=np.str_(
+            "reaction_world = force ON the climber, world = cam_left camera frame; "
+            "board_frame = the logged per-limb force in the board frame "
+            "(+x up the wall, +y right, +z out toward the climber)"
+        ),
+    )
 
 
 def prepare(root: Path, clip: str, skip_existing: bool, scene_only: bool = False) -> None:
     clip_dir, scene = root / "human" / clip, root / "scene"
-    if scene_only:       # a rebuilt wall cloud: refresh geometry/ only (cameras.npz keeps its frame offsets)
+    if scene_only:  # a rebuilt wall cloud: refresh geometry/ only (cameras.npz keeps its frame offsets)
         cams = np.load(clip_dir / "cameras.npz", allow_pickle=True)
         write_scene(clip_dir, scene, str(cams["camera_set"]), cams, int(cams["num_frames"]))
         print(f"{clip}: scene refreshed")
         return
-    if skip_existing and (clip_dir / "clip.json").exists():      # written last = the clip is complete
+    if skip_existing and (clip_dir / "clip.json").exists():  # written last = the clip is complete
         print(f"{clip}: prepared, skipped")
         return
     set_name = camera_set(clip)
@@ -255,34 +321,51 @@ def prepare(root: Path, clip: str, skip_existing: bool, scene_only: bool = False
     src_dir = CLIPS_DIR / clip
     forces = np.load(src_dir / "forces.npz")
     assert float(forces["video_fps"]) == FPS, (clip, float(forces["video_fps"]))
-    n_frames = min(int(forces["n_frames"]),
-                   *(count_frames(src_dir / f"{v}.mp4") for v in VIEW_NAMES))
+    n_frames = min(int(forces["n_frames"]), *(count_frames(src_dir / f"{v}.mp4") for v in VIEW_NAMES))
     for k, view in enumerate(VIEW_NAMES):
         size = (int(cams["image_size"][k][0]), int(cams["image_size"][k][1]))
         view_dir = clip_dir / "views" / view
         video = view_dir / "video.mp4"
         if not (skip_existing and video.exists() and count_frames(video) == n_frames):
-            write_video(src_dir / f"{view}.mp4", video, n_frames, cams["K"][k], cams["dist"][k],
-                        size, rotate=(view == "cam_3"))
+            write_video(
+                src_dir / f"{view}.mp4", video, n_frames, cams["K"][k], cams["dist"][k], size, rotate=(view == "cam_3")
+            )
         write_view_camera(view_dir, cams["K"][k], cams["extrinsics"][k], size, n_frames)
         print(f"  {view}: {n_frames} frames {size[0]}x{size[1]} undistorted -> {video}")
-    np.savez(clip_dir / "cameras.npz", view_names=np.array(VIEW_NAMES), K=cams["K"].astype(np.float32),
-             extrinsics=cams["extrinsics"].astype(np.float32), image_size=cams["image_size"],
-             dist_removed=cams["dist"].astype(np.float32), camera_set=np.str_(set_name),
-             # per-view lag behind cam_left, in frames; the fit shifts each view by it
-             frame_offset=cams["frame_offset"],
-             cam3_pose_source=np.str_(cams["cam3_pose_source"]), num_frames=np.int32(n_frames),
-             fps=np.float32(FPS), world=np.str_("cam_left camera frame, metres"))
+    np.savez(
+        clip_dir / "cameras.npz",
+        view_names=np.array(VIEW_NAMES),
+        K=cams["K"].astype(np.float32),
+        extrinsics=cams["extrinsics"].astype(np.float32),
+        image_size=cams["image_size"],
+        dist_removed=cams["dist"].astype(np.float32),
+        camera_set=np.str_(set_name),
+        # per-view lag behind cam_left, in frames; the fit shifts each view by it
+        frame_offset=cams["frame_offset"],
+        cam3_pose_source=np.str_(cams["cam3_pose_source"]),
+        num_frames=np.int32(n_frames),
+        fps=np.float32(FPS),
+        world=np.str_("cam_left camera frame, metres"),
+    )
     write_scene(clip_dir, scene, set_name, cams, n_frames)
     gravity = SINGLE_OUT / clip / "geocalib" / "gravity.npz"
     (clip_dir / "geocalib").mkdir(exist_ok=True)
     shutil.copy2(gravity, clip_dir / "geocalib" / "gravity.npz")
     write_sensor_forces(clip, clip_dir, n_frames)
-    (clip_dir / "clip.json").write_text(json.dumps({
-        "clip": clip, "camera_set": set_name, "num_frames": n_frames,
-        "cam3_pose_source": cams["cam3_pose_source"],
-        "source_videos": str(src_dir.relative_to(PETER.parent)), "gravity": str(gravity.relative_to(PETER.parent)),
-    }, indent=2) + "\n")
+    (clip_dir / "clip.json").write_text(
+        json.dumps(
+            {
+                "clip": clip,
+                "camera_set": set_name,
+                "num_frames": n_frames,
+                "cam3_pose_source": cams["cam3_pose_source"],
+                "source_videos": str(src_dir.relative_to(PETER.parent)),
+                "gravity": str(gravity.relative_to(PETER.parent)),
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 def solve_cam3(clip_dir: Path) -> None:
@@ -302,12 +385,19 @@ def solve_cam3(clip_dir: Path) -> None:
     source = str(cams.setdefault("cam3_pose_source_before_pnp", cams["cam3_pose_source"]))
     offsets = cams["frame_offset"]
     frames = int(cams["num_frames"]) - int(offsets.max())
-    detected = [files.load_npz(clip_dir / "views" / view / paths.SAPIENS_POSE, "bvr-keypoints")
-                for view in VIEW_NAMES]
-    frame, point = np.nonzero(np.all([found["keypoint_scores"][0, offset:offset + frames] >= CAM3_MIN_SCORE
-                                      for found, offset in zip(detected, offsets)], axis=0))
-    left, right, side = (found["keypoints"][0, offset + frame, point].astype(np.float64)
-                         for found, offset in zip(detected, offsets))
+    detected = [files.load_npz(clip_dir / "views" / view / paths.SAPIENS_POSE, "bvr-keypoints") for view in VIEW_NAMES]
+    frame, point = np.nonzero(
+        np.all(
+            [
+                found["keypoint_scores"][0, offset : offset + frames] >= CAM3_MIN_SCORE
+                for found, offset in zip(detected, offsets)
+            ],
+            axis=0,
+        )
+    )
+    left, right, side = (
+        found["keypoints"][0, offset + frame, point].astype(np.float64) for found, offset in zip(detected, offsets)
+    )
     epipolar = epipolar_px(left, right, before[0], K[0], before[1], K[1])
     agree = epipolar <= CAM3_MAX_EPIPOLAR_PX
     if agree.sum() < 200:
@@ -320,8 +410,17 @@ def solve_cam3(clip_dir: Path) -> None:
         return float(np.median(np.linalg.norm(pixels[:, :2] / pixels[:, 2:] - side, axis=1)))
 
     ok, rvec, tvec, inliers = cv2.solvePnPRansac(
-        world, side, K[2], None, rvec=cv2.Rodrigues(before[2, :3, :3])[0], tvec=before[2, :3, 3].copy(),
-        useExtrinsicGuess=True, iterationsCount=3000, reprojectionError=8.0, confidence=0.999)
+        world,
+        side,
+        K[2],
+        None,
+        rvec=cv2.Rodrigues(before[2, :3, :3])[0],
+        tvec=before[2, :3, 3].copy(),
+        useExtrinsicGuess=True,
+        iterationsCount=3000,
+        reprojectionError=8.0,
+        confidence=0.999,
+    )
     if not ok or inliers is None or len(inliers) < 100:
         raise RuntimeError(f"{clip_dir.name}: PnP of cam_3 failed ({0 if inliers is None else len(inliers)} inliers)")
     rvec, tvec = cv2.solvePnPRefineLM(world[inliers[:, 0]], side[inliers[:, 0]], K[2], None, rvec, tvec)
@@ -333,13 +432,21 @@ def solve_cam3(clip_dir: Path) -> None:
     cams["cam3_pose_source"] = np.str_(f"pnp-sapiens (from {source})" if better else source)
     cams["view_sigma_px"] = np.array([np.median(epipolar)] * 2 + [min(error_before, error_after)], np.float32)
     np.savez(clip_dir / "cameras.npz", **cams)
-    print(f"{clip_dir.name}: {agree.sum()} keypoints, {len(inliers)} inliers; cam_3 median reprojection "
-          f"{error_before:.1f} -> {error_after:.1f} px, {'solved pose' if better else 'pose before'} kept; "
-          f"view_sigma_px {cams['view_sigma_px'].round(2)}")
+    print(
+        f"{clip_dir.name}: {agree.sum()} keypoints, {len(inliers)} inliers; cam_3 median reprojection "
+        f"{error_before:.1f} -> {error_after:.1f} px, {'solved pose' if better else 'pose before'} kept; "
+        f"view_sigma_px {cams['view_sigma_px'].round(2)}"
+    )
 
 
-def epipolar_px(pixels_a: np.ndarray, pixels_b: np.ndarray, extrinsics_a: np.ndarray, K_a: np.ndarray,
-                extrinsics_b: np.ndarray, K_b: np.ndarray) -> np.ndarray:
+def epipolar_px(
+    pixels_a: np.ndarray,
+    pixels_b: np.ndarray,
+    extrinsics_a: np.ndarray,
+    K_a: np.ndarray,
+    extrinsics_b: np.ndarray,
+    K_b: np.ndarray,
+) -> np.ndarray:
     """The symmetric epipolar distance (px) of each pixel pair ``(M, 2)`` of two cameras: the mean of each pixel's
     distance to the other's epipolar line."""
     relative = extrinsics_b @ np.linalg.inv(extrinsics_a)
@@ -358,8 +465,11 @@ def main() -> None:
     ap.add_argument("--clips", default=",".join(DEFAULT_CLIPS), help="comma-separated clip names")
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--scene-only", action="store_true", help="only rewrite geometry/ from the set's wall cloud")
-    ap.add_argument("--cam3", action="store_true",
-                    help="after the model steps on the views: re-solve cam_3's pose from the climber's keypoints")
+    ap.add_argument(
+        "--cam3",
+        action="store_true",
+        help="after the model steps on the views: re-solve cam_3's pose from the climber's keypoints",
+    )
     args = ap.parse_args()
     for clip in [c.strip() for c in args.clips.split(",") if c.strip()]:
         if args.cam3:

@@ -20,6 +20,7 @@ second root and reads it from the first::
 The forces are never supervised by the sensors: they stay a prediction to score against them. The other options are
 those of a stage (``python -m bvr.stages.<module> --help``) without ``--step``; ``--steps`` picks some human steps.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,9 +43,14 @@ log = logging.getLogger(__name__)
 #: The human steps of the chain, in order.
 STEPS = ("kinematics_1", "contacts_1", "kinematics_2", "contacts_2", "kindyn_1")
 #: The body file each contact step reads, and the file it writes.
-CONTACT_FILES = {"contacts_1": (paths.KINEMATIC_1, paths.CONTACTS_1), "contacts_2": (paths.KINEMATIC_2, paths.CONTACTS_2)}
-LABEL_METHOD = ("boards-v3: measured |F| with hysteresis; per loaded span, on the limb's frames within 5 cm of the "
-                "scene for >= 1/3 of the span, else its nearest")
+CONTACT_FILES = {
+    "contacts_1": (paths.KINEMATIC_1, paths.CONTACTS_1),
+    "contacts_2": (paths.KINEMATIC_2, paths.CONTACTS_2),
+}
+LABEL_METHOD = (
+    "boards-v3: measured |F| with hysteresis; per loaded span, on the limb's frames within 5 cm of the "
+    "scene for >= 1/3 of the span, else its nearest"
+)
 
 
 def chain(arguments: Sequence[str]) -> int:
@@ -63,8 +69,11 @@ def chain(arguments: Sequence[str]) -> int:
             return lambda clip: measured_contacts(clip, human, *CONTACT_FILES[stage.step], _rigs.SENSOR_FORCES)
         if stage.step in CONTACT_FILES:
             return lambda clip: estimate_contacts.contacts(clip, human, stage.config, *CONTACT_FILES[stage.step])
-        process = {"kinematics_1": refine_kinematics.kinematics_1, "kinematics_2": refine_kinematics.kinematics_2,
-                   "kindyn_1": solve_dynamics.kindyn_1}[stage.step]
+        process = {
+            "kinematics_1": refine_kinematics.kinematics_1,
+            "kinematics_2": refine_kinematics.kinematics_2,
+            "kindyn_1": solve_dynamics.kindyn_1,
+        }[stage.step]
         return lambda clip: process(clip, human, stage.config)
 
     modules = {step.name: step.module for step in run.STEPS}
@@ -80,16 +89,19 @@ def measured_contacts(clip: paths.Clip, human: bh.HumanModel, bodies: str, writt
     fitted = files.load_npz(clip.find(bodies), "bvr-kinematics")
     names = list(human.contact_frames.names)
     if len(fitted["object_ids"]) != 1:
-        raise ValueError(f"{clip.name} tracks {len(fitted['object_ids'])} people; a rig measures one and cannot "
-                         "say which")
+        raise ValueError(
+            f"{clip.name} tracks {len(fitted['object_ids'])} people; a rig measures one and cannot say which"
+        )
     if list(fitted["contact_frame_names"]) != names:
         raise ValueError(f"{clip.find(bodies)} has other contact frames than the body")
     if unowned := [name for name in names if _rigs.limb_of_frame(name) is None]:
         raise ValueError(f"no sensor covers the contact frames {unowned}")
     device = human.spec.device
     with torch.no_grad():
-        state = objective.posed(body.bake(human, torch.as_tensor(fitted["betas"], device=device)),
-                                torch.as_tensor(fitted["q"], device=device))
+        state = objective.posed(
+            body.bake(human, torch.as_tensor(fitted["betas"], device=device)),
+            torch.as_tensor(fitted["q"], device=device),
+        )
         positions = body.contact_frames(state)[0, ..., :3].cpu().numpy()
     scene = files.load_npz(clip.find(paths.SCENE), "bvr-scene")["points"]
     distance = cKDTree(scene).query(positions.reshape(-1, 3), workers=-1)[0].reshape(positions.shape[:2])
@@ -98,16 +110,31 @@ def measured_contacts(clip: paths.Clip, human: bh.HumanModel, bodies: str, writt
     contact, rescued = _rigs.frame_contact(limb_on, fitted["valid_mask"][0].astype(bool), distance, names)
     owners = np.array([_rigs.limb_of_frame(name) for name in names])
     for limb, loaded in zip(_rigs.LIMBS, limb_on.T):
-        log.info("%s: %d loaded frames, %d of them off the scene", limb, loaded.sum(),
-                 rescued[:, owners == limb].any(axis=1).sum())
+        log.info(
+            "%s: %d loaded frames, %d of them off the scene",
+            limb,
+            loaded.sum(),
+            rescued[:, owners == limb].any(axis=1).sum(),
+        )
     files.save_npz(
-        clip.path(written), "bvr-contacts",
-        contact_label_schema=np.int32(estimate_contacts.LABEL_SCHEMA), contact_label_method=np.array(LABEL_METHOD),
-        frame_contact=contact[None], frame_rescued=rescued[None], frame_scene_dist_m=distance[None].astype(np.float32),
-        limb_names=np.array(_rigs.LIMBS), limb_contact=limb_on[None], limb_force_world=force[None],
-        contact_frame_names=np.array(names), frame_parent_joint=np.array(human.contact_frames.parent_joints),
-        object_ids=fitted["object_ids"], valid_mask=fitted["valid_mask"], num_people=np.int32(1),
-        num_frames=np.int32(len(positions)), fps=np.float32(fitted["fps"]))
+        clip.path(written),
+        "bvr-contacts",
+        contact_label_schema=np.int32(estimate_contacts.LABEL_SCHEMA),
+        contact_label_method=np.array(LABEL_METHOD),
+        frame_contact=contact[None],
+        frame_rescued=rescued[None],
+        frame_scene_dist_m=distance[None].astype(np.float32),
+        limb_names=np.array(_rigs.LIMBS),
+        limb_contact=limb_on[None],
+        limb_force_world=force[None],
+        contact_frame_names=np.array(names),
+        frame_parent_joint=np.array(human.contact_frames.parent_joints),
+        object_ids=fitted["object_ids"],
+        valid_mask=fitted["valid_mask"],
+        num_people=np.int32(1),
+        num_frames=np.int32(len(positions)),
+        fps=np.float32(fitted["fps"]),
+    )
 
 
 if __name__ == "__main__":

@@ -22,12 +22,15 @@ from bvr_datasets.bedlam2.label_bedlam2 import CONFIG
 from bvr_datasets.bedlam2.masks import MAX_OUT_OF_FRAME, out_of_frame_ratio
 from bvr_datasets.bedlam2.rasterize import NEAR_M, instance_map
 
-_UP = torch.tensor([0.0, -1.0, 0.0])          # BEDLAM2's world up
+_UP = torch.tensor([0.0, -1.0, 0.0])  # BEDLAM2's world up
 _FLOOR = torch.tensor([0.0, 0.0, 0.0])
 _FPS = 30.0
 #: The shipped knobs of the contact readout: ``[bedlam]`` less the two that only report.
-_KNOBS = {name: value for name, value in config.load(defaults=CONFIG)["bedlam"].items()
-          if name not in ("touch_m", "suspect_m")}
+_KNOBS = {
+    name: value
+    for name, value in config.load(defaults=CONFIG)["bedlam"].items()
+    if name not in ("touch_m", "suspect_m")
+}
 
 #: The two triangles of a quad given corner-first winding.
 _QUAD = torch.tensor([[0, 1, 2], [0, 2, 3]])
@@ -39,8 +42,7 @@ def _quad(x0: float, y0: float, x1: float, y1: float) -> torch.Tensor:
 
 def test_a_quad_covers_exactly_the_pixels_it_spans():
     """Sample points are pixel centres at integer coordinates — no half-pixel drift."""
-    ids, zbuf, dropped = instance_map(_quad(10, 20, 50, 60), torch.full((1, 4), 3.0),
-                                      _QUAD, height=80, width=80)
+    ids, zbuf, dropped = instance_map(_quad(10, 20, 50, 60), torch.full((1, 4), 3.0), _QUAD, height=80, width=80)
 
     covered = ids > 0
     assert int(covered.sum()) == (50 - 10 + 1) * (60 - 20 + 1)
@@ -58,8 +60,8 @@ def test_the_nearer_instance_owns_every_shared_pixel():
 
     ids, zbuf, _ = instance_map(verts, depth, _QUAD, height=120, width=120)
 
-    assert int((ids == 2).sum()) == 41 * 41                     # the near one is whole
-    assert int((ids == 1).sum()) == 41 * 41 - 21 * 21           # the far one loses the overlap
+    assert int((ids == 2).sum()) == 41 * 41  # the near one is whole
+    assert int((ids == 1).sum()) == 41 * 41 - 21 * 21  # the far one loses the overlap
     # Each instance keeps its OWN buffer, so the silhouette before occlusion survives —
     # that is what separates "hidden behind someone" from "out of shot".
     assert int(torch.isfinite(zbuf[0]).sum()) == 41 * 41
@@ -68,7 +70,7 @@ def test_the_nearer_instance_owns_every_shared_pixel():
 def test_depth_is_interpolated_in_inverse_z():
     """A quad slanted in depth: screen-space barycentrics are exact in 1/z, not z."""
     verts = _quad(10, 10, 70, 70)
-    depth = torch.tensor([[2.0, 6.0, 6.0, 2.0]])                # near at x=10, far at x=70
+    depth = torch.tensor([[2.0, 6.0, 6.0, 2.0]])  # near at x=10, far at x=70
 
     _ids, zbuf, _ = instance_map(verts, depth, _QUAD, height=80, width=80)
 
@@ -80,19 +82,21 @@ def test_depth_is_interpolated_in_inverse_z():
 
 def test_geometry_closer_than_the_near_plane_is_dropped():
     """A vertex grazing the lens projects to nonsense; it must not paint anything."""
-    ids, _z, _d = instance_map(_quad(10, 10, 50, 50),
-                               torch.full((1, 4), NEAR_M / 2.0), _QUAD,
-                               height=80, width=80)
+    ids, _z, _d = instance_map(_quad(10, 10, 50, 50), torch.full((1, 4), NEAR_M / 2.0), _QUAD, height=80, width=80)
 
     assert int((ids > 0).sum()) == 0
 
 
 def test_out_of_frame_ratio_measures_the_area_outside_the_image():
-    boxes = np.array([[10.0, 10.0, 50.0, 50.0],        # wholly inside
-                      [-40.0, 10.0, 40.0, 50.0],       # exactly half off the left edge
-                      [-90.0, 10.0, -50.0, 50.0],      # wholly outside
-                      [20.0, 20.0, 20.0, 60.0]],       # degenerate, zero width
-                     np.float32)
+    boxes = np.array(
+        [
+            [10.0, 10.0, 50.0, 50.0],  # wholly inside
+            [-40.0, 10.0, 40.0, 50.0],  # exactly half off the left edge
+            [-90.0, 10.0, -50.0, 50.0],  # wholly outside
+            [20.0, 20.0, 20.0, 60.0],
+        ],  # degenerate, zero width
+        np.float32,
+    )
 
     ratio = out_of_frame_ratio(boxes, width=100, height=100)
 
@@ -100,7 +104,7 @@ def test_out_of_frame_ratio_measures_the_area_outside_the_image():
     assert abs(float(ratio[0]) - 0.0) < 1e-6
     assert abs(float(ratio[1]) - 0.5) < 1e-6
     assert abs(float(ratio[2]) - 1.0) < 1e-6
-    assert abs(float(ratio[3]) - 1.0) < 1e-6           # nothing there is nothing visible
+    assert abs(float(ratio[3]) - 1.0) < 1e-6  # nothing there is nothing visible
     # The shipped rule: a person half out of shot is kept, one two-thirds out is not.
     assert bool(ratio[1] <= MAX_OUT_OF_FRAME) is False
 
@@ -131,8 +135,9 @@ def _normals(frames: int, tilt_deg: float) -> torch.Tensor:
 
 
 def _label(track: torch.Tensor, tilt_deg: float = 0.0, **knobs) -> np.ndarray:
-    out = contact_from_floor(track, _velocity(track), _normals(len(track), tilt_deg),
-                             up=_UP, centroid=_FLOOR, fps=_FPS, **(_KNOBS | knobs))
+    out = contact_from_floor(
+        track, _velocity(track), _normals(len(track), tilt_deg), up=_UP, centroid=_FLOOR, fps=_FPS, **(_KNOBS | knobs)
+    )
     return out["contact"][:, 0].numpy()
 
 
@@ -185,14 +190,14 @@ def test_a_point_skimming_the_floor_is_not_resting_on_it():
 
 def test_a_single_frame_touch_is_flicker_not_contact():
     track = _trace(1.0)
-    track[45, 0, 1] = -0.001                             # one frame on the floor
+    track[45, 0, 1] = -0.001  # one frame on the floor
     assert not _label(track).any()
 
 
 def test_hysteresis_holds_a_contact_through_a_wobble():
     """Mocap noise lifting a planted foot past the enter threshold must not end it."""
     track = _trace(0.075)
-    track[40:45, 0, 1] = -0.090                          # above enter, below exit
+    track[40:45, 0, 1] = -0.090  # above enter, below exit
     assert _label(track).all()
 
 
@@ -229,7 +234,7 @@ def test_a_short_foot_plant_survives_the_stillness_gate():
     """
     for stance in (9, 12, 18, 24):
         start = (90 - stance) // 2
-        labelled = _label(_plant(stance))[start:start + stance]
+        labelled = _label(_plant(stance))[start : start + stance]
         assert labelled.all(), f"{stance}-frame plant: only {labelled.sum()} labelled"
 
 
@@ -238,8 +243,7 @@ def test_a_foot_swinging_through_the_contact_band_is_not_labelled():
     centimetre of the floor at well over a metre a second."""
     track = torch.zeros(120, 1, 3)
     track[:, 0, 0] = torch.arange(120, dtype=torch.float32) * (1.5 / _FPS)
-    track[:, 0, 1] = torch.where((torch.arange(120) - 60).abs() < 3,
-                                 torch.tensor(-0.01), torch.tensor(-0.30))
+    track[:, 0, 1] = torch.where((torch.arange(120) - 60).abs() < 3, torch.tensor(-0.01), torch.tensor(-0.30))
 
     assert _label(track).sum() == 0
 
@@ -257,17 +261,18 @@ def test_the_frame_velocity_is_the_derivative_of_the_frame_position():
     q[:, 3:7] = torch.tensor([0.0, 0.0, 0.0, 1.0])
     q[:, 7:] = torch.tensor([0.0, 0.0, 0.0, 1.0]).repeat(len(human.spec.joint_names) - 1)
     t = torch.arange(frames, dtype=torch.float32) / fps
-    q[:, 0] = 0.8 * t                                             # 0.8 m/s along x
-    q[:, 3], q[:, 6] = torch.sin(0.5 * t), torch.cos(0.5 * t)     # turning about x, 1 rad/s
-    hip = 7 + 4 * 0                                                # first joint after the root
+    q[:, 0] = 0.8 * t  # 0.8 m/s along x
+    q[:, 3], q[:, 6] = torch.sin(0.5 * t), torch.cos(0.5 * t)  # turning about x, 1 rad/s
+    hip = 7 + 4 * 0  # first joint after the root
     q[:, hip], q[:, hip + 3] = torch.sin(1.0 * t), torch.cos(1.0 * t)
     up, centroid = torch.tensor([0.0, -1.0, 0.0]), torch.zeros(3)
 
     positions, velocities, _normals, _low = frame_positions(
-        body.bake(human, torch.zeros(1, 10)), q, up=up, centroid=centroid, fps=fps)
+        body.bake(human, torch.zeros(1, 10)), q, up=up, centroid=centroid, fps=fps
+    )
 
     differenced = (positions[2:] - positions[:-2]) * (fps / 2)
     # A central difference is second-order: at 2.6 m/s under 1 rad/s it is off by a
     # few mm/s, which is the curvature of the path, not the Jacobian.
     assert torch.allclose(velocities[1:-1], differenced, atol=1e-3, rtol=1e-2)
-    assert float(velocities.norm(dim=-1).max()) > 0.8            # the frames really move
+    assert float(velocities.norm(dim=-1).max()) > 0.8  # the frames really move

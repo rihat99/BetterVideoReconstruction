@@ -87,6 +87,7 @@ climbing class, so a corpus config over this root wants ``categories = []``;
 ``scene_db.select_targets(conn, categories=(), rope_supported=0)`` returns all 18,076.
     uv run python bvr_datasets/bedlam2/import_bedlam2.py --step all
 """
+
 from __future__ import annotations
 
 import argparse
@@ -132,12 +133,14 @@ SIZE_PORTRAIT = (720, 1280)
 #: Render jobs shot from a head-mounted virtual camera — excluded by request.
 EGOCENTRIC_MARK = "vcam_avp"
 #: Extreme upper-body / head close-ups where the body is mostly out of frame.
-UPPERBODY_JOBS = frozenset({
-    "20250211_1_250_ai1105_upperbody",
-    "20250212_1_250_yakohama_upperbody",
-    "20250214_1_250_chemicalplant_upperbody",
-    "20250218_2-3_250_middleeast_upperbody",
-})
+UPPERBODY_JOBS = frozenset(
+    {
+        "20250211_1_250_ai1105_upperbody",
+        "20250212_1_250_yakohama_upperbody",
+        "20250214_1_250_chemicalplant_upperbody",
+        "20250218_2-3_250_middleeast_upperbody",
+    }
+)
 
 #: A shot counts as locked only if position, orientation and focal length are all
 #: constant; BEDLAM2's "static location" jobs still carry 1-3 cm of handheld shake.
@@ -198,6 +201,7 @@ def open_render_db() -> sqlite3.Connection:
 # step: plan
 # ---------------------------------------------------------------------------
 
+
 def extract_be_seq(job: str) -> Path:
     """Copy ``<job>/be_seq.csv`` out of the ground-truth tarball (it is member 0)."""
     out = DST / "_meta" / job / "be_seq.csv"
@@ -235,12 +239,16 @@ def read_be_seq(path: Path) -> list[dict]:
             sequences.append(current)
         elif row["Type"] == "Body" and current is not None:
             meta = parse_comment(row["Comment"])
-            current["bodies"].append({
-                "name": row["Body"],
-                "x": float(row["X"]), "y": float(row["Y"]), "z": float(row["Z"]),
-                "yaw": float(row["Yaw"]),
-                "start_frame": int(meta["start_frame"]),
-            })
+            current["bodies"].append(
+                {
+                    "name": row["Body"],
+                    "x": float(row["X"]),
+                    "y": float(row["Y"]),
+                    "z": float(row["Z"]),
+                    "yaw": float(row["Yaw"]),
+                    "start_frame": int(meta["start_frame"]),
+                }
+            )
     return sequences
 
 
@@ -248,13 +256,17 @@ def build_plan() -> list[dict]:
     """Select the fully-labelled, non-egocentric, non-close-up training sequences."""
     released = {p.stem for p in MOTION_DIR.glob("*.npz")}
     conn = open_render_db()
-    jobs = [dict(row) for row in conn.execute(
-        "SELECT name, environment, batch, camera_movement, num_sequences, num_images "
-        "FROM renderjob ORDER BY name")]
+    jobs = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT name, environment, batch, camera_movement, num_sequences, num_images FROM renderjob ORDER BY name"
+        )
+    ]
     db_sequences = {
         (row["renderjob"], row["sequence_id"]): dict(row)
         for row in conn.execute(
-            "SELECT renderjob, sequence_id, num_images, num_bodies, testset, affected FROM sequence")
+            "SELECT renderjob, sequence_id, num_images, num_bodies, testset, affected FROM sequence"
+        )
     }
     conn.close()
 
@@ -282,32 +294,37 @@ def build_plan() -> list[dict]:
                 skipped["incomplete"] += 1
                 continue
             if record["n_frames"] != db_row["num_images"]:
-                raise ValueError(f"{name}/{record['seq']}: be_seq frames "
-                                 f"{record['n_frames']} != db num_images {db_row['num_images']}")
-            plan.append({
-                "scene_id": make_scene_id(job_index, seq_index),
-                "job": name,
-                "job_index": job_index,
-                "seq": record["seq"],
-                "seq_index": seq_index,
-                "n_frames": record["n_frames"],
-                "portrait": portrait,
-                "environment": job["environment"],
-                "environment_code": env_code[job["environment"]],
-                "batch": job["batch"],
-                "camera_movement": job["camera_movement"],
-                "ground_height_world": record["ground_height_world"],
-                "hdri": record["hdri"],
-                "bodies": record["bodies"],
-            })
+                raise ValueError(
+                    f"{name}/{record['seq']}: be_seq frames "
+                    f"{record['n_frames']} != db num_images {db_row['num_images']}"
+                )
+            plan.append(
+                {
+                    "scene_id": make_scene_id(job_index, seq_index),
+                    "job": name,
+                    "job_index": job_index,
+                    "seq": record["seq"],
+                    "seq_index": seq_index,
+                    "n_frames": record["n_frames"],
+                    "portrait": portrait,
+                    "environment": job["environment"],
+                    "environment_code": env_code[job["environment"]],
+                    "batch": job["batch"],
+                    "camera_movement": job["camera_movement"],
+                    "ground_height_world": record["ground_height_world"],
+                    "hdri": record["hdri"],
+                    "bodies": record["bodies"],
+                }
+            )
 
     DST.mkdir(parents=True, exist_ok=True)
     payload = {"environments": env_code, "scenes": plan}
     (DST / "_plan.json").write_text(json.dumps(payload))
     frames = sum(s["n_frames"] for s in plan)
     people = sum(len(s["bodies"]) for s in plan)
-    print(f"[plan] {len(plan):,} sequences  {frames:,} frames  {people:,} people  "
-          f"{frames / FPS / 3600:.1f} h", flush=True)
+    print(
+        f"[plan] {len(plan):,} sequences  {frames:,} frames  {people:,} people  {frames / FPS / 3600:.1f} h", flush=True
+    )
     print(f"[plan] skipped: {skipped}", flush=True)
     return plan
 
@@ -324,6 +341,7 @@ def load_environment_codes() -> dict[str, int]:
 # ---------------------------------------------------------------------------
 # step: scenes
 # ---------------------------------------------------------------------------
+
 
 def scene_mp4(scene_id: str) -> Path:
     aa, bb = shard(scene_id)
@@ -387,6 +405,7 @@ def run_scenes(plan: list[dict], workers: int) -> None:
 # step: features
 # ---------------------------------------------------------------------------
 
+
 def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.ndarray]:
     """Per-frame camera-from-world extrinsics and pixel intrinsics, OpenCV axes."""
     width, height = SIZE_PORTRAIT if portrait else SIZE_LANDSCAPE
@@ -398,8 +417,7 @@ def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.nda
     focal = np.array([row["focal_length"] for row in rows])
 
     roll_image = -roll + 90.0 if portrait else -roll
-    rotation = (axis_rotation(2, roll_image) * axis_rotation(0, -pitch)
-                * axis_rotation(1, -yaw))
+    rotation = axis_rotation(2, roll_image) * axis_rotation(0, -pitch) * axis_rotation(1, -yaw)
     centre = unreal2cv2(position)
 
     n_frames = len(rows)
@@ -413,9 +431,14 @@ def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.nda
     intrinsics[:, 0, 2] = width / 2.0
     intrinsics[:, 1, 2] = height / 2.0
     return {
-        "extrinsics": extrinsics, "intrinsics_px": intrinsics, "centre": centre,
-        "focal": focal, "width": width, "height": height,
-        "sensor": (sensor_w, sensor_h), "rotation": rotation,
+        "extrinsics": extrinsics,
+        "intrinsics_px": intrinsics,
+        "centre": centre,
+        "focal": focal,
+        "width": width,
+        "height": height,
+        "sensor": (sensor_w, sensor_h),
+        "rotation": rotation,
     }
 
 
@@ -433,8 +456,7 @@ def write_camera_npz(path: Path, geometry: dict, rows: list[sqlite3.Row], portra
     travel = float(np.linalg.norm(centre - centre[0], axis=1).max())
     spin = float(np.degrees((geometry["rotation"][0].inv() * geometry["rotation"]).magnitude().max()))
     focal_range = float(geometry["focal"].max() - geometry["focal"].min())
-    locked = (travel < STATIC_TRANSLATION_M and spin < STATIC_ROTATION_DEG
-              and focal_range < STATIC_FOCAL_MM)
+    locked = travel < STATIC_TRANSLATION_M and spin < STATIC_ROTATION_DEG and focal_range < STATIC_FOCAL_MM
 
     save_npz(
         path,
@@ -442,17 +464,20 @@ def write_camera_npz(path: Path, geometry: dict, rows: list[sqlite3.Row], portra
         intrinsics=normalised.astype(np.float32),
         intrinsics_px=intrinsics_px.astype(np.float32),
         intrinsics_px_orig=intrinsics_px.astype(np.float32),
-        fov_x_deg=fov_x.astype(np.float32), fov_y_deg=fov_y.astype(np.float32),
+        fov_x_deg=fov_x.astype(np.float32),
+        fov_y_deg=fov_y.astype(np.float32),
         frame_indices=np.arange(n_frames, dtype=np.int32),
         focal_length_mm=geometry["focal"].astype(np.float32),
         sensor_width_mm=np.float32(geometry["sensor"][0]),
         sensor_height_mm=np.float32(geometry["sensor"][1]),
         hfov_deg=np.array([row["hfov"] for row in rows], dtype=np.float32),
-        height_above_ground=np.array([row["height_above_ground"] for row in rows],
-                                     dtype=np.float32) / 100.0,
-        image_width=np.int32(width), image_height=np.int32(height),
-        num_frames=np.int32(n_frames), fps=np.float32(FPS),
-        metric=np.bool_(True), scale=np.float32(1.0),
+        height_above_ground=np.array([row["height_above_ground"] for row in rows], dtype=np.float32) / 100.0,
+        image_width=np.int32(width),
+        image_height=np.int32(height),
+        num_frames=np.int32(n_frames),
+        fps=np.float32(FPS),
+        metric=np.bool_(True),
+        scale=np.float32(1.0),
         portrait=np.bool_(portrait),
         camera_travel_m=np.float32(travel),
         camera_rotation_deg=np.float32(spin),
@@ -474,7 +499,8 @@ def write_gravity_npz(path: Path, ground_height_world: float) -> None:
         ground_normal=np.array([0.0, -1.0, 0.0], dtype=np.float32),
         ground_centroid=np.array([0.0, ground_y, 0.0], dtype=np.float32),
         ground_height=np.float32(ground_y),
-        ground_accepted=np.bool_(True), reliable=np.bool_(True),
+        ground_accepted=np.bool_(True),
+        reliable=np.bool_(True),
         ground_angle_deg=np.float32(0.0),
         source=np.array("bedlam2_gt", dtype="U16"),
     )
@@ -502,16 +528,17 @@ def from_classic(betas: np.ndarray, **fields: np.ndarray):
     import torch
 
     as_tensor = lambda array: torch.from_numpy(np.ascontiguousarray(array)).float()  # noqa: E731
-    identity, q, _ = bh.from_classic(get_body(), bh.families.SMPLXClassic(
-        betas=as_tensor(betas), **{name: as_tensor(value) for name, value in fields.items()}))
+    identity, q, _ = bh.from_classic(
+        get_body(),
+        bh.families.SMPLXClassic(betas=as_tensor(betas), **{name: as_tensor(value) for name, value in fields.items()}),
+    )
     return identity, q
 
 
 @lru_cache(maxsize=256)
 def load_motion(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     data = np.load(MOTION_DIR / f"{name}.npz")
-    return (data["poses"].astype(np.float64), data["trans"].astype(np.float64),
-            data["betas"][:16].astype(np.float64))
+    return (data["poses"].astype(np.float64), data["trans"].astype(np.float64), data["betas"][:16].astype(np.float64))
 
 
 @lru_cache(maxsize=4096)
@@ -547,8 +574,7 @@ def visible_fraction(identity, q: np.ndarray, geometry: dict) -> np.ndarray:
         block = intrinsics[start:stop]
         column = camera[..., 0] / safe * block[:, None, 0, 0] + block[:, None, 0, 2]
         row = camera[..., 1] / safe * block[:, None, 1, 1] + block[:, None, 1, 2]
-        inside = ((depth > 0) & (column >= 0) & (column < width)
-                  & (row >= 0) & (row < height))
+        inside = (depth > 0) & (column >= 0) & (column < width) & (row >= 0) & (row < height)
         fraction[start:stop] = inside.mean(axis=1)
     return fraction
 
@@ -557,8 +583,9 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
     """Compose every body's world-frame SMPL-X trajectory and pack it as ``q``."""
     width, height = geometry["width"], geometry["height"]
     spec = get_body().spec
-    mean_left, mean_right = (spec.classic.hand_means[name].double().numpy()
-                             for name in ("left_hand_pose", "right_hand_pose"))
+    mean_left, mean_right = (
+        spec.classic.hand_means[name].double().numpy() for name in ("left_hand_pose", "right_hand_pose")
+    )
     n_frames = scene["n_frames"]
     people = scene["bodies"]
 
@@ -566,24 +593,33 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
     visible = np.zeros((len(people), n_frames), dtype=np.float32)
     betas10 = np.zeros((len(people), NUM_BETAS), dtype=np.float32)
     betas16 = np.zeros((len(people), 16), dtype=np.float32)
-    classic = {name: np.zeros((len(people), n_frames, width_), dtype=np.float32)
-               for name, width_ in (("global_orient", 3), ("transl", 3), ("body_pose", 63),
-                                    ("left_hand_pose", 45), ("right_hand_pose", 45),
-                                    ("jaw_pose", 3), ("leye_pose", 3), ("reye_pose", 3))}
+    classic = {
+        name: np.zeros((len(people), n_frames, width_), dtype=np.float32)
+        for name, width_ in (
+            ("global_orient", 3),
+            ("transl", 3),
+            ("body_pose", 63),
+            ("left_hand_pose", 45),
+            ("right_hand_pose", 45),
+            ("jaw_pose", 3),
+            ("leye_pose", 3),
+            ("reye_pose", 3),
+        )
+    }
 
     for index, person in enumerate(people):
         poses, trans, betas = load_motion(person["name"])
         start = person["start_frame"]
-        poses = poses[start:start + n_frames]
-        trans = trans[start:start + n_frames]
+        poses = poses[start : start + n_frames]
+        trans = trans[start : start + n_frames]
         if len(poses) != n_frames:
-            raise ValueError(f"{scene['scene_id']}/{person['name']}: motion has "
-                             f"{len(poses)} frames from {start}, need {n_frames}")
+            raise ValueError(
+                f"{scene['scene_id']}/{person['name']}: motion has {len(poses)} frames from {start}, need {n_frames}"
+            )
 
         shape10 = np.ascontiguousarray(betas[:NUM_BETAS])
         pelvis = pelvis_offset(shape10.tobytes())
-        placement = (axis_rotation(1, person["yaw"] - 90.0)
-                     * Rotation.from_matrix(np.diag([1.0, -1.0, -1.0])))
+        placement = axis_rotation(1, person["yaw"] - 90.0) * Rotation.from_matrix(np.diag([1.0, -1.0, -1.0]))
         origin = unreal2cv2(np.array([person["x"], person["y"], person["z"]]))
 
         global_orient = (placement * Rotation.from_rotvec(poses[:, :3])).as_rotvec()
@@ -592,9 +628,14 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
         right_hand = poses[:, 120:165] - mean_right
 
         # One shape for every frame: the betas broadcast over the poses.
-        identity, q = from_classic(shape10, body_pose=poses[:, 3:66], transl=transl,
-                                   global_orient=global_orient, left_hand_pose=left_hand,
-                                   right_hand_pose=right_hand)
+        identity, q = from_classic(
+            shape10,
+            body_pose=poses[:, 3:66],
+            transl=transl,
+            global_orient=global_orient,
+            left_hand_pose=left_hand,
+            right_hand_pose=right_hand,
+        )
         q_all[index] = q.detach().numpy()
         visible[index] = visible_fraction(identity, q_all[index], geometry)
         betas10[index] = shape10
@@ -610,17 +651,24 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
 
     save_npz(
         path,
-        q=q_all, betas=betas10, betas_bedlam2=betas16,
+        q=q_all,
+        betas=betas10,
+        betas_bedlam2=betas16,
         scale=np.ones(len(people), dtype=np.float32),
         expression=np.zeros((len(people), n_frames, 10), dtype=np.float32),
         joint_names=np.array(spec.joint_names, dtype="U16"),
         parents=np.array(spec.parents, dtype=np.int32),
         object_ids=np.arange(len(people), dtype=np.int32),
-        valid_mask=visible > 0.0, visible_fraction=visible,
-        num_people=np.int32(len(people)), num_frames=np.int32(n_frames),
-        video_width=np.int32(width), video_height=np.int32(height),
-        fps=np.float32(FPS), frame=np.array("world", dtype="U8"),
-        model_type=np.array("smplx_mid", dtype="U16"), num_betas=np.int32(NUM_BETAS),
+        valid_mask=visible > 0.0,
+        visible_fraction=visible,
+        num_people=np.int32(len(people)),
+        num_frames=np.int32(n_frames),
+        video_width=np.int32(width),
+        video_height=np.int32(height),
+        fps=np.float32(FPS),
+        frame=np.array("world", dtype="U8"),
+        model_type=np.array("smplx_mid", dtype="U16"),
+        num_betas=np.int32(NUM_BETAS),
         animation_names=np.array([p["name"] for p in people]),
         start_frames=np.array([p["start_frame"] for p in people], dtype=np.int32),
         source=np.array("bedlam2", dtype="U16"),
@@ -635,11 +683,11 @@ def build_features(scene: dict) -> str:
     rows = conn.execute(
         "SELECT x, y, z, yaw, pitch, roll, focal_length, hfov, portrait_orientation, "
         "height_above_ground FROM gt_camera WHERE renderjob = ? AND sequence = ? ORDER BY image_id",
-        (scene["job"], scene["seq_index"])).fetchall()
+        (scene["job"], scene["seq_index"]),
+    ).fetchall()
     conn.close()
     if len(rows) != scene["n_frames"]:
-        raise ValueError(f"{scene['scene_id']}: {len(rows)} gt_camera rows, "
-                         f"{scene['n_frames']} frames")
+        raise ValueError(f"{scene['scene_id']}: {len(rows)} gt_camera rows, {scene['n_frames']} frames")
     portrait = bool(rows[0]["portrait_orientation"])
     geometry = camera_geometry(rows, portrait)
     write_camera_npz(out / "camera.npz", geometry, rows, portrait)
@@ -656,13 +704,13 @@ def _features_worker(scene: dict) -> tuple[str, str]:
 
 
 def run_features(plan: list[dict], workers: int, skip_existing: bool) -> None:
-    todo = [s for s in plan
-            if not skip_existing or not (LAYOUT.feature_dir("gt", s["scene_id"]) / "smplx.npz").is_file()]
+    todo = [
+        s for s in plan if not skip_existing or not (LAYOUT.feature_dir("gt", s["scene_id"]) / "smplx.npz").is_file()
+    ]
     print(f"[features] {len(todo):,} of {len(plan):,} scenes to build", flush=True)
     failures: list[str] = []
     with ProcessPoolExecutor(workers) as pool:
-        for done, (scene_id, error) in enumerate(
-                pool.map(_features_worker, todo, chunksize=8), 1):
+        for done, (scene_id, error) in enumerate(pool.map(_features_worker, todo, chunksize=8), 1):
             if error:
                 failures.append(f"{scene_id}: {error}")
             if done % 500 == 0 or done == len(todo):
@@ -675,6 +723,7 @@ def run_features(plan: list[dict], workers: int, skip_existing: bool) -> None:
 # ---------------------------------------------------------------------------
 # step: frames
 # ---------------------------------------------------------------------------
+
 
 def frame_dir(scene_id: str) -> Path:
     aa, bb = shard(scene_id)
@@ -697,8 +746,7 @@ def _frames_worker(scene: dict) -> tuple[str, int, str]:
             if written >= expected:
                 capture.release()
                 raise ValueError(f"more than {expected} decodable frames")
-            if not cv2.imwrite(str(out / f"{written:06d}.jpg"), image,
-                               [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
+            if not cv2.imwrite(str(out / f"{written:06d}.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
                 raise ValueError(f"could not write frame {written}")
             written += 1
         capture.release()
@@ -710,18 +758,15 @@ def _frames_worker(scene: dict) -> tuple[str, int, str]:
 
 
 def run_frames(plan: list[dict], workers: int) -> None:
-    print(f"[frames] {len(plan):,} scenes, {sum(s['n_frames'] for s in plan):,} frames",
-          flush=True)
+    print(f"[frames] {len(plan):,} scenes, {sum(s['n_frames'] for s in plan):,} frames", flush=True)
     total, failures = 0, []
     with ProcessPoolExecutor(workers) as pool:
-        for done, (scene_id, written, error) in enumerate(
-                pool.map(_frames_worker, plan, chunksize=4), 1):
+        for done, (scene_id, written, error) in enumerate(pool.map(_frames_worker, plan, chunksize=4), 1):
             total += written
             if error:
                 failures.append(f"{scene_id}: {error}")
             if done % 500 == 0 or done == len(plan):
-                print(f"  {done}/{len(plan)}  {total:,} frames written  "
-                      f"({len(failures)} failed)", flush=True)
+                print(f"  {done}/{len(plan)}  {total:,} frames written  ({len(failures)} failed)", flush=True)
     print(f"[frames] wrote {total:,} jpg; {len(failures)} failure(s)", flush=True)
     for line in failures[:20]:
         print(f"  FAIL {line}", flush=True)
@@ -807,20 +852,54 @@ def _db_row(scene: dict, now: str) -> tuple[tuple, tuple] | None:
     with open(clip, "rb") as handle:
         checksum = hashlib.file_digest(handle, "sha256").hexdigest()
     scenes_row = (
-        scene_id, scene["job"], "bedlam2", scene["seq_index"],
-        0.0, n_frames / FPS, n_frames / FPS, n_frames, 0,
-        width, height, FPS, clip.stat().st_size, checksum,
-        f"{aa}/{bb}/{scene_id}.mp4", now, 1,
-        0, None, "", None, None,
-        1, now, 1, None, scene["environment_code"], 0,
-        1, "train", 0, 0, int(camera["static_camera"]),
+        scene_id,
+        scene["job"],
+        "bedlam2",
+        scene["seq_index"],
+        0.0,
+        n_frames / FPS,
+        n_frames / FPS,
+        n_frames,
+        0,
+        width,
+        height,
+        FPS,
+        clip.stat().st_size,
+        checksum,
+        f"{aa}/{bb}/{scene_id}.mp4",
+        now,
+        1,
+        0,
+        None,
+        "",
+        None,
+        None,
+        1,
+        now,
+        1,
+        None,
+        scene["environment_code"],
+        0,
+        1,
+        "train",
+        0,
+        0,
+        int(camera["static_camera"]),
     )
     bedlam_row = (
-        scene_id, scene["job"], scene["seq_index"], scene["environment"], scene["batch"],
-        scene["camera_movement"], int(scene["portrait"]), len(scene["bodies"]),
-        float(-scene["ground_height_world"] / 100.0), scene["hdri"],
+        scene_id,
+        scene["job"],
+        scene["seq_index"],
+        scene["environment"],
+        scene["batch"],
+        scene["camera_movement"],
+        int(scene["portrait"]),
+        len(scene["bodies"]),
+        float(-scene["ground_height_world"] / 100.0),
+        scene["hdri"],
         float(camera["camera_travel_m"]),
-        float(camera["focal_length_mm"].min()), float(camera["focal_length_mm"].max()),
+        float(camera["focal_length_mm"].min()),
+        float(camera["focal_length_mm"].max()),
     )
     return scenes_row, bedlam_row
 
@@ -840,25 +919,29 @@ def run_db(plan: list[dict], workers: int) -> None:
                 continue
             scenes_rows.append(result[0])
             bedlam_rows.append(result[1])
-    conn.executemany(
-        "INSERT OR REPLACE INTO scenes VALUES (" + ",".join("?" * 33) + ")", scenes_rows)
-    conn.executemany(
-        "INSERT OR REPLACE INTO bedlam2 VALUES (" + ",".join("?" * 13) + ")", bedlam_rows)
+    conn.executemany("INSERT OR REPLACE INTO scenes VALUES (" + ",".join("?" * 33) + ")", scenes_rows)
+    conn.executemany("INSERT OR REPLACE INTO bedlam2 VALUES (" + ",".join("?" * 13) + ")", bedlam_rows)
     environments = load_environment_codes()
-    conn.executemany("INSERT OR REPLACE INTO schema_meta VALUES (?, ?)", [
-        ("version", SCHEMA_VERSION),
-        ("dataset", "bedlam2"),
-        ("vlm_category_map", json.dumps(environments)),
-    ])
+    conn.executemany(
+        "INSERT OR REPLACE INTO schema_meta VALUES (?, ?)",
+        [
+            ("version", SCHEMA_VERSION),
+            ("dataset", "bedlam2"),
+            ("vlm_category_map", json.dumps(environments)),
+        ],
+    )
     conn.commit()
     conn.close()
-    print(f"[db] wrote {len(scenes_rows):,} rows to {db_path}"
-          f"{f'; {missing} scene(s) had no mp4' if missing else ''}", flush=True)
+    print(
+        f"[db] wrote {len(scenes_rows):,} rows to {db_path}{f'; {missing} scene(s) had no mp4' if missing else ''}",
+        flush=True,
+    )
 
 
 # ---------------------------------------------------------------------------
 # step: verify
 # ---------------------------------------------------------------------------
+
 
 def run_verify(plan: list[dict], sample: int, seed: int) -> None:
     """Reproject the stored bodies onto real frames and report the pixel error."""
@@ -883,8 +966,11 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
             continue
         height, width = image.shape[:2]
         if (width, height) != (int(camera["image_width"]), int(camera["image_height"])):
-            print(f"  {scene_id}: SIZE MISMATCH video {width}x{height} vs "
-                  f"camera.npz {int(camera['image_width'])}x{int(camera['image_height'])}", flush=True)
+            print(
+                f"  {scene_id}: SIZE MISMATCH video {width}x{height} vs "
+                f"camera.npz {int(camera['image_width'])}x{int(camera['image_height'])}",
+                flush=True,
+            )
         extrinsic = camera["extrinsics"][frame].astype(np.float64)
         intrinsic = camera["intrinsics_px"][frame].astype(np.float64)
         overlay = image.copy()
@@ -896,7 +982,7 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
             in_camera = vertices @ extrinsic[:3, :3].T + extrinsic[:3, 3]
             depths.append(float(np.median(in_camera[:, 2])))
             uv = (intrinsic @ (in_camera / in_camera[:, 2:3]).T).T[:, :2]
-            visible = ((uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= 0) & (uv[:, 1] < height))
+            visible = (uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= 0) & (uv[:, 1] < height)
             inside.append(float(visible.mean()))
             for point in uv[::12].astype(int):
                 if 0 <= point[0] < width and 0 <= point[1] < height:
@@ -904,31 +990,39 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
         path = out_dir / f"{scene_id}_{frame:06d}.png"
         cv2.imwrite(str(path), cv2.addWeighted(overlay, 0.75, image, 0.25, 0))
         stats.append((scene_id, scene["job"], frame, inside, depths))
-        print(f"  {scene_id} {scene['job'][:34]:<34} f{frame:<5} "
-              f"people={len(inside)} in-frame={[f'{v:.2f}' for v in inside]} "
-              f"depth={[f'{d:.1f}m' for d in depths]}", flush=True)
+        print(
+            f"  {scene_id} {scene['job'][:34]:<34} f{frame:<5} "
+            f"people={len(inside)} in-frame={[f'{v:.2f}' for v in inside]} "
+            f"depth={[f'{d:.1f}m' for d in depths]}",
+            flush=True,
+        )
     coverage = [v for _, _, _, values, _ in stats for v in values]
     if coverage:
-        print(f"[verify] {len(stats)} scenes, {len(coverage)} bodies; vertices inside frame: "
-              f"mean {np.mean(coverage):.3f} median {np.median(coverage):.3f} "
-              f"min {np.min(coverage):.3f}", flush=True)
+        print(
+            f"[verify] {len(stats)} scenes, {len(coverage)} bodies; vertices inside frame: "
+            f"mean {np.mean(coverage):.3f} median {np.median(coverage):.3f} "
+            f"min {np.min(coverage):.3f}",
+            flush=True,
+        )
     print(f"[verify] overlays in {out_dir}", flush=True)
 
 
 # ---------------------------------------------------------------------------
 
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--step", default="all",
-                        choices=("plan", "scenes", "features", "frames", "db", "verify", "all"))
+    parser.add_argument(
+        "--step", default="all", choices=("plan", "scenes", "features", "frames", "db", "verify", "all")
+    )
     parser.add_argument("--workers", type=int, default=0, help="0 picks a per-step default")
     parser.add_argument("--limit", type=int, default=None, help="process only the first N scenes")
-    parser.add_argument("--scenes", default=None,
-                        help="comma-separated scene_ids, or <render job>[/<seq>] prefixes")
+    parser.add_argument("--scenes", default=None, help="comma-separated scene_ids, or <render job>[/<seq>] prefixes")
     parser.add_argument("--sample", type=int, default=12, help="scenes to check in --step verify")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--skip-existing", action="store_true",
-                        help="features: leave scenes that already have smplx.npz alone")
+    parser.add_argument(
+        "--skip-existing", action="store_true", help="features: leave scenes that already have smplx.npz alone"
+    )
     args = parser.parse_args()
 
     steps = ("plan", "scenes", "features", "frames", "db") if args.step == "all" else (args.step,)
@@ -937,11 +1031,10 @@ def main() -> int:
     plan = build_plan() if "plan" in steps else load_plan()
     if args.scenes:
         wanted = [token.strip() for token in args.scenes.split(",") if token.strip()]
-        plan = [s for s in plan if s["scene_id"] in wanted or s["job"] in wanted
-                or f"{s['job']}/{s['seq']}" in wanted]
+        plan = [s for s in plan if s["scene_id"] in wanted or s["job"] in wanted or f"{s['job']}/{s['seq']}" in wanted]
         print(f"[scenes] {len(plan)} selected", flush=True)
     if args.limit is not None:
-        plan = plan[:args.limit]
+        plan = plan[: args.limit]
         print(f"[limit] {len(plan)} scene(s)", flush=True)
 
     for step in steps:

@@ -6,6 +6,7 @@ pixel-unit ``K`` the body / geometry stages consume is recovered per frame with
 :func:`denormalize_K`. Both accept a single ``(3, 3)`` or a batched
 ``(..., 3, 3)`` intrinsics array.
 """
+
 from __future__ import annotations
 
 import numpy as np

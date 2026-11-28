@@ -8,6 +8,7 @@ principal point or fx != fy is visible as a leaning or non-square pyramid. World
 
     uv run python bvr_datasets/peter/gt/view_gt.py --save-dir <root>
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,9 +29,17 @@ def frustums(name: str, cameras: np.lib.npyio.NpzFile, color: tuple[float, float
     """One frustum per view of ``cameras``: ``extrinsics (3, 4, 4)`` camera-from-world, ``K (3, 3, 3)``,
     ``image_size (3, 2)`` as ``(W, H)``."""
     poses = camera_poses(cameras["extrinsics"])
-    return [CameraLayer(f"{name}_{view}", poses[k], intrinsics=cameras["K"][k], scale=FRUSTUM_SCALE, color=color,
-                        size=(int(cameras["image_size"][k][0]), int(cameras["image_size"][k][1])))
-            for k, view in enumerate(VIEW_NAMES)]
+    return [
+        CameraLayer(
+            f"{name}_{view}",
+            poses[k],
+            intrinsics=cameras["K"][k],
+            scale=FRUSTUM_SCALE,
+            color=color,
+            size=(int(cameras["image_size"][k][0]), int(cameras["image_size"][k][1])),
+        )
+        for k, view in enumerate(VIEW_NAMES)
+    ]
 
 
 def show(viewer: Viewer, set_dir: Path, cloud: str, point_size: float) -> None:
@@ -44,15 +53,19 @@ def show(viewer: Viewer, set_dir: Path, cloud: str, point_size: float) -> None:
     z = np.load(scene)
     for k, view in enumerate(VIEW_NAMES):
         mine = z["view_id"] == k
-        viewer.add(PointsLayer("points", z["points"][mine], colors=z["colors"][mine] / 255.0, point_size=point_size),
-                   tags=view)
+        viewer.add(
+            PointsLayer("points", z["points"][mine], colors=z["colors"][mine] / 255.0, point_size=point_size), tags=view
+        )
     viewer.add(frustums("vggt", z, VGGT_COLOR), tags="vggt")
     calibration = set_dir / "calibration.npz"
     if calibration.exists():
         viewer.add(frustums("calib", np.load(calibration, allow_pickle=True), CALIB_COLOR), tags="calibrated")
     unit = "m/unit" if bool(z["metric"]) else "units (NOT metric)"
-    print(f"[view_gt] {set_dir.name}: {len(z['points'])} pts | scale {float(z['scale']):.4f} {unit} "
-          f"({str(z['scale_source'])}) | calib {'yes' if calibration.exists() else 'no'}", flush=True)
+    print(
+        f"[view_gt] {set_dir.name}: {len(z['points'])} pts | scale {float(z['scale']):.4f} {unit} "
+        f"({str(z['scale_source'])}) | calib {'yes' if calibration.exists() else 'no'}",
+        flush=True,
+    )
 
 
 def main() -> None:
@@ -81,10 +94,12 @@ def main() -> None:
                 layer.set_point_size(point_size)
 
     viewer.sidebar.dropdown("scene", "set", options=sets, value=sets[0], on_change=lambda value: redraw(set=value))
-    viewer.sidebar.dropdown("scene", "cloud", options=("raw", "clean"), value="raw",
-                            on_change=lambda value: redraw(cloud=value))
-    viewer.sidebar.slider("scene", "point size", low=0.001, high=0.05, step=0.001, value=args.point_size,
-                          on_change=resize)
+    viewer.sidebar.dropdown(
+        "scene", "cloud", options=("raw", "clean"), value="raw", on_change=lambda value: redraw(cloud=value)
+    )
+    viewer.sidebar.slider(
+        "scene", "point size", low=0.001, high=0.05, step=0.001, value=args.point_size, on_change=resize
+    )
     redraw()
     print(f"[view_gt] {len(sets)} set(s) at {viewer.url}", flush=True)
     viewer.serve()

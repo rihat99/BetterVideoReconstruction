@@ -4,6 +4,7 @@ A regression guard for the indexing bug where the per-face contributions were
 stacked in block order (`cat([fn, fn, fn])`) while the scatter indices were in
 per-face-vertex order (`faces.reshape(-1)`), scrambling normals by ~88°.
 """
+
 from __future__ import annotations
 
 import torch

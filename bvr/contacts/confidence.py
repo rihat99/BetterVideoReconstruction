@@ -19,6 +19,7 @@ three, and several are the label's own inputs, which would endorse it in a circl
 the body in a frame of the clip (:func:`force_confidence`): the root residual the solve left, and
 whether the forces add up to more than a person supports.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -29,8 +30,15 @@ from bvr.terms.dynamics import LEVER
 
 #: Report joint -> the group whose coefficients it reads. Any other joint has no fitted confidence (NaN).
 REPORT_GROUPS = {
-    "left_wrist": "hand", "right_wrist": "hand", "left_foot": "foot", "right_foot": "foot",
-    "left_ankle": "ankle", "right_ankle": "ankle", "left_knee": "knee", "right_knee": "knee"}
+    "left_wrist": "hand",
+    "right_wrist": "hand",
+    "left_foot": "foot",
+    "right_foot": "foot",
+    "left_ankle": "ankle",
+    "right_ankle": "ankle",
+    "left_knee": "knee",
+    "right_knee": "knee",
+}
 
 #: The transition witness counts frames of a 30 fps clip, so a clip's own rate does not change the coefficient.
 TRANSITION_RATE = 30.0
@@ -91,16 +99,23 @@ def transition_seconds(joint_contact: np.ndarray, tracked: np.ndarray, fps: floa
     return (seconds / fps).astype(np.float32)
 
 
-def witness_features(drift: np.ndarray, seconds: np.ndarray, *, drift_floor_m: float,
-                     transition_cap_s: float) -> tuple[np.ndarray, np.ndarray]:
+def witness_features(
+    drift: np.ndarray, seconds: np.ndarray, *, drift_floor_m: float, transition_cap_s: float
+) -> tuple[np.ndarray, np.ndarray]:
     """The two fitted inputs of a head: the one place their transforms live, for the readout and the calibration."""
     with np.errstate(invalid="ignore"):
         stillness = np.log(drift.astype(np.float64) + drift_floor_m)
     return stillness, np.log1p(TRANSITION_RATE * np.minimum(seconds, transition_cap_s))
 
 
-def label_confidence(joint_contact: np.ndarray, drift: np.ndarray, tracked: np.ndarray, fps: float,
-                     joint_names: Sequence[str], coefficients: dict) -> np.ndarray:
+def label_confidence(
+    joint_contact: np.ndarray,
+    drift: np.ndarray,
+    tracked: np.ndarray,
+    fps: float,
+    joint_names: Sequence[str],
+    coefficients: dict,
+) -> np.ndarray:
     """The probability that each joint label agrees with an annotator, ``(T, J)``, for one person.
 
     ``joint_contact (T, J)`` and ``drift (T, J)`` are the folded labels and drifts, ``coefficients`` is
@@ -108,16 +123,22 @@ def label_confidence(joint_contact: np.ndarray, drift: np.ndarray, tracked: np.n
     joint outside :data:`REPORT_GROUPS`.
     """
     stillness, transition = witness_features(
-        drift, transition_seconds(joint_contact, tracked, fps), drift_floor_m=coefficients["drift_floor_m"],
-        transition_cap_s=coefficients["transition_cap_s"])
+        drift,
+        transition_seconds(joint_contact, tracked, fps),
+        drift_floor_m=coefficients["drift_floor_m"],
+        transition_cap_s=coefficients["transition_cap_s"],
+    )
     confidence = np.full(joint_contact.shape, np.nan)
     for joint, name in enumerate(joint_names):
         if name in REPORT_GROUPS:
             for head, rows in (("contact", joint_contact[:, joint]), ("free", ~joint_contact[:, joint])):
                 fitted = coefficients[head]
-                logit = (fitted["intercept"] + fitted[REPORT_GROUPS[name]]
-                         + fitted["log_drift"] * stillness[rows, joint]
-                         + fitted["log_transition"] * transition[rows, joint])
+                logit = (
+                    fitted["intercept"]
+                    + fitted[REPORT_GROUPS[name]]
+                    + fitted["log_drift"] * stillness[rows, joint]
+                    + fitted["log_transition"] * transition[rows, joint]
+                )
                 confidence[rows, joint] = 1.0 / (1.0 + np.exp(-logit))
     confidence[~tracked] = np.nan
     confidence[~np.isfinite(drift)] = np.nan
@@ -136,7 +157,9 @@ def force_confidence(root: np.ndarray, forces: np.ndarray, counted: np.ndarray, 
     """
     weight = weight[:, None]
     excess = np.maximum(np.linalg.norm(forces, axis=-1).sum(axis=-1) / weight - LOAD_CAP, 0.0)
-    confidence = 1.0 / ((1.0 + np.square(np.linalg.norm(root[..., :3], axis=-1) / (weight * RESIDUAL_FORCE)))
-                        * (1.0 + np.square(np.linalg.norm(root[..., 3:], axis=-1) / (weight * LEVER * RESIDUAL_TORQUE)))
-                        * (1.0 + np.square(excess)))
+    confidence = 1.0 / (
+        (1.0 + np.square(np.linalg.norm(root[..., :3], axis=-1) / (weight * RESIDUAL_FORCE)))
+        * (1.0 + np.square(np.linalg.norm(root[..., 3:], axis=-1) / (weight * LEVER * RESIDUAL_TORQUE)))
+        * (1.0 + np.square(excess))
+    )
     return np.where(counted, confidence, 0.0).astype(np.float32)

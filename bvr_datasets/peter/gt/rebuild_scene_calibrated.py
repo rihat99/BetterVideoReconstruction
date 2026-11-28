@@ -34,6 +34,7 @@ undistorted frame (holds have to land on holds), plus ``report.json``.
 
     uv run python bvr_datasets/peter/gt/rebuild_scene_calibrated.py --save-dir <root> [--sets 00 32]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -72,13 +73,13 @@ from bvr_datasets.peter.gt.prepare_human import SINGLE_OUT
 #: One clip per inclination — the gravity of its single-camera run says which way is down.
 GRAVITY_CLIP = {"00": "b_00_02_part2", "16": "b_16_01_part3", "32": "b_32_02_part2"}
 
-SIFT_CONTRAST = 0.005    # low, so the wall's screw holes and hold edges all count
-RATIO = 0.8              # Lowe ratio test
-EPIPOLAR_PX = 1.0        # Sampson distance to the calibrated epipolar line
-MAD_TRIM = 3.0           # robust cut on the depth-ratio samples
-MIN_ANCHORS = 20         # fewer than this and the view's scale is not trustworthy
-MIN_HITS = 3             # front-cloud points needed in a cam_3 pixel to use it
-PLANE_TOL = 0.03         # RANSAC inlier band for the wall plane, metres
+SIFT_CONTRAST = 0.005  # low, so the wall's screw holes and hold edges all count
+RATIO = 0.8  # Lowe ratio test
+EPIPOLAR_PX = 1.0  # Sampson distance to the calibrated epipolar line
+MAD_TRIM = 3.0  # robust cut on the depth-ratio samples
+MIN_ANCHORS = 20  # fewer than this and the view's scale is not trustworthy
+MIN_HITS = 3  # front-cloud points needed in a cam_3 pixel to use it
+PLANE_TOL = 0.03  # RANSAC inlier band for the wall plane, metres
 PLANE_TRIALS = 2000
 
 
@@ -86,15 +87,18 @@ PLANE_TRIALS = 2000
 # Inputs
 # --------------------------------------------------------------------------- #
 
+
 def load_calibration(scene: Path, name: str) -> dict:
     """Calibrated cameras of a set; 16b / 16c keep only the front pair."""
     z = np.load(scene / CALIB_REF.get(name, name) / "calibration.npz", allow_pickle=True)
     n = 2 if name in CALIB_REF else 3
-    return {"K": np.asarray(z["K"], np.float64)[:n],
-            "dist": np.asarray(z["dist"], np.float64)[:n],
-            "extrinsics": np.asarray(z["extrinsics"], np.float64)[:n],
-            "image_size": np.asarray(z["image_size"], np.int32)[:n],
-            "n_views": n}
+    return {
+        "K": np.asarray(z["K"], np.float64)[:n],
+        "dist": np.asarray(z["dist"], np.float64)[:n],
+        "extrinsics": np.asarray(z["extrinsics"], np.float64)[:n],
+        "image_size": np.asarray(z["image_size"], np.int32)[:n],
+        "n_views": n,
+    }
 
 
 def undistort(img: np.ndarray, K: np.ndarray, dist: np.ndarray) -> np.ndarray:
@@ -119,9 +123,13 @@ def grid_K(K: np.ndarray, shape: tuple[int, int], size_wh: tuple[int, int]) -> n
     th, tw = shape
     w0, h0 = size_wh
     sx, sy = tw / w0, th / h0
-    return np.array([[K[0, 0] * sx, 0.0, (K[0, 2] + 0.5) * sx - 0.5],
-                     [0.0, K[1, 1] * sy, (K[1, 2] + 0.5) * sy - 0.5],
-                     [0.0, 0.0, 1.0]])
+    return np.array(
+        [
+            [K[0, 0] * sx, 0.0, (K[0, 2] + 0.5) * sx - 0.5],
+            [0.0, K[1, 1] * sy, (K[1, 2] + 0.5) * sy - 0.5],
+            [0.0, 0.0, 1.0],
+        ]
+    )
 
 
 def load_views(frames: list[Path], prediction: dict[str, np.ndarray], calib: dict) -> list[dict]:
@@ -133,16 +141,26 @@ def load_views(frames: list[Path], prediction: dict[str, np.ndarray], calib: dic
         depth, conf, _ = window_of(prediction, k)
         depth, conf = depth.astype(np.float64), conf.astype(np.float32)
         th, tw = depth.shape
-        views.append({"name": VIEW_NAMES[k], "image": image, "depth": depth, "conf": conf,
-                      "colors": cv2.resize(image, (tw, th), interpolation=cv2.INTER_AREA),
-                      "K": calib["K"][k], "extr": calib["extrinsics"][k], "size": (w0, h0),
-                      "K_grid": grid_K(calib["K"][k], (th, tw), (w0, h0))})
+        views.append(
+            {
+                "name": VIEW_NAMES[k],
+                "image": image,
+                "depth": depth,
+                "conf": conf,
+                "colors": cv2.resize(image, (tw, th), interpolation=cv2.INTER_AREA),
+                "K": calib["K"][k],
+                "extr": calib["extrinsics"][k],
+                "size": (w0, h0),
+                "K_grid": grid_K(calib["K"][k], (th, tw), (w0, h0)),
+            }
+        )
     return views
 
 
 # --------------------------------------------------------------------------- #
 # Depth scale: triangulated SIFT points for the front pair, the front cloud for cam_3
 # --------------------------------------------------------------------------- #
+
 
 def sample_depth(view: dict, px: np.ndarray) -> np.ndarray:
     """VGGT depth at full-resolution pixel coordinates (0 where there is none)."""
@@ -173,7 +191,8 @@ def triangulated_points(a: dict, b: dict) -> tuple[np.ndarray, np.ndarray, np.nd
     ha, hb = np.c_[px_a, np.ones(len(px_a))], np.c_[px_b, np.ones(len(px_b))]
     line_b, line_a = (F @ ha.T).T, (F.T @ hb.T).T
     sampson = np.abs(np.sum(hb * line_b, 1)) / np.sqrt(
-        line_b[:, 0] ** 2 + line_b[:, 1] ** 2 + line_a[:, 0] ** 2 + line_a[:, 1] ** 2)
+        line_b[:, 0] ** 2 + line_b[:, 1] ** 2 + line_a[:, 0] ** 2 + line_a[:, 1] ** 2
+    )
     px_a, px_b = px_a[sampson < EPIPOLAR_PX], px_b[sampson < EPIPOLAR_PX]
 
     P_a = np.ascontiguousarray(a["K"] @ a["extr"][:3])
@@ -194,10 +213,14 @@ def robust_scale(z_true: np.ndarray, z_vggt: np.ndarray) -> dict:
     mad = np.median(np.abs(ratio - med))
     inlier = np.abs(ratio - med) < MAD_TRIM * mad + 1e-9
     scale = float(np.median(ratio[inlier]))
-    residual = (z_true[ok][inlier] - scale * z_vggt[ok][inlier])
-    return {"scale": scale, "n": int(ok.sum()), "n_inlier": int(inlier.sum()),
-            "rel_mad_pct": float(mad / med * 100),
-            "residual_rms_mm": float(np.sqrt((residual ** 2).mean()) * 1e3)}
+    residual = z_true[ok][inlier] - scale * z_vggt[ok][inlier]
+    return {
+        "scale": scale,
+        "n": int(ok.sum()),
+        "n_inlier": int(inlier.sum()),
+        "rel_mad_pct": float(mad / med * 100),
+        "residual_rms_mm": float(np.sqrt((residual**2).mean()) * 1e3),
+    }
 
 
 def scale_from_cloud(points: np.ndarray, view: dict) -> dict:
@@ -250,11 +273,16 @@ def view_scales(views: list[dict]) -> tuple[np.ndarray, dict, np.ndarray]:
 # The cloud
 # --------------------------------------------------------------------------- #
 
+
 def cloud_of(view: dict, scale: float, mask: np.ndarray | None = None) -> np.ndarray:
     """World points of one view: VGGT depth x scale, calibrated rays, calibrated pose."""
     mask = depth_mask(view) if mask is None else mask
-    return backproject(torch.from_numpy(view["depth"] * scale), torch.from_numpy(view["K_grid"]),
-                       torch.from_numpy(view["extr"]), mask=torch.from_numpy(mask)).numpy()
+    return backproject(
+        torch.from_numpy(view["depth"] * scale),
+        torch.from_numpy(view["K_grid"]),
+        torch.from_numpy(view["extr"]),
+        mask=torch.from_numpy(mask),
+    ).numpy()
 
 
 def build_cloud(views: list[dict], scales: np.ndarray) -> dict:
@@ -263,11 +291,15 @@ def build_cloud(views: list[dict], scales: np.ndarray) -> dict:
     for k, view in enumerate(views):
         mask = depth_mask(view)
         pts.append(cloud_of(view, scales[k], mask))
-        cols.append(view["colors"][mask][:, ::-1])          # BGR -> RGB
+        cols.append(view["colors"][mask][:, ::-1])  # BGR -> RGB
         vid.append(np.full(int(mask.sum()), k, np.int8))
         conf.append(view["conf"][mask])
-    return {"points": np.concatenate(pts), "colors": np.concatenate(cols).astype(np.uint8),
-            "view_id": np.concatenate(vid), "conf": np.concatenate(conf).astype(np.float16)}
+    return {
+        "points": np.concatenate(pts),
+        "colors": np.concatenate(cols).astype(np.uint8),
+        "view_id": np.concatenate(vid),
+        "conf": np.concatenate(conf).astype(np.float16),
+    }
 
 
 def clean(cloud: dict, calib: dict) -> np.ndarray:
@@ -284,8 +316,8 @@ def clean(cloud: dict, calib: dict) -> np.ndarray:
 # Checks
 # --------------------------------------------------------------------------- #
 
-def render_overlay(points: np.ndarray, image: np.ndarray, K: np.ndarray, extr: np.ndarray,
-                   path: Path) -> None:
+
+def render_overlay(points: np.ndarray, image: np.ndarray, K: np.ndarray, extr: np.ndarray, path: Path) -> None:
     """Half-transparent depth-coloured splat of the cloud over the undistorted frame.
 
     The caller leaves out the points this very camera contributed — those land on
@@ -334,8 +366,10 @@ def cross_view(points: np.ndarray, view_id: np.ndarray, calib: dict) -> dict:
                 continue
             d, _ = trees[j].query(seen, k=1, workers=-1)
             out[f"{VIEW_NAMES[i]}->{VIEW_NAMES[j]}"] = {
-                "n": int(len(d)), "median_mm": float(np.median(d) * 1e3),
-                "p90_mm": float(np.percentile(d, 90) * 1e3)}
+                "n": int(len(d)),
+                "median_mm": float(np.median(d) * 1e3),
+                "p90_mm": float(np.percentile(d, 90) * 1e3),
+            }
     return out
 
 
@@ -349,23 +383,25 @@ def wall_plane(points: np.ndarray, calib: dict, gravity: np.ndarray) -> dict:
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
     offset = np.sum(normal * tri[:, 0], 1)
     eye = centres(calib["extrinsics"])[0]
-    axis = calib["extrinsics"][0][:3, :3][2]                     # cam_left's viewing direction
-    flip = np.sign(np.sum(normal * (eye - tri[:, 0]), 1))        # point the normal at cam_left
+    axis = calib["extrinsics"][0][:3, :3][2]  # cam_left's viewing direction
+    flip = np.sign(np.sum(normal * (eye - tri[:, 0]), 1))  # point the normal at cam_left
     normal, offset = normal * flip[:, None], offset * flip
-    reach = normal @ eye - offset                                # how far cam_left is from the plane
+    reach = normal @ eye - offset  # how far cam_left is from the plane
     usable = (np.abs(normal @ axis) > 0.6) & (reach > 1.5) & (reach < 6.0)
     votes = np.where(usable, (np.abs(test @ normal.T - offset) < PLANE_TOL).sum(0), -1)
     best = int(np.argmax(votes))
     inlier = np.abs(points @ normal[best] - offset[best]) < PLANE_TOL
     mean = points[inlier].mean(0)
     centred = points[inlier] - mean
-    axes = np.linalg.eigh(centred.T @ centred)[1][:, 0]          # smallest-spread direction
+    axes = np.linalg.eigh(centred.T @ centred)[1][:, 0]  # smallest-spread direction
     n = axes * np.sign(np.dot(axes, normal[best]))
-    return {"n_inliers": int(inlier.sum()), "inlier_fraction": float(inlier.mean()),
-            "normal": n.tolist(),
-            "overhang_deg": float(90.0 - np.degrees(np.arccos(np.clip(abs(n @ gravity), -1, 1)))),
-            "camera_distance_m": {VIEW_NAMES[k]: float(n @ (c - mean))
-                                  for k, c in enumerate(centres(calib["extrinsics"]))}}
+    return {
+        "n_inliers": int(inlier.sum()),
+        "inlier_fraction": float(inlier.mean()),
+        "normal": n.tolist(),
+        "overhang_deg": float(90.0 - np.degrees(np.arccos(np.clip(abs(n @ gravity), -1, 1)))),
+        "camera_distance_m": {VIEW_NAMES[k]: float(n @ (c - mean)) for k, c in enumerate(centres(calib["extrinsics"]))},
+    }
 
 
 def old_before_cleaning(set_dir: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -379,20 +415,20 @@ def displacement(new: np.ndarray, old: np.ndarray) -> dict:
     """How far the cloud moved: nearest-neighbour distance, both directions."""
     d_new, _ = cKDTree(old).query(new, k=1, workers=-1)
     d_old, _ = cKDTree(new).query(old, k=1, workers=-1)
-    return {"new_to_old_median_mm": float(np.median(d_new) * 1e3),
-            "old_to_new_median_mm": float(np.median(d_old) * 1e3),
-            "new_to_old_p90_mm": float(np.percentile(d_new, 90) * 1e3)}
+    return {
+        "new_to_old_median_mm": float(np.median(d_new) * 1e3),
+        "old_to_new_median_mm": float(np.median(d_old) * 1e3),
+        "new_to_old_p90_mm": float(np.percentile(d_new, 90) * 1e3),
+    }
 
 
 def anchor_distance(points: np.ndarray, anchors: np.ndarray) -> dict:
     """Distance from each metric anchor point to the nearest point of a cloud."""
     d, _ = cKDTree(points).query(anchors, k=1, workers=-1)
-    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3),
-            "p90_mm": float(np.percentile(d, 90) * 1e3)}
+    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3), "p90_mm": float(np.percentile(d, 90) * 1e3)}
 
 
-def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.ndarray,
-           anchors: np.ndarray) -> dict:
+def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.ndarray, anchors: np.ndarray) -> dict:
     """Overlays + the numbers, new cloud against the old one, both through the calibrated cameras."""
     out_dir = set_dir / "check_calib"
     out_dir.mkdir(exist_ok=True)
@@ -400,10 +436,10 @@ def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.nd
     old = np.load(set_dir / "scene_clean.npz")
     old_pts, old_vid = np.asarray(old["points"], np.float64), np.asarray(old["view_id"])
     for k, view in enumerate(views):
-        render_overlay(new_pts[new_vid != k], view["image"], view["K"], view["extr"],
-                       out_dir / f"{view['name']}.png")
-        render_overlay(old_pts[old_vid != k], view["image"], view["K"], view["extr"],
-                       out_dir / f"{view['name']}_old.png")
+        render_overlay(new_pts[new_vid != k], view["image"], view["K"], view["extr"], out_dir / f"{view['name']}.png")
+        render_overlay(
+            old_pts[old_vid != k], view["image"], view["K"], view["extr"], out_dir / f"{view['name']}_old.png"
+        )
     gravity = np.load(SINGLE_OUT / GRAVITY_CLIP[set_dir.name[:2]] / "geocalib" / "gravity.npz")["gravity_world"]
     old_raw_pts, old_raw_vid = old_before_cleaning(set_dir)
     return {
@@ -420,6 +456,7 @@ def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.nd
 
 # --------------------------------------------------------------------------- #
 
+
 def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]]) -> None:
     calib = load_calibration(scene, name)
     set_dir = scene / name
@@ -431,23 +468,33 @@ def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.nd
     keep = clean(raw, calib)
     points = raw["points"][keep].astype(np.float32)
 
-    np.savez(set_dir / "scene_calib.npz", points=points, colors=raw["colors"][keep],
-             view_id=raw["view_id"][keep], conf=raw["conf"][keep],
-             extrinsics=calib["extrinsics"].astype(np.float32), K=calib["K"].astype(np.float32),
-             image_size=calib["image_size"], scale=np.float64(np.median(scales)),
-             view_scale=scales.astype(np.float64),
-             scale_source=np.str_("calibrated-anchors"), metric=np.bool_(True),
-             view_names=np.array(VIEW_NAMES[:calib["n_views"]]))
+    np.savez(
+        set_dir / "scene_calib.npz",
+        points=points,
+        colors=raw["colors"][keep],
+        view_id=raw["view_id"][keep],
+        conf=raw["conf"][keep],
+        extrinsics=calib["extrinsics"].astype(np.float32),
+        K=calib["K"].astype(np.float32),
+        image_size=calib["image_size"],
+        scale=np.float64(np.median(scales)),
+        view_scale=scales.astype(np.float64),
+        scale_source=np.str_("calibrated-anchors"),
+        metric=np.bool_(True),
+        view_names=np.array(VIEW_NAMES[: calib["n_views"]]),
+    )
     write_ply(set_dir / "scene_calib.ply", points, raw["colors"][keep])
 
-    report = {"set": name, "views": VIEW_NAMES[:calib["n_views"]],
-              "depth_scale": scale_report,
-              "points": {"before_cleaning": int(len(keep)), "kept": int(keep.sum())},
-              "points_per_view": {VIEW_NAMES[k]: int((raw["view_id"][keep] == k).sum())
-                                  for k in range(calib["n_views"])},
-              **checks(set_dir, views, calib, raw, keep, anchors)}
+    report = {
+        "set": name,
+        "views": VIEW_NAMES[: calib["n_views"]],
+        "depth_scale": scale_report,
+        "points": {"before_cleaning": int(len(keep)), "kept": int(keep.sum())},
+        "points_per_view": {VIEW_NAMES[k]: int((raw["view_id"][keep] == k).sum()) for k in range(calib["n_views"])},
+        **checks(set_dir, views, calib, raw, keep, anchors),
+    }
     (set_dir / "check_calib" / "report.json").write_text(json.dumps(report, indent=2, default=float))
-    print(f"\n=== {name} -> {set_dir/'scene_calib.npz'}")
+    print(f"\n=== {name} -> {set_dir / 'scene_calib.npz'}")
     print(json.dumps(report, indent=2, default=float))
 
 

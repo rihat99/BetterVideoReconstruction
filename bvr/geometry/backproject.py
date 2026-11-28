@@ -1,4 +1,5 @@
 """Backproject a z-depth map through a pinhole camera into world coordinates."""
+
 from __future__ import annotations
 
 import torch
@@ -27,6 +28,6 @@ def backproject(
         uu, vv, z = uu.reshape(-1), vv.reshape(-1), depth.reshape(-1)
     x = (uu - K_px[0, 2]) / K_px[0, 0] * z
     y = (vv - K_px[1, 2]) / K_px[1, 1] * z
-    cam = torch.stack((x, y, z), dim=-1)            # (N, 3) camera space
+    cam = torch.stack((x, y, z), dim=-1)  # (N, 3) camera space
     R, t = extrinsic[:3, :3], extrinsic[:3, 3]
-    return (cam - t) @ R                            # Rᵀ (X − t)
+    return (cam - t) @ R  # Rᵀ (X − t)

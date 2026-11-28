@@ -19,6 +19,7 @@ Checked against optical flow on the raw video for twenty clips: the two agree
 across four orders of magnitude — a locked tripod reads 0.03 % where flow says
 0.01 %, a broadcast pan reads 13 % where flow says 10 %.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -54,12 +55,9 @@ def image_motion(
     cam = np.einsum("fij,pj->fpi", extr[:, :3, :3], pts) + extr[:, None, :3, 3]
     z = cam[..., 2]
     uv = np.einsum("fij,fpj->fpi", K, cam / np.clip(z, 1e-6, None)[..., None])[..., :2]
-    home = np.median(uv, axis=0)                                    # (P, 2) usual pixel
-    seen = ((z > 1e-3).all(0)
-            & (home[:, 0] > 0) & (home[:, 0] < width)
-            & (home[:, 1] > 0) & (home[:, 1] < height))
+    home = np.median(uv, axis=0)  # (P, 2) usual pixel
+    seen = (z > 1e-3).all(0) & (home[:, 0] > 0) & (home[:, 0] < width) & (home[:, 1] > 0) & (home[:, 1] < height)
     if int(seen.sum()) < 20:
         return float("nan")
-    slide = np.linalg.norm(uv[:, seen] - home[seen], axis=-1)       # (F, P) pixels
+    slide = np.linalg.norm(uv[:, seen] - home[seen], axis=-1)  # (F, P) pixels
     return float(np.percentile(np.median(slide, axis=1), 90) / width)
-

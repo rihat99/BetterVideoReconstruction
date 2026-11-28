@@ -52,12 +52,19 @@ def main(argv: list[str] | None = None) -> int:
         captured = np.asarray(gt["captured"], bool)
         reaction[~captured] = np.nan
         write_sensor_forces(
-            out_dir, reaction, gt["limbs"], captured=captured,
+            out_dir,
+            reaction,
+            gt["limbs"],
+            captured=captured,
             world_aligned=np.bool_(False),
             method=np.str_("LAAS Parkour force plates + instrumented bar, MoCap world frame"),
-            video_fps=np.float32(gt["fps"]), source=gt["source"])
-        print(f"{clip.name}: wrote sensor_forces.npz  ({len(reaction)} frames, "
-              f"{int((~captured).sum())} unmeasured limb-frames)")
+            video_fps=np.float32(gt["fps"]),
+            source=gt["source"],
+        )
+        print(
+            f"{clip.name}: wrote sensor_forces.npz  ({len(reaction)} frames, "
+            f"{int((~captured).sum())} unmeasured limb-frames)"
+        )
         written += 1
     print(f"\n[sensor_forces] {written} clip(s)")
     return 0

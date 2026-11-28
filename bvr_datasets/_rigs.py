@@ -9,6 +9,7 @@ A rig measures the hands and feet only, so contact found on a knee or the torso 
 measures it. The rig runs therefore use a body whose contact frames are the rig's (:func:`human`) in every
 human step: detection, labels and forces (``bvr_datasets/peter/chain.py`` runs them).
 """
+
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -48,16 +49,22 @@ def limb_members(joint_names: Sequence[str]) -> list[list[int]]:
     A name the list does not hold is skipped, so the same rule folds the body's 52 joints and a shorter list.
     """
     parts = {"hand": ("wrist", "index", "middle", "pinky", "ring", "thumb"), "foot": ("foot", "ankle")}
-    return [[column for column, name in enumerate(joint_names)
-             if name.startswith(f"{side}_") and any(part in name for part in parts[limb])]
-            for side, limb in (name.split("_") for name in LIMBS)]
+    return [
+        [
+            column
+            for column, name in enumerate(joint_names)
+            if name.startswith(f"{side}_") and any(part in name for part in parts[limb])
+        ]
+        for side, limb in (name.split("_") for name in LIMBS)
+    ]
 
 
 def human(device: torch.device | str, frames: Collection[str] = LIMB_FRAMES) -> bh.HumanModel:
     """The pipeline's body (``bvr.body.load``) with only the contact frames ``frames``, in the shipped order."""
     shipped = bh.io.shipped_frame_set("smplx_contacts")
-    return bh.HumanModel.from_spec(body.load(device).spec,
-                                   contact_frames={name: frame for name, frame in shipped.items() if name in frames})
+    return bh.HumanModel.from_spec(
+        body.load(device).spec, contact_frames={name: frame for name, frame in shipped.items() if name in frames}
+    )
 
 
 def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray, **extra: np.ndarray) -> None:
@@ -71,8 +78,13 @@ def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray,
         raise ValueError(f"{clip_dir.name}: force channels are {list(limbs)}, expected {list(LIMBS)}")
     path = clip_dir / SENSOR_FORCES
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, reaction_world=reaction.astype(np.float32), total_world=reaction.sum(1).astype(np.float32),
-             limbs=np.asarray(limbs), **extra)
+    np.savez(
+        path,
+        reaction_world=reaction.astype(np.float32),
+        total_world=reaction.sum(1).astype(np.float32),
+        limbs=np.asarray(limbs),
+        **extra,
+    )
 
 
 def limb_contact(sensor_forces: dict[str, np.ndarray], frames: int) -> tuple[np.ndarray, np.ndarray]:
@@ -89,8 +101,9 @@ def limb_contact(sensor_forces: dict[str, np.ndarray], frames: int) -> tuple[np.
     return detector.hysteresis(size >= ENTER_N, size >= EXIT_N), force
 
 
-def frame_contact(limb_on: np.ndarray, valid: np.ndarray, distance: np.ndarray,
-                  names: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
+def frame_contact(
+    limb_on: np.ndarray, valid: np.ndarray, distance: np.ndarray, names: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
     """Spread each loaded limb's measured contact onto its own contact frames: ``(contact, rescued)``, ``(N, F)``.
 
     The sensor says the limb is loaded; the body says which of its frames is on the scene. The label holds for the

@@ -1,4 +1,5 @@
 """The config loader refuses what would otherwise run with a default: a misspelled key above all."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,15 +25,18 @@ def test_a_delta_changes_only_what_it_names(tmp_path: Path) -> None:
     assert merged == base
 
 
-@pytest.mark.parametrize(("text", "message"), [
-    ("[chamfer]\nsat_n = 0.5\n", "no key chamfer.sat_n; the nearest is chamfer.sat_m"),
-    ("[chamfre]\nsat_m = 0.5\n", "no table chamfre; the nearest is chamfer"),
-    ("[stages.kinematics_1.iterations]\npolsih = 3\n", "no key stages.kinematics_1.iterations.polsih"),
-    ("[sam3]\noverlay = 1\n", "sam3.overlay is int, the base has bool"),
-    ("[sam3]\ntop_k = 2.5\n", "sam3.top_k is float, the base has int"),
-    ("chamfer = 1\n", "chamfer is int, the base has a table"),
-    ("[stages.root.weights]\nchamfer = true\n", "a weight is a number"),
-])
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("[chamfer]\nsat_n = 0.5\n", "no key chamfer.sat_n; the nearest is chamfer.sat_m"),
+        ("[chamfre]\nsat_m = 0.5\n", "no table chamfre; the nearest is chamfer"),
+        ("[stages.kinematics_1.iterations]\npolsih = 3\n", "no key stages.kinematics_1.iterations.polsih"),
+        ("[sam3]\noverlay = 1\n", "sam3.overlay is int, the base has bool"),
+        ("[sam3]\ntop_k = 2.5\n", "sam3.top_k is float, the base has int"),
+        ("chamfer = 1\n", "chamfer is int, the base has a table"),
+        ("[stages.root.weights]\nchamfer = true\n", "a weight is a number"),
+    ],
+)
 def test_a_delta_the_base_cannot_take_raises(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
         config.load(delta(tmp_path, 'base = "configs/bvr.toml"\n' + text))

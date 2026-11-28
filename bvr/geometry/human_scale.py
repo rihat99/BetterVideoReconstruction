@@ -17,6 +17,7 @@ and on a clip where they are the *majority* an unweighted median would centre on
 the garbage cluster and reject the clean frames as outliers. Log space keeps the
 estimate symmetric under too-near / too-far errors (scale is multiplicative).
 """
+
 from __future__ import annotations
 
 import numpy as np

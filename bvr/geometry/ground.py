@@ -24,9 +24,9 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / (np.linalg.norm(v) + 1e-12)
 
 
-def fit_ground_plane(points: np.ndarray, prior_down: np.ndarray, *,
-                     max_tilt_deg: float, iters: int, min_planarity: float, seed: int
-                     ) -> tuple[np.ndarray, np.ndarray, float, int] | None:
+def fit_ground_plane(
+    points: np.ndarray, prior_down: np.ndarray, *, max_tilt_deg: float, iters: int, min_planarity: float, seed: int
+) -> tuple[np.ndarray, np.ndarray, float, int] | None:
     """RANSAC + TLS floor fit over a world-frame point cloud.
 
     Hypothesis planes come from random point triples, gated to within
@@ -59,7 +59,7 @@ def fit_ground_plane(points: np.ndarray, prior_down: np.ndarray, *,
     sub = pts[rng.choice(len(pts), min(len(pts), 60_000), replace=False)]
     tau = 0.008 * float(np.median(np.linalg.norm(sub, axis=1)))
     cos_gate = np.cos(np.radians(max_tilt_deg))
-    height = sub @ g                                    # larger ⇒ lower
+    height = sub @ g  # larger ⇒ lower
     mid_h = float(np.median(height))
     best_n, best_a, best = None, None, 0
     for _ in range(iters):
@@ -76,13 +76,13 @@ def fit_ground_plane(points: np.ndarray, prior_down: np.ndarray, *,
     if best_n is None:
         return None
     n, d = best_n, float(best_n @ best_a)
-    for _ in range(3):                                  # TLS refine, unconstrained
+    for _ in range(3):  # TLS refine, unconstrained
         inl = np.abs(pts @ n - d) < tau
         if inl.sum() < 30:
             return None
         c = pts[inl].mean(0)
         n = np.linalg.svd(pts[inl] - c, full_matrices=False)[2][-1]
-        if n @ g > 0.0:                                 # orient against the prior down
+        if n @ g > 0.0:  # orient against the prior down
             n = -n
         d = float(n @ c)
     keep = pts[np.abs(pts @ n - d) < tau]
@@ -90,7 +90,7 @@ def fit_ground_plane(points: np.ndarray, prior_down: np.ndarray, *,
     centered = keep - centroid
     svals = np.linalg.svd(centered, full_matrices=False)[1]
     if svals[0] < 1e-9 or svals[1] / svals[0] < min_planarity:
-        return None                                     # degenerate: a line, not a floor
+        return None  # degenerate: a line, not a floor
     planar = centered - np.outer(centered @ n, n)
     extent = max(2.0 * float(np.quantile(np.linalg.norm(planar, axis=1), 0.9)), 0.5)
     return centroid, n, extent, len(keep)

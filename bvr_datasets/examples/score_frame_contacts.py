@@ -38,8 +38,20 @@ CONTACTS = {"1": paths.CONTACTS_1, "2": paths.CONTACTS_2}
 
 #: The joints of the two annotation schemas. The 14-joint one adds ankles and shoulders, and its
 #: "foot" is the forefoot.
-SCHEMA_10 = frozenset({"left_hand", "right_hand", "left_foot", "right_foot", "left_knee", "right_knee",
-                       "left_hip", "right_hip", "left_elbow", "right_elbow"})
+SCHEMA_10 = frozenset(
+    {
+        "left_hand",
+        "right_hand",
+        "left_foot",
+        "right_foot",
+        "left_knee",
+        "right_knee",
+        "left_hip",
+        "right_hip",
+        "left_elbow",
+        "right_elbow",
+    }
+)
 SCHEMA_14 = SCHEMA_10 | {"left_ankle", "right_ankle", "left_shoulder", "right_shoulder"}
 
 # Which contact frames fold onto which annotated coarse joint, per annotation schema. The
@@ -68,8 +80,16 @@ _FOLD_14: dict[str, tuple[str, ...]] = {
 }
 
 # Stable print order, and the coarse groups the pooled summary breaks out.
-_JOINT_ORDER = ("left_hand", "right_hand", "left_foot", "right_foot",
-                "left_ankle", "right_ankle", "left_knee", "right_knee")
+_JOINT_ORDER = (
+    "left_hand",
+    "right_hand",
+    "left_foot",
+    "right_foot",
+    "left_ankle",
+    "right_ankle",
+    "left_knee",
+    "right_knee",
+)
 _GROUPS: dict[str, tuple[str, ...]] = {
     "hands": ("left_hand", "right_hand"),
     "feet_ankles": ("left_foot", "right_foot", "left_ankle", "right_ankle"),
@@ -146,8 +166,8 @@ def score_prediction(pred: Mapping[str, np.ndarray], ann: Mapping[str, np.ndarra
     ``contacts (P_ann,J_ann,N_ann)`` — note the annotation's time axis is LAST — ``joint_names``,
     ``object_ids`` and ``ignored``. Returns the per-joint counts pooled over the scored people.
     """
-    frame_contact = pred["frame_contact"].astype(bool)          # (P, N, F)
-    valid_mask = pred["valid_mask"].astype(bool)                # (P, N)
+    frame_contact = pred["frame_contact"].astype(bool)  # (P, N, F)
+    valid_mask = pred["valid_mask"].astype(bool)  # (P, N)
     pred_ids = [int(o) for o in pred["object_ids"]]
     frame_idx = {str(n): i for i, n in enumerate(pred["contact_frame_names"])}
 
@@ -160,8 +180,10 @@ def score_prediction(pred: Mapping[str, np.ndarray], ann: Mapping[str, np.ndarra
 
     num_frames_pred, num_frames_ann = frame_contact.shape[1], ann_contacts.shape[1]
     if num_frames_ann != num_frames_pred:
-        raise ValueError(f"frame-count mismatch: prediction has {num_frames_pred} frames, "
-                         f"annotation has {num_frames_ann} — refusing to trim")
+        raise ValueError(
+            f"frame-count mismatch: prediction has {num_frames_pred} frames, "
+            f"annotation has {num_frames_ann} — refusing to trim"
+        )
 
     joints = {name: _empty_counts() for name in fold}
     scored_ids: list[int] = []
@@ -204,21 +226,27 @@ def _find_scenes(predictions: list[Path], tag: str) -> list[Path]:
     return scenes
 
 
-_HEADER = f"{'scene':22s} {'joint':12s} {'TP':>6s} {'FP':>6s} {'FN':>6s} {'TN':>6s} " \
-          f"{'prec':>7s} {'rec':>7s} {'F1':>7s}"
+_HEADER = f"{'scene':22s} {'joint':12s} {'TP':>6s} {'FP':>6s} {'FN':>6s} {'TN':>6s} {'prec':>7s} {'rec':>7s} {'F1':>7s}"
 
 
 def _row(scene: str, joint: str, counts: dict) -> str:
     m = metrics(counts)
     fmt = lambda v: "      -" if v is None else f"{v:7.3f}"  # noqa: E731
-    return (f"{scene:22s} {joint:12s} {m['tp']:6d} {m['fp']:6d} {m['fn']:6d} {m['tn']:6d} "
-            f"{fmt(m['precision'])}{fmt(m['recall'])}{fmt(m['f1'])}")
+    return (
+        f"{scene:22s} {joint:12s} {m['tp']:6d} {m['fp']:6d} {m['fn']:6d} {m['tn']:6d} "
+        f"{fmt(m['precision'])}{fmt(m['recall'])}{fmt(m['f1'])}"
+    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--predictions", type=Path, nargs="+", required=True,
-                        help="clip dirs <run root>/<scene>/ or a run root holding them")
+    parser.add_argument(
+        "--predictions",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="clip dirs <run root>/<scene>/ or a run root holding them",
+    )
     parser.add_argument("--contacts", default="1", choices=tuple(CONTACTS), help="contacts_<tag>.npz")
     parser.add_argument("--json", type=Path, default=None, help="write the full numbers here")
     args = parser.parse_args()
@@ -240,8 +268,7 @@ def main() -> None:
         print()
 
     scored = list(report["scenes"].values())
-    by_joint = {name: _pool([r["joints"][name] for r in scored if name in r["joints"]])
-                for name in _JOINT_ORDER}
+    by_joint = {name: _pool([r["joints"][name] for r in scored if name in r["joints"]]) for name in _JOINT_ORDER}
     by_group = {group: _pool([by_joint[n] for n in names]) for group, names in _GROUPS.items()}
     overall = _pool(list(by_joint.values()))
 
@@ -252,12 +279,13 @@ def main() -> None:
     for group, counts in by_group.items():
         print(_row("POOLED", group, counts))
     print(_row("POOLED", "ALL", overall))
-    print(f"\nscenes scored: {len(scored)}    "
-          f"uncovered (never scored): {', '.join(sorted(uncovered))}")
+    print(f"\nscenes scored: {len(scored)}    uncovered (never scored): {', '.join(sorted(uncovered))}")
 
-    report["pooled"] = {"by_joint": {n: metrics(c) for n, c in by_joint.items()},
-                        "by_group": {g: metrics(c) for g, c in by_group.items()},
-                        "all": metrics(overall)}
+    report["pooled"] = {
+        "by_joint": {n: metrics(c) for n, c in by_joint.items()},
+        "by_group": {g: metrics(c) for g, c in by_group.items()},
+        "all": metrics(overall),
+    }
     report["uncovered_joints"] = sorted(uncovered)
     for result in scored:
         result["joints"] = {n: metrics(c) for n, c in result["joints"].items()}

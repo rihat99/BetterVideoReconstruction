@@ -5,6 +5,7 @@ frame (x right, y down, z forward) and ``intrinsics (T, 3, 3)`` take camera poin
 original video frame; both are ``geometry/transform.npz``'s. Points carry the frame axis before
 their own: ``(..., T, K, 3)``, with any axes (people) in front.
 """
+
 from __future__ import annotations
 
 import torch

@@ -25,6 +25,7 @@ Writes, under the clip's directory::
                              cam_intrinsics, valid_mask (P, N), object_ids (P,), num_people, num_frames,
                              video_height, video_width, gender, model_type, num_betas, num_expression_coeffs
 """
+
 from __future__ import annotations
 
 import logging
@@ -50,8 +51,12 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     settings = stage.config["smplx"]
     device = stage.device
     mhr = bh.load("mhr", device=device, density=None)
-    smplx = bh.HumanModel.from_spec(bh.families.smplx(gender=settings["gender"], num_betas=10, num_expression=10,
-                                                      flat_hand_mean=False, device=device), density=None)
+    smplx = bh.HumanModel.from_spec(
+        bh.families.smplx(
+            gender=settings["gender"], num_betas=10, num_expression=10, flat_hand_mean=False, device=device
+        ),
+        density=None,
+    )
     # Each SMPL-X vertex is a barycentric point of one MHR triangle.
     triangles, weights = bh.io.mhr_to_smplx_mapping(device=device)  # (V,), (V, 3)
     corners = mhr.spec.faces[triangles]  # (V, 3)
@@ -70,34 +75,56 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         bodies = files.load_npz(clip.find(paths.SAM3D_PARAMS), "bvr-mhr")
         valid = bodies["valid_mask"].astype(bool)
         people, count = valid.shape
-        fitted = {name: np.full((people, count, size), np.nan, np.float32)
-                  for name, size in {"betas": 10, **_POSES, "transl": 3}.items()}
+        fitted = {
+            name: np.full((people, count, size), np.nan, np.float32)
+            for name, size in {"betas": 10, **_POSES, "transl": 3}.items()
+        }
         fit_error = np.full((people, count), np.nan, np.float32)
         for person in range(people):
             frames = np.flatnonzero(valid[person])
             for start in range(0, len(frames), settings["batch_size"]):
-                batch = frames[start:start + settings["batch_size"]]
-                goal = target(*(torch.as_tensor(bodies[key][person, batch], device=device)
-                                for key in ("shape_params", "mhr_model_params", "pred_cam_t")))
+                batch = frames[start : start + settings["batch_size"]]
+                goal = target(
+                    *(
+                        torch.as_tensor(bodies[key][person, batch], device=device)
+                        for key in ("shape_params", "mhr_model_params", "pred_cam_t")
+                    )
+                )
                 result, fit_error[person, batch] = _fit(smplx, goal, edges, settings)
                 for name, value in result.items():
                     fitted[name][person, batch] = value
-            log.info("person %d: %d/%d frames, median fit error %.1f mm", int(bodies["object_ids"][person]),
-                     len(frames), count, 1000 * float(np.nanmedian(fit_error[person])) if len(frames) else float("nan"))
+            log.info(
+                "person %d: %d/%d frames, median fit error %.1f mm",
+                int(bodies["object_ids"][person]),
+                len(frames),
+                count,
+                1000 * float(np.nanmedian(fit_error[person])) if len(frames) else float("nan"),
+            )
         files.save_npz(
-            clip.path(paths.SMPLX_PARAMS), "bvr-smplx", **fitted,
+            clip.path(paths.SMPLX_PARAMS),
+            "bvr-smplx",
+            **fitted,
             **{name: np.zeros((people, count, size), np.float32) for name, size in _ZERO.items()},
-            fit_error=fit_error, cam_intrinsics=bodies["cam_intrinsics"].astype(np.float32), valid_mask=valid,
-            object_ids=bodies["object_ids"].astype(np.int32), num_people=np.int32(people), num_frames=np.int32(count),
-            video_height=np.int32(bodies["video_height"]), video_width=np.int32(bodies["video_width"]),
-            gender=np.str_(settings["gender"]), model_type=np.str_("smplx"), num_betas=np.int32(10),
-            num_expression_coeffs=np.int32(10))
+            fit_error=fit_error,
+            cam_intrinsics=bodies["cam_intrinsics"].astype(np.float32),
+            valid_mask=valid,
+            object_ids=bodies["object_ids"].astype(np.int32),
+            num_people=np.int32(people),
+            num_frames=np.int32(count),
+            video_height=np.int32(bodies["video_height"]),
+            video_width=np.int32(bodies["video_width"]),
+            gender=np.str_(settings["gender"]),
+            model_type=np.str_("smplx"),
+            num_betas=np.int32(10),
+            num_expression_coeffs=np.int32(10),
+        )
 
     return process
 
 
-def _fit(smplx: bh.HumanModel, goal: torch.Tensor, edges: torch.Tensor,
-         settings: dict) -> tuple[dict[str, np.ndarray], np.ndarray]:
+def _fit(
+    smplx: bh.HumanModel, goal: torch.Tensor, edges: torch.Tensor, settings: dict
+) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """SMPL-X fields ``{name: (B, k)}`` fitted to ``goal (B, V, 3)``, and each frame's mean vertex distance ``(B,)``.
 
     ``settings`` is the ``[smplx]`` table, which holds the step count of each phase.
@@ -113,9 +140,17 @@ def _fit(smplx: bh.HumanModel, goal: torch.Tensor, edges: torch.Tensor,
     problem = optim.Problem({name: goal.new_zeros(len(goal), size) for name, size in sizes.items()})
 
     def vertices(betas, global_orient, body_pose, left_hand_pose, right_hand_pose, transl):
-        identity, q, streams = bh.from_classic(smplx, SMPLXClassic(
-            betas=betas, global_orient=global_orient, body_pose=body_pose, left_hand_pose=left_hand_pose,
-            right_hand_pose=right_hand_pose, transl=transl))
+        identity, q, streams = bh.from_classic(
+            smplx,
+            SMPLXClassic(
+                betas=betas,
+                global_orient=global_orient,
+                body_pose=body_pose,
+                left_hand_pose=left_hand_pose,
+                right_hand_pose=right_hand_pose,
+                transl=transl,
+            ),
+        )
         return identity.forward(q, streams).vertices
 
     with_edges = [True]  # the last phase drops the edge term after its 50th step
@@ -130,8 +165,9 @@ def _fit(smplx: bh.HumanModel, goal: torch.Tensor, edges: torch.Tensor,
     problem.scalar("vertex", lambda vertices: (vertices - centred).square().mean(dim=(1, 2)), weight=0.0)
 
     def frozen(*names: str) -> dict[str, torch.Tensor]:
-        return {name: torch.zeros(problem.variables[name].shape[-1], dtype=torch.bool, device=goal.device)
-                for name in names}
+        return {
+            name: torch.zeros(problem.variables[name].shape[-1], dtype=torch.bool, device=goal.device) for name in names
+        }
 
     def centre_translation(view: optim.Problem, x: dict) -> tuple[dict, dict]:
         with torch.no_grad():
@@ -140,17 +176,36 @@ def _fit(smplx: bh.HumanModel, goal: torch.Tensor, edges: torch.Tensor,
     coarse = optim.TorchOptim(lambda parameters: torch.optim.Adam(parameters, lr=0.1))
     iterations = settings["iterations"]
     milestones = [iterations // 3, 2 * iterations // 3]
-    fine = optim.TorchOptim(lambda parameters: torch.optim.Adam(parameters, lr=0.01),
-                            scheduler=lambda optimizer: MultiStepLR(optimizer, milestones, 0.1))
-    x = optim.run(problem, [
-        optim.Phase(coarse, settings["orient_iterations"], stop_every=0,
-                    free=frozen("betas", "body_pose", "transl", "left_hand_pose", "right_hand_pose")),
-        optim.Phase(coarse, settings["body_iterations"], free=frozen("transl", "left_hand_pose", "right_hand_pose"),
-                    stop_every=0),
-        optim.Phase(coarse, settings["hands_iterations"], free=frozen("transl"), stop_every=0),
-        optim.Phase(fine, iterations, weights={"vertex": 1.0}, on_start=centre_translation, stop_every=0,
-                    on_step=lambda view, state: with_edges.__setitem__(0, state.iteration < 50)),
-    ]).x
+    fine = optim.TorchOptim(
+        lambda parameters: torch.optim.Adam(parameters, lr=0.01),
+        scheduler=lambda optimizer: MultiStepLR(optimizer, milestones, 0.1),
+    )
+    x = optim.run(
+        problem,
+        [
+            optim.Phase(
+                coarse,
+                settings["orient_iterations"],
+                stop_every=0,
+                free=frozen("betas", "body_pose", "transl", "left_hand_pose", "right_hand_pose"),
+            ),
+            optim.Phase(
+                coarse,
+                settings["body_iterations"],
+                free=frozen("transl", "left_hand_pose", "right_hand_pose"),
+                stop_every=0,
+            ),
+            optim.Phase(coarse, settings["hands_iterations"], free=frozen("transl"), stop_every=0),
+            optim.Phase(
+                fine,
+                iterations,
+                weights={"vertex": 1.0},
+                on_start=centre_translation,
+                stop_every=0,
+                on_step=lambda view, state: with_edges.__setitem__(0, state.iteration < 50),
+            ),
+        ],
+    ).x
     x["transl"] = x["transl"] + centre[:, 0]
     with torch.no_grad():
         error = (vertices(**x) - goal).norm(dim=-1).mean(dim=1)

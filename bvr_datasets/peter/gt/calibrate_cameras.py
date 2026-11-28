@@ -44,6 +44,7 @@ metre into the fit in the first place.
 
     uv run python bvr_datasets/peter/gt/calibrate_cameras.py --save-dir <root>
 """
+
 from __future__ import annotations
 
 import os
@@ -88,7 +89,7 @@ HALF_CRITERIA = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, ITERS // 2, 1e
 def object_points() -> np.ndarray:
     """The board corners in board coordinates (z = 0), in metres."""
     grid = np.zeros((N_CORNERS, 3), np.float32)
-    grid[:, :2] = np.mgrid[0:PATTERN[0], 0:PATTERN[1]].T.reshape(-1, 2) * SQUARE_M
+    grid[:, :2] = np.mgrid[0 : PATTERN[0], 0 : PATTERN[1]].T.reshape(-1, 2) * SQUARE_M
     return grid
 
 
@@ -138,8 +139,9 @@ def moved(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(b - a, axis=1).mean())
 
 
-def pair_views(seen_a: dict[int, np.ndarray], seen_b: dict[int, np.ndarray],
-               offset: int) -> tuple[np.ndarray, np.ndarray]:
+def pair_views(
+    seen_a: dict[int, np.ndarray], seen_b: dict[int, np.ndarray], offset: int
+) -> tuple[np.ndarray, np.ndarray]:
     """Corner pairs where both cameras saw a slow-moving board, at one offset."""
     rows_a, rows_b = [], []
     for i in sorted(seen_a):
@@ -152,35 +154,57 @@ def pair_views(seen_a: dict[int, np.ndarray], seen_b: dict[int, np.ndarray],
             continue
         rows_a.append(seen_a[i])
         rows_b.append(seen_b[j])
-    return (np.asarray(rows_a, np.float32).reshape(-1, N_CORNERS, 2),
-            np.asarray(rows_b, np.float32).reshape(-1, N_CORNERS, 2))
+    return (
+        np.asarray(rows_a, np.float32).reshape(-1, N_CORNERS, 2),
+        np.asarray(rows_b, np.float32).reshape(-1, N_CORNERS, 2),
+    )
 
 
 def fit_intrinsics(job: tuple[str, str, np.ndarray, bool]) -> tuple:
     """One calibrateCamera run. Takes a label so it can go through a pool."""
     label, cam, views, half = job
     rms, K, dist, _, _ = cv2.calibrateCamera(
-        [object_points()] * len(views), [v.reshape(-1, 1, 2) for v in views],
-        image_size(cam), None, None, flags=DIST_FLAGS,
+        [object_points()] * len(views),
+        [v.reshape(-1, 1, 2) for v in views],
+        image_size(cam),
+        None,
+        None,
+        flags=DIST_FLAGS,
         criteria=HALF_CRITERIA if half else CRITERIA,
     )
     return label, float(rms), K, dist.ravel()[:5], len(views)
 
 
-def stereo_fit(pts_a: np.ndarray, pts_b: np.ndarray, cal_a: tuple[np.ndarray, np.ndarray],
-               cal_b: tuple[np.ndarray, np.ndarray], size: tuple[int, int]):
+def stereo_fit(
+    pts_a: np.ndarray,
+    pts_b: np.ndarray,
+    cal_a: tuple[np.ndarray, np.ndarray],
+    cal_b: tuple[np.ndarray, np.ndarray],
+    size: tuple[int, int],
+):
     """Pose of camera b in camera a's frame."""
     rms, _, _, _, _, R, T, _, _ = cv2.stereoCalibrate(
         [object_points()] * len(pts_a),
-        list(pts_a.reshape(-1, N_CORNERS, 1, 2)), list(pts_b.reshape(-1, N_CORNERS, 1, 2)),
-        cal_a[0], cal_a[1], cal_b[0], cal_b[1], size,
-        flags=cv2.CALIB_FIX_INTRINSIC, criteria=CRITERIA,
+        list(pts_a.reshape(-1, N_CORNERS, 1, 2)),
+        list(pts_b.reshape(-1, N_CORNERS, 1, 2)),
+        cal_a[0],
+        cal_a[1],
+        cal_b[0],
+        cal_b[1],
+        size,
+        flags=cv2.CALIB_FIX_INTRINSIC,
+        criteria=CRITERIA,
     )
     return float(rms), R, T.reshape(3)
 
 
-def order_is_flipped(pts_a: np.ndarray, pts_b: np.ndarray, cal_a: tuple[np.ndarray, np.ndarray],
-                     cal_b: tuple[np.ndarray, np.ndarray], size: tuple[int, int]) -> bool:
+def order_is_flipped(
+    pts_a: np.ndarray,
+    pts_b: np.ndarray,
+    cal_a: tuple[np.ndarray, np.ndarray],
+    cal_b: tuple[np.ndarray, np.ndarray],
+    size: tuple[int, int],
+) -> bool:
     """Is the second camera's corner list the 180-degree turn of the first's?
 
     The wrong ordering misses by tens of pixels, so a handful of views settles it.
@@ -191,8 +215,14 @@ def order_is_flipped(pts_a: np.ndarray, pts_b: np.ndarray, cal_a: tuple[np.ndarr
     return reversed_ < straight
 
 
-def triangulate_board(pts_a: np.ndarray, pts_b: np.ndarray, cal_a: tuple[np.ndarray, np.ndarray],
-                      cal_b: tuple[np.ndarray, np.ndarray], R: np.ndarray, T: np.ndarray) -> dict:
+def triangulate_board(
+    pts_a: np.ndarray,
+    pts_b: np.ndarray,
+    cal_a: tuple[np.ndarray, np.ndarray],
+    cal_b: tuple[np.ndarray, np.ndarray],
+    R: np.ndarray,
+    T: np.ndarray,
+) -> dict:
     """Consistency check: the square pitch and the board flatness, in metres.
 
     Not a check of absolute scale -- the 80 mm square is what set the metre.
@@ -260,8 +290,10 @@ def run_intrinsics(seen: dict) -> tuple[dict, dict]:
         jobs.append((f"pooled {ITERS // 2}", cam, np.asarray(pooled), True))
     started = time.time()
     with ProcessPoolExecutor(max_workers=8) as pool:
-        out = {(label, cam): (rms, K, dist, n) for (label, rms, K, dist, n), (_, cam, _, _)
-               in zip(pool.map(fit_intrinsics, jobs), jobs)}
+        out = {
+            (label, cam): (rms, K, dist, n)
+            for (label, rms, K, dist, n), (_, cam, _, _) in zip(pool.map(fit_intrinsics, jobs), jobs)
+        }
     print(f"  intrinsic fits took {time.time() - started:.0f}s", flush=True)
 
     intr, report = {}, {}
@@ -273,26 +305,54 @@ def run_intrinsics(seen: dict) -> tuple[dict, dict]:
         lo = min(v[0] for v in per_video.values())
         hi = max(v[0] for v in per_video.values())
         report[cam] = {
-            "pooled": {"rms_px": rms, "n_views": n, "fx": float(K[0, 0]), "fy": float(K[1, 1]),
-                       "cx": float(K[0, 2]), "cy": float(K[1, 2]), "dist": [float(x) for x in dist]},
-            "per_video": {s: {"rms_px": v[0], "n_views": v[3], "fx": float(v[1][0, 0]),
-                              "fy": float(v[1][1, 1]), "cx": float(v[1][0, 2]), "cy": float(v[1][1, 2])}
-                          for s, v in per_video.items()},
+            "pooled": {
+                "rms_px": rms,
+                "n_views": n,
+                "fx": float(K[0, 0]),
+                "fy": float(K[1, 1]),
+                "cx": float(K[0, 2]),
+                "cy": float(K[1, 2]),
+                "dist": [float(x) for x in dist],
+            },
+            "per_video": {
+                s: {
+                    "rms_px": v[0],
+                    "n_views": v[3],
+                    "fx": float(v[1][0, 0]),
+                    "fy": float(v[1][1, 1]),
+                    "cx": float(v[1][0, 2]),
+                    "cy": float(v[1][1, 2]),
+                }
+                for s, v in per_video.items()
+            },
             "pooled_rms_within_per_video_range": bool(lo <= rms <= hi),
-            "half_iteration_K_change": {"fx": float(K[0, 0] - half[0, 0]), "fy": float(K[1, 1] - half[1, 1]),
-                                        "cx": float(K[0, 2] - half[0, 2]), "cy": float(K[1, 2] - half[1, 2])},
+            "half_iteration_K_change": {
+                "fx": float(K[0, 0] - half[0, 0]),
+                "fy": float(K[1, 1] - half[1, 1]),
+                "cx": float(K[0, 2] - half[0, 2]),
+                "cy": float(K[1, 2] - half[1, 2]),
+            },
         }
-        print(f"  {cam:9s} pooled n={n:3d} rms={rms:.4f}  fx={K[0,0]:8.2f} fy={K[1,1]:8.2f} "
-              f"cx={K[0,2]:8.2f} cy={K[1,2]:8.2f} fx/fy-1={K[0,0]/K[1,1]-1:+.4f}", flush=True)
+        print(
+            f"  {cam:9s} pooled n={n:3d} rms={rms:.4f}  fx={K[0, 0]:8.2f} fy={K[1, 1]:8.2f} "
+            f"cx={K[0, 2]:8.2f} cy={K[1, 2]:8.2f} fx/fy-1={K[0, 0] / K[1, 1] - 1:+.4f}",
+            flush=True,
+        )
         print(f"            dist={np.array2string(dist, precision=4)}", flush=True)
         for s in SETS:
             v = per_video[s]
-            print(f"            video {s}: n={v[3]:3d} rms={v[0]:.4f} fx={v[1][0,0]:8.2f} fy={v[1][1,1]:8.2f} "
-                  f"cx={v[1][0,2]:8.2f} cy={v[1][1,2]:8.2f}", flush=True)
+            print(
+                f"            video {s}: n={v[3]:3d} rms={v[0]:.4f} fx={v[1][0, 0]:8.2f} fy={v[1][1, 1]:8.2f} "
+                f"cx={v[1][0, 2]:8.2f} cy={v[1][1, 2]:8.2f}",
+                flush=True,
+            )
         flag = "" if lo <= rms <= hi else "   <-- OUTSIDE, lenses may have been refocused"
         print(f"            pooled rms {rms:.4f} vs per-video range {lo:.4f}..{hi:.4f}{flag}", flush=True)
-        print(f"            convergence, K({ITERS}) - K({ITERS // 2}): dfx={K[0,0]-half[0,0]:+.4f} "
-              f"dfy={K[1,1]-half[1,1]:+.4f} dcx={K[0,2]-half[0,2]:+.4f} dcy={K[1,2]-half[1,2]:+.4f}", flush=True)
+        print(
+            f"            convergence, K({ITERS}) - K({ITERS // 2}): dfx={K[0, 0] - half[0, 0]:+.4f} "
+            f"dfy={K[1, 1] - half[1, 1]:+.4f} dcx={K[0, 2] - half[0, 2]:+.4f} dcy={K[1, 2] - half[1, 2]:+.4f}",
+            flush=True,
+        )
     return intr, report
 
 
@@ -318,8 +378,10 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         at_edge = best_off in (OFFSETS[0], OFFSETS[-1])
         row = "  ".join(f"{o:+d}:{scan[o][0]:6.3f}({scan[o][1]})" for o in OFFSETS)
         print(f"  {a}->{b} offset scan (rms px, n avail, {SCAN_VIEWS} views used): {row}", flush=True)
-        print(f"      chosen offset {best_off:+d}"
-              f"{'   <-- AT THE EDGE OF THE SEARCH, widen OFFSETS' if at_edge else ''}", flush=True)
+        print(
+            f"      chosen offset {best_off:+d}{'   <-- AT THE EDGE OF THE SEARCH, widen OFFSETS' if at_edge else ''}",
+            flush=True,
+        )
 
         pa, pb = pair_views(seen[(name, a)], seen[(name, b)], best_off)
         k = spread(len(pa), MAX_VIEWS)
@@ -336,20 +398,30 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         axis_deg, roll_deg = angles(R)
         check = triangulate_board(pa, used_b, cal_a, cal_b, R, T)
         pair_info[f"{a}->{b}"] = {
-            "rms_px": rms, "n_views": len(pa), "frame_offset": best_off,
+            "rms_px": rms,
+            "n_views": len(pa),
+            "frame_offset": best_off,
             "offset_scan_rms_px": {str(o): (None if scan[o][0] == float("inf") else scan[o][0]) for o in OFFSETS},
             "offset_scan_n_pairs": {str(o): scan[o][1] for o in OFFSETS},
-            "corner_order_flipped": bool(flipped), "offset_at_search_edge": at_edge,
+            "corner_order_flipped": bool(flipped),
+            "offset_at_search_edge": at_edge,
             "baseline_m": float(np.linalg.norm(T)),
-            "optical_axis_angle_deg": axis_deg, "roll_deg": roll_deg,
+            "optical_axis_angle_deg": axis_deg,
+            "roll_deg": roll_deg,
         }
         checks[f"{a}->{b}"] = check
         print(f"  stereo {a}->{b}: rms={rms:.3f}px n={len(pa)} offset={best_off:+d} flipped={flipped}", flush=True)
-        print(f"      baseline {np.linalg.norm(T) * 100:.2f} cm, optical axes {axis_deg:.2f} deg apart, "
-              f"roll {roll_deg:+.2f} deg", flush=True)
-        print(f"      consistency check on {check['n_boards']} boards at {check['board_depth_m']:.2f} m: pitch "
-              f"{check['pitch_mean_mm']:.2f} +- {check['pitch_std_mm']:.2f} mm (asserted 80.00), "
-              f"planarity rms {check['planarity_rms_mm']:.2f} mm", flush=True)
+        print(
+            f"      baseline {np.linalg.norm(T) * 100:.2f} cm, optical axes {axis_deg:.2f} deg apart, "
+            f"roll {roll_deg:+.2f} deg",
+            flush=True,
+        )
+        print(
+            f"      consistency check on {check['n_boards']} boards at {check['board_depth_m']:.2f} m: pitch "
+            f"{check['pitch_mean_mm']:.2f} +- {check['pitch_std_mm']:.2f} mm (asserted 80.00), "
+            f"planarity rms {check['planarity_rms_mm']:.2f} mm",
+            flush=True,
+        )
 
     out = scene / name
     np.savez(
@@ -368,20 +440,26 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         pattern=np.array(PATTERN, np.int32),
         square_m=np.float64(SQUARE_M),
     )
-    (out / "calibration.json").write_text(json.dumps({
-        "set": name,
-        "calibration_video": calib_dir,
-        "world": "cam_left",
-        "intrinsics_source": "pooled:" + "+".join(SETS),
-        "pattern_inner_corners": list(PATTERN),
-        "square_m": SQUARE_M,
-        "frame_stride": STRIDE,
-        "max_board_speed_px_per_frame": MAX_SPEED_PX,
-        "solver_iterations": ITERS,
-        "cameras": {cam: {"image_size_wh": list(image_size(cam)), **intr_report[cam]} for cam in CAMS},
-        "pairs": pair_info,
-        "consistency_check_triangulated_board": checks,
-    }, indent=2) + "\n")
+    (out / "calibration.json").write_text(
+        json.dumps(
+            {
+                "set": name,
+                "calibration_video": calib_dir,
+                "world": "cam_left",
+                "intrinsics_source": "pooled:" + "+".join(SETS),
+                "pattern_inner_corners": list(PATTERN),
+                "square_m": SQUARE_M,
+                "frame_stride": STRIDE,
+                "max_board_speed_px_per_frame": MAX_SPEED_PX,
+                "solver_iterations": ITERS,
+                "cameras": {cam: {"image_size_wh": list(image_size(cam)), **intr_report[cam]} for cam in CAMS},
+                "pairs": pair_info,
+                "consistency_check_triangulated_board": checks,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     print(f"  wrote {out / 'calibration.npz'} and {out / 'calibration.json'}", flush=True)
 
 

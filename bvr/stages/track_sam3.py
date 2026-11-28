@@ -19,6 +19,7 @@ Writes, under the clip's directory::
                                           video_height, video_width
     sam3/mask_overlay.mp4                 masks and boxes over the video, with [sam3].overlay
 """
+
 from __future__ import annotations
 
 import json
@@ -63,15 +64,29 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             seeds, labels = _seeds(grounding, settings, prompts, frame_paths[0], (height, width))
             log.info("%d object(s) on frame 0: %s", len(seeds), ", ".join(labels))
             with files.staged_directory(clip.path(paths.SAM3)) as out:
-                boxes = _track(tracker, frame_paths, seeds, settings["part_length"], out, labels,
-                               overlay_fps=(float(settings["fps"] or files.frame_rate(clip.video))
-                                            if settings["overlay"] else None))
+                boxes = _track(
+                    tracker,
+                    frame_paths,
+                    seeds,
+                    settings["part_length"],
+                    out,
+                    labels,
+                    overlay_fps=(
+                        float(settings["fps"] or files.frame_rate(clip.video)) if settings["overlay"] else None
+                    ),
+                )
                 files.save_npz(
-                    out / Path(paths.SAM3_BBOXES).name, "bvr-bboxes",
-                    bboxes_per_obj=boxes, object_ids=np.arange(len(seeds), dtype=np.int32), labels=np.array(labels),
-                    frame_indices=np.arange(len(frame_paths), dtype=np.int32), num_objects=np.int32(len(seeds)),
-                    num_frames=np.int32(len(frame_paths)), video_height=np.int32(height),
-                    video_width=np.int32(width))
+                    out / Path(paths.SAM3_BBOXES).name,
+                    "bvr-bboxes",
+                    bboxes_per_obj=boxes,
+                    object_ids=np.arange(len(seeds), dtype=np.int32),
+                    labels=np.array(labels),
+                    frame_indices=np.arange(len(frame_paths), dtype=np.int32),
+                    num_objects=np.int32(len(seeds)),
+                    num_frames=np.int32(len(frame_paths)),
+                    video_height=np.int32(height),
+                    video_width=np.int32(width),
+                )
         log.info("%d object(s) x %d frame(s), %dx%d", len(seeds), len(frame_paths), width, height)
 
     return process
@@ -84,8 +99,9 @@ def _prompts(settings: dict) -> list[dict]:
     return [{"text": settings["text"]}]
 
 
-def _seeds(grounding, settings: dict, prompts: list[dict], frame: Path,
-           size: tuple[int, int]) -> tuple[list[tuple[str, object]], list[str]]:
+def _seeds(
+    grounding, settings: dict, prompts: list[dict], frame: Path, size: tuple[int, int]
+) -> tuple[list[tuple[str, object]], list[str]]:
     """Turn prompt entries into the tracker's frame-0 seeds ``(kind, payload)`` and one label per object.
 
     Text is grounded now and seeds masks. A labelled box is grounded with its label as text, so
@@ -105,16 +121,22 @@ def _seeds(grounding, settings: dict, prompts: list[dict], frame: Path,
             mask = masks[int(np.argmax(ious))] if ious and max(ious) >= entry.get("iou_thresh", 0.2) else None
             if mask is None:  # nothing matched, e.g. a fade-in frame: ground the box, else seed it raw
                 mask = _ground_box(grounding, image, label or entry.get("text", "person"), box, confidence)
-                log.info("select_bbox %s matched no detection; seeding %s", box,
-                         "text+box" if mask is not None else "the box")
+                log.info(
+                    "select_bbox %s matched no detection; seeding %s",
+                    box,
+                    "text+box" if mask is not None else "the box",
+                )
             seeds.append(("mask", mask) if mask is not None else ("bbox", tuple(box)))
             labels.append(label or "person")
         elif "text" in entry:
-            masks, phrases = _ground_text(grounding, image, entry["text"], confidence,
-                                          entry.get("top_k", settings["top_k"]), min_area_frac)
+            masks, phrases = _ground_text(
+                grounding, image, entry["text"], confidence, entry.get("top_k", settings["top_k"]), min_area_frac
+            )
             if not masks:
-                raise RuntimeError(f"no object matched the text prompt {entry['text']!r} on frame 0; lower "
-                                   "[sam3].confidence or min_area_frac, or prompt a box, mask or points")
+                raise RuntimeError(
+                    f"no object matched the text prompt {entry['text']!r} on frame 0; lower "
+                    "[sam3].confidence or min_area_frac, or prompt a box, mask or points"
+                )
             seeds += [("mask", mask) for mask in masks]
             labels += [label or phrase for phrase in phrases]
         elif "bbox" in entry:
@@ -138,8 +160,9 @@ def _seeds(grounding, settings: dict, prompts: list[dict], frame: Path,
     return seeds, labels
 
 
-def _ground_text(grounding, image: Image.Image, text: str, confidence: float, top_k: int,
-                 min_area_frac: float) -> tuple[list[np.ndarray], list[str]]:
+def _ground_text(
+    grounding, image: Image.Image, text: str, confidence: float, top_k: int, min_area_frac: float
+) -> tuple[list[np.ndarray], list[str]]:
     """Masks of every detection of each comma-separated phrase, largest first, and their phrases.
 
     Detections smaller than ``min_area_frac`` of the image are dropped (a crowd behind the athlete);
@@ -178,18 +201,27 @@ def _ground_box(grounding, image: Image.Image, label: str, box: list[float], con
     x1, y1, x2, y2 = box
     state = grounding.add_geometric_prompt(
         [(x1 + x2) / 2 / width, (y1 + y2) / 2 / height, max(1e-6, (x2 - x1) / width), max(1e-6, (y2 - y1) / height)],
-        True, state)
+        True,
+        state,
+    )
     found = state.get("masks")
     if found is None or len(found) == 0:
         return None
     inside = np.zeros((height, width), dtype=bool)
-    inside[max(0, round(y1)):max(0, round(y2)), max(0, round(x1)):max(0, round(x2))] = True
+    inside[max(0, round(y1)) : max(0, round(y2)), max(0, round(x1)) : max(0, round(x2))] = True
     overlapping = [mask for mask in found.squeeze(1).to(torch.bool).cpu().numpy() if (mask & inside).any()]
     return np.logical_or.reduce(overlapping) if overlapping else None
 
 
-def _track(tracker, frame_paths: list[Path], seeds: list[tuple[str, object]], part_length: int, out: Path,
-           labels: list[str], overlay_fps: float | None) -> np.ndarray:
+def _track(
+    tracker,
+    frame_paths: list[Path],
+    seeds: list[tuple[str, object]],
+    part_length: int,
+    out: Path,
+    labels: list[str],
+    overlay_fps: float | None,
+) -> np.ndarray:
     """Propagate every seed through the clip, write the masks and the overlay; return the boxes ``(P, N, 4)``.
 
     Parts overlap by one frame: the last masks of a part seed the next.
@@ -216,8 +248,11 @@ def _track(tracker, frame_paths: list[Path], seeds: list[tuple[str, object]], pa
             for local in range(1 if start else 0, end - start):
                 frame = start + local
                 for k in range(len(seeds)):
-                    cv2.imwrite(str(out / f"{k:02d}" / f"frame_{frame:06d}.png"),
-                                masks[k, local].astype(np.uint8) * 255, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+                    cv2.imwrite(
+                        str(out / f"{k:02d}" / f"frame_{frame:06d}.png"),
+                        masks[k, local].astype(np.uint8) * 255,
+                        [cv2.IMWRITE_PNG_COMPRESSION, 6],
+                    )
                     boxes[k, frame] = _mask_box(masks[k, local])
                 if writer is not None:
                     image = cv2.imread(str(frame_paths[frame]))
@@ -237,22 +272,31 @@ def _propagate(tracker, folder: Path, seeds: list[tuple[str, object]], size: tup
     state = tracker.init_state(video_path=str(folder))
     for object_id, (kind, payload) in enumerate(seeds, start=1):
         if kind == "mask":
-            tracker.add_new_mask(state, frame_idx=0, obj_id=object_id,
-                                 mask=torch.as_tensor(payload, dtype=torch.float32))
+            tracker.add_new_mask(
+                state, frame_idx=0, obj_id=object_id, mask=torch.as_tensor(payload, dtype=torch.float32)
+            )
         elif kind == "bbox":
             x1, y1, x2, y2 = payload
-            tracker.add_new_points_or_box(state, frame_idx=0, obj_id=object_id, rel_coordinates=True,
-                                          box=torch.tensor([x1 / width, y1 / height, x2 / width, y2 / height]))
+            tracker.add_new_points_or_box(
+                state,
+                frame_idx=0,
+                obj_id=object_id,
+                rel_coordinates=True,
+                box=torch.tensor([x1 / width, y1 / height, x2 / width, y2 / height]),
+            )
         else:
             positive, negative = payload
             tracker.add_new_points_or_box(
-                state, frame_idx=0, obj_id=object_id,
+                state,
+                frame_idx=0,
+                obj_id=object_id,
                 points=torch.tensor(positive + negative, dtype=torch.float32).reshape(-1, 2),
-                labels=torch.tensor([1] * len(positive) + [0] * len(negative), dtype=torch.int32))
+                labels=torch.tensor([1] * len(positive) + [0] * len(negative), dtype=torch.int32),
+            )
     masks = np.zeros((len(seeds), state["num_frames"], height, width), dtype=bool)
-    for frame, _, _, logits, _ in tracker.propagate_in_video(state, start_frame_idx=0, reverse=False,
-                                                             max_frame_num_to_track=state["num_frames"],
-                                                             propagate_preflight=True):
+    for frame, _, _, logits, _ in tracker.propagate_in_video(
+        state, start_frame_idx=0, reverse=False, max_frame_num_to_track=state["num_frames"], propagate_preflight=True
+    ):
         masks[:, frame] = (logits[:, 0] > 0).cpu().numpy()
     return masks
 

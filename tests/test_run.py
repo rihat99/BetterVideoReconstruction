@@ -1,4 +1,5 @@
 """The glue of a run: the stage table, the loop over clips, manifests, resume, the trash, upstream."""
+
 from __future__ import annotations
 
 import json
@@ -33,6 +34,7 @@ def arguments(tmp_path: Path, source: Path) -> list[str]:
 
 def gravity(calls: list[str], fail: str | None = None):
     """A stand-in for the gravity stage: it writes ``geocalib/gravity.npz`` and counts its calls."""
+
     def load(stage: run.Stage):
         assert stage.step == "gravity" and set(stage.config) == {"gravity", "run"}
 
@@ -41,7 +43,9 @@ def gravity(calls: list[str], fail: str | None = None):
             if clip.name == fail:
                 raise RuntimeError("no floor")
             files.save_npz(clip.path(paths.GRAVITY), "bvr-gravity", gravity_world=np.array([0.0, 1.0, 0.0]))
+
         return process
+
     return load
 
 
@@ -56,8 +60,25 @@ def test_a_stage_writes_a_manifest_with_every_field(tmp_path: Path, arguments: l
     assert calls == ["one", "two"]
     written = json.loads((tmp_path / "out" / "one" / "manifests" / "gravity.json").read_text())
     assert list(written) == [
-        "format", "format_version", "step", "status", "error", "started", "finished", "seconds", "command",
-        "config", "config_sha256", "code", "environment", "device", "seed", "peak_gpu_bytes", "inputs", "outputs"]
+        "format",
+        "format_version",
+        "step",
+        "status",
+        "error",
+        "started",
+        "finished",
+        "seconds",
+        "command",
+        "config",
+        "config_sha256",
+        "code",
+        "environment",
+        "device",
+        "seed",
+        "peak_gpu_bytes",
+        "inputs",
+        "outputs",
+    ]
     assert (written["format"], written["step"], written["status"]) == ("bvr-stage", "gravity", "complete")
     assert written["config"]["gravity"]["num_frames"] == 48 and written["config"]["run"]["device"] == "cpu"
     assert set(written["code"]) == {"commit", "dirty", "diff_sha256", "diff"}
@@ -71,13 +92,14 @@ def test_a_stage_writes_a_manifest_with_every_field(tmp_path: Path, arguments: l
 
 
 def test_resume_trusts_the_manifest_and_a_rerun_moves_the_old_output_to_the_trash(
-        tmp_path: Path, arguments: list[str], source: Path, monkeypatch) -> None:
+    tmp_path: Path, arguments: list[str], source: Path, monkeypatch
+) -> None:
     calls: list[str] = []
     run.stage("estimate_gravity", gravity(calls), arguments)
     assert run.stage("estimate_gravity", gravity(calls), [*arguments, "--skip-existing"]) == 0
-    assert calls == ["one", "two"]                       # both manifests still hold: nothing ran
+    assert calls == ["one", "two"]  # both manifests still hold: nothing ran
 
-    (source / "two.mp4").write_bytes(b"another video")   # an input changed: that clip alone reruns
+    (source / "two.mp4").write_bytes(b"another video")  # an input changed: that clip alone reruns
     run.stage("estimate_gravity", gravity(calls), [*arguments, "--skip-existing"])
     assert calls == ["one", "two", "two"]
     trashed = list((tmp_path / "out" / "_trash" / "two").glob("gravity_*"))
@@ -85,14 +107,14 @@ def test_resume_trusts_the_manifest_and_a_rerun_moves_the_old_output_to_the_tras
     assert (trashed[0] / paths.GRAVITY).exists() and (trashed[0] / "manifests" / "gravity.json").exists()
     assert not (tmp_path / "out" / "_trash" / "one").exists()
 
-    changed = tmp_path / "changed.toml"                  # a key the step reads changed: both rerun
+    changed = tmp_path / "changed.toml"  # a key the step reads changed: both rerun
     changed.write_text(f'base = "{tmp_path / "cpu.toml"}"\n[gravity]\nnum_frames = 12\n')
     run.stage("estimate_gravity", gravity(calls), [*arguments[:4], "--config", str(changed), "--skip-existing"])
     assert calls[3:] == ["one", "two"]
-    assert len(list((tmp_path / "out" / "_trash" / "two").glob("gravity_*"))) == 2   # the first copy is kept
+    assert len(list((tmp_path / "out" / "_trash" / "two").glob("gravity_*"))) == 2  # the first copy is kept
 
     moved = manifest.dependencies() | {"libraries": {"better-robot": "0.1.0@moved", "better-human": "0.1.0@moved"}}
-    monkeypatch.setattr(manifest, "dependencies", lambda: moved)   # a library moved: both rerun
+    monkeypatch.setattr(manifest, "dependencies", lambda: moved)  # a library moved: both rerun
     run.stage("estimate_gravity", gravity(calls), [*arguments[:4], "--config", str(changed), "--skip-existing"])
     assert calls[5:] == ["one", "two"]
 
@@ -104,18 +126,28 @@ def test_a_clip_that_fails_is_recorded_and_the_others_run(tmp_path: Path, argume
     failed = manifest.read(tmp_path / "out" / "one" / "manifests" / "gravity.json")
     assert (failed["status"], failed["error"]) == ("failed", "RuntimeError: no floor")
     assert manifest.read(tmp_path / "out" / "two" / "manifests" / "gravity.json")["status"] == "complete"
-    assert manifest.stale(failed, config=failed["config"], code=failed["code"], environment=failed["environment"],
-                          inputs=failed["inputs"]) == "status is failed"
+    assert (
+        manifest.stale(
+            failed,
+            config=failed["config"],
+            code=failed["code"],
+            environment=failed["environment"],
+            inputs=failed["inputs"],
+        )
+        == "status is failed"
+    )
 
 
-def test_a_step_whose_stage_dies_leaves_its_clips_failed(tmp_path: Path, source: Path, arguments: list[str],
-                                                         monkeypatch) -> None:
+def test_a_step_whose_stage_dies_leaves_its_clips_failed(
+    tmp_path: Path, source: Path, arguments: list[str], monkeypatch
+) -> None:
     calls: list[str] = []
 
     def kinematics(stage: run.Stage):
         def process(clip: Clip) -> None:
             calls.append(clip.name)
             files.save_npz(clip.path(paths.KINEMATIC_1), "bvr-kinematics", q=np.zeros(1))
+
         return process
 
     def broken(stage: run.Stage):
@@ -126,8 +158,11 @@ def test_a_step_whose_stage_dies_leaves_its_clips_failed(tmp_path: Path, source:
     def in_process(command: list[str], check: bool) -> SimpleNamespace:
         """The stage process of ``command``, run here: a load that raises ends it with exit code 1."""
         try:
-            return SimpleNamespace(returncode=run.stage(command[2].rpartition(".")[2],
-                                                        loads[command[command.index("--step") + 1]], command[3:]))
+            return SimpleNamespace(
+                returncode=run.stage(
+                    command[2].rpartition(".")[2], loads[command[command.index("--step") + 1]], command[3:]
+                )
+            )
         except RuntimeError:
             return SimpleNamespace(returncode=1)
 
@@ -138,9 +173,9 @@ def test_a_step_whose_stage_dies_leaves_its_clips_failed(tmp_path: Path, source:
 
     changed = tmp_path / "changed.toml"
     changed.write_text(f'base = "{delta}"\n[gravity]\nnum_frames = 12\n')
-    loads["gravity"] = broken           # the first run's gravity manifests stay, "complete" for 48 frames
+    loads["gravity"] = broken  # the first run's gravity manifests stay, "complete" for 48 frames
     assert run.chain(source, tmp_path / "out", config_path=changed, steps=steps) == 1
-    assert calls == ["one", "two", "one", "two"]                     # kinematics_1 did not run on them
+    assert calls == ["one", "two", "one", "two"]  # kinematics_1 did not run on them
 
 
 def test_a_clip_reads_from_upstream_what_its_run_does_not_have(tmp_path: Path) -> None:
@@ -159,8 +194,9 @@ def test_a_dry_run_names_every_step_and_touches_nothing(tmp_path: Path, source: 
     assert not (tmp_path / "out").exists()
 
 
-def test_a_clip_whose_name_starts_with_a_dash_reaches_its_stage(tmp_path: Path, source: Path, arguments: list[str],
-                                                                caplog) -> None:
+def test_a_clip_whose_name_starts_with_a_dash_reaches_its_stage(
+    tmp_path: Path, source: Path, arguments: list[str], caplog
+) -> None:
     (source / "-zq.mp4").write_bytes(b"dash")
     caplog.set_level("INFO", logger="bvr")
     run.chain(source, tmp_path / "out", steps=["gravity"], dry_run=True)

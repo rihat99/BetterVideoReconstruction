@@ -6,6 +6,7 @@ stages meet through files and never import one another (what two of them share i
 ``bvr.run`` starts stages by module
 name without importing them. Each third-party model is imported by one stage module.
 """
+
 from __future__ import annotations
 
 import ast
@@ -28,8 +29,16 @@ ALLOWED = {
     "bvr.run": {"bvr.config", "bvr.paths", "bvr.manifest"},
     "bvr.viewer": {"bvr.files", "bvr.paths", "bvr.body", "bvr.camera"},
     "bvr_datasets": CORE | {"bvr.stages", "bvr.run", "bvr.viewer"},
-    "scripts": {"bvr.run", "bvr.viewer", "bvr.config", "bvr.paths", "bvr.files", "bvr.body", "bvr.terms",
-                "bvr_datasets"},
+    "scripts": {
+        "bvr.run",
+        "bvr.viewer",
+        "bvr.config",
+        "bvr.paths",
+        "bvr.files",
+        "bvr.body",
+        "bvr.terms",
+        "bvr_datasets",
+    },
 }
 
 #: package -> the sibling libraries it may import.
@@ -46,6 +55,7 @@ LIBRARIES = {
 
 #: The third-party models; each is imported by exactly one module, a stage.
 MODELS = {"sam3", "sapiens", "vggt_omega", "sam_3d_body", "geocalib"}
+
 
 def modules() -> dict[str, Path]:
     """Dotted name -> file, for every Python module of ``bvr``, ``bvr_datasets`` and ``scripts``."""
@@ -98,7 +108,9 @@ def test_each_model_is_imported_by_one_stage() -> None:
         for name in imports(path):
             if name.split(".")[0] in MODELS:
                 importers[name.split(".")[0]].add(module)
-    wrong = {model: sorted(users) for model, users in importers.items()
-             if len(users) > 1 or any(package(user) != "bvr.stages" for user in users)}
+    wrong = {
+        model: sorted(users)
+        for model, users in importers.items()
+        if len(users) > 1 or any(package(user) != "bvr.stages" for user in users)
+    }
     assert not wrong, wrong
-

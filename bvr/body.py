@@ -9,6 +9,7 @@ are detected, labelled and loaded on these frames. This module adds what BetterH
 the pipeline: the contact frames of a state, the step from a camera to the world, a converter's
 classic fields as a trajectory in the world, and the body file.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -65,8 +66,9 @@ def held(values: np.ndarray, tracked: np.ndarray) -> np.ndarray:
     return np.take_along_axis(values, nearest, axis=1)
 
 
-def from_classic(human: bh.HumanModel, stored: dict[str, np.ndarray], tracked: np.ndarray,
-                 extrinsics: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def from_classic(
+    human: bh.HumanModel, stored: dict[str, np.ndarray], tracked: np.ndarray, extrinsics: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
     """``(betas (P, 10), q (P, T, 211))`` in the world from classic SMPL-X fields ``(P, T, ...)`` in the camera frames.
 
     ``stored`` holds ``betas`` and :data:`POSE_FIELDS` per person and frame (a converter or pre-fit file),
@@ -76,9 +78,16 @@ def from_classic(human: bh.HumanModel, stored: dict[str, np.ndarray], tracked: n
     """
     betas = np.where(tracked[..., None], stored["betas"], 0.0).sum(axis=1) / np.maximum(tracked.sum(axis=1), 1)[:, None]
     betas = torch.as_tensor(betas.astype(np.float32), device=extrinsics.device)
-    _, q, _ = bh.from_classic(human, bh.families.SMPLXClassic(betas=betas[:, None], **{
-        name: torch.as_tensor(np.nan_to_num(held(stored[name], tracked)), device=extrinsics.device)
-        for name in POSE_FIELDS}))
+    _, q, _ = bh.from_classic(
+        human,
+        bh.families.SMPLXClassic(
+            betas=betas[:, None],
+            **{
+                name: torch.as_tensor(np.nan_to_num(held(stored[name], tracked)), device=extrinsics.device)
+                for name in POSE_FIELDS
+            },
+        ),
+    )
     return betas, to_world(q, extrinsics)
 
 
@@ -91,11 +100,25 @@ def save(path: Path, format: str, identity: bh.Identity, q: torch.Tensor, **arra
     spec, classic = identity.human.spec, bh.to_classic(identity, q)
     people, frames = q.shape[:2]
     pose = {name: getattr(classic, name).cpu().numpy() for name in POSE_FIELDS}
-    face = {name: np.zeros((people, frames, width), np.float32)
-            for name, width in (("jaw_pose", 3), ("leye_pose", 3), ("reye_pose", 3), ("expression", 10))}
+    face = {
+        name: np.zeros((people, frames, width), np.float32)
+        for name, width in (("jaw_pose", 3), ("leye_pose", 3), ("reye_pose", 3), ("expression", 10))
+    }
     files.save_npz(
-        path, format, q=q.cpu().numpy(), betas=identity.values["betas"][:, 0].cpu().numpy(), **pose, **face,
-        scale=np.ones(people, np.float32), joint_names=np.array(spec.joint_names),
-        parents=np.array(spec.parents, np.int32), contact_frame_names=np.array(identity.human.contact_frames.names),
-        num_people=np.int32(people), num_frames=np.int32(frames), num_betas=np.int32(10),
-        frame=np.array("world"), model_type=np.array("smplx_mid"), **arrays)
+        path,
+        format,
+        q=q.cpu().numpy(),
+        betas=identity.values["betas"][:, 0].cpu().numpy(),
+        **pose,
+        **face,
+        scale=np.ones(people, np.float32),
+        joint_names=np.array(spec.joint_names),
+        parents=np.array(spec.parents, np.int32),
+        contact_frame_names=np.array(identity.human.contact_frames.names),
+        num_people=np.int32(people),
+        num_frames=np.int32(frames),
+        num_betas=np.int32(10),
+        frame=np.array("world"),
+        model_type=np.array("smplx_mid"),
+        **arrays,
+    )

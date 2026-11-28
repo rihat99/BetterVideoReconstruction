@@ -20,6 +20,7 @@ with 44 % white border per view; only each view's own window of the canvas is ke
 
     uv run python bvr_datasets/peter/gt/reconstruct_vggt.py --save-dir <root> [--sets 00 16 ...]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,9 +39,9 @@ from bvr.stages import estimate_camera_vggt
 
 SETS = ["00", "16", "16b", "16c", "32"]
 VIEW_NAMES = ["cam_left", "cam_right", "cam_3"]
-CALIB_REF = {"16b": "16", "16c": "16"}      # set -> set whose calibration.npz applies
-RAY_GRID = 9                                 # grid side for the ray-alignment rotation fit
-CENTRAL_FRAC = 0.6                           # image fraction that fit covers
+CALIB_REF = {"16b": "16", "16c": "16"}  # set -> set whose calibration.npz applies
+RAY_GRID = 9  # grid side for the ray-alignment rotation fit
+CENTRAL_FRAC = 0.6  # image fraction that fit covers
 
 
 def vggt_model() -> Callable[[list[Path]], dict[str, np.ndarray]]:
@@ -57,13 +58,17 @@ def window_of(prediction: dict[str, np.ndarray], view: int) -> tuple[np.ndarray,
     K = prediction["intrinsics_px"][view].astype(np.float64)
     K[0, 2] -= left
     K[1, 2] -= top
-    return (prediction["depth"][view][rows, columns].astype(np.float16),
-            prediction["depth_conf"][view][rows, columns].astype(np.float16), K)
+    return (
+        prediction["depth"][view][rows, columns].astype(np.float16),
+        prediction["depth_conf"][view][rows, columns].astype(np.float16),
+        K,
+    )
 
 
 # --------------------------------------------------------------------------- #
 # Geometry
 # --------------------------------------------------------------------------- #
+
 
 def load_views(set_dir: Path, prediction: dict[str, np.ndarray]) -> list[dict]:
     """Per view: VGGT's depth/conf/K on its own pixels, extrinsics, colours + the stored-frame K and size."""
@@ -86,12 +91,25 @@ def load_views(set_dir: Path, prediction: dict[str, np.ndarray]) -> list[dict]:
         # half-pixel shift (1.4 px here).
         sx, sy = w0 / tw, h0 / th
         K_stored = np.array(
-            [[K[0, 0] * sx, 0.0, (K[0, 2] + 0.5) * sx - 0.5],
-             [0.0, K[1, 1] * sy, (K[1, 2] + 0.5) * sy - 0.5],
-             [0.0, 0.0, 1.0]])
-        views.append({"name": name, "depth": depth, "conf": conf.astype(np.float32), "keep": keep, "K_window": K,
-                      "extr": extr[k], "colors": cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA),
-                      "K_stored": K_stored, "size": (w0, h0)})
+            [
+                [K[0, 0] * sx, 0.0, (K[0, 2] + 0.5) * sx - 0.5],
+                [0.0, K[1, 1] * sy, (K[1, 2] + 0.5) * sy - 0.5],
+                [0.0, 0.0, 1.0],
+            ]
+        )
+        views.append(
+            {
+                "name": name,
+                "depth": depth,
+                "conf": conf.astype(np.float32),
+                "keep": keep,
+                "K_window": K,
+                "extr": extr[k],
+                "colors": cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA),
+                "K_stored": K_stored,
+                "size": (w0, h0),
+            }
+        )
     return views
 
 
@@ -99,19 +117,28 @@ def build_cloud(views: list[dict]) -> tuple[np.ndarray, np.ndarray, np.ndarray, 
     """Backproject every view into the cam_left frame -> points, colors, view_id, conf."""
     pts, cols, vid, conf = [], [], [], []
     for k, v in enumerate(views):
-        p = backproject(torch.from_numpy(v["depth"]), torch.from_numpy(v["K_window"]),
-                        torch.from_numpy(v["extr"]), mask=torch.from_numpy(v["keep"])).numpy()
+        p = backproject(
+            torch.from_numpy(v["depth"]),
+            torch.from_numpy(v["K_window"]),
+            torch.from_numpy(v["extr"]),
+            mask=torch.from_numpy(v["keep"]),
+        ).numpy()
         pts.append(p)
-        cols.append(v["colors"][v["keep"]][:, ::-1])            # BGR -> RGB
+        cols.append(v["colors"][v["keep"]][:, ::-1])  # BGR -> RGB
         vid.append(np.full(len(p), k, np.int8))
         conf.append(v["conf"][v["keep"]])
-    return (np.concatenate(pts), np.concatenate(cols).astype(np.uint8),
-            np.concatenate(vid), np.concatenate(conf).astype(np.float16))
+    return (
+        np.concatenate(pts),
+        np.concatenate(cols).astype(np.uint8),
+        np.concatenate(vid),
+        np.concatenate(conf).astype(np.float16),
+    )
 
 
 # --------------------------------------------------------------------------- #
 # Scale + comparison against the chessboard calibration
 # --------------------------------------------------------------------------- #
+
 
 def centres(extr: np.ndarray) -> np.ndarray:
     """Camera centres in world coordinates from camera-from-world matrices."""
@@ -133,8 +160,7 @@ def rot_error_deg(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.degrees(np.arccos(np.clip((np.trace(a @ b.T) - 1.0) / 2.0, -1.0, 1.0))))
 
 
-def ray_align_rotation(K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray,
-                       size: tuple[int, int]) -> np.ndarray:
+def ray_align_rotation(K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Rotation carrying VGGT's pixel rays onto the calibrated ones.
 
     A wrong principal point tilts every ray, which then shows up as a "rotation
@@ -144,8 +170,7 @@ def ray_align_rotation(K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray,
     """
     w, h = size
     lo, hi = (1 - CENTRAL_FRAC) / 2, (1 + CENTRAL_FRAC) / 2
-    uu, vv = np.meshgrid(np.linspace(lo * w, hi * w, RAY_GRID),
-                         np.linspace(lo * h, hi * h, RAY_GRID))
+    uu, vv = np.meshgrid(np.linspace(lo * w, hi * w, RAY_GRID), np.linspace(lo * h, hi * h, RAY_GRID))
     px = np.stack([uu.ravel(), vv.ravel()], 1)
 
     d_v = (np.linalg.inv(K_v) @ np.c_[px, np.ones(len(px))].T).T
@@ -168,8 +193,7 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
     c_base = float(np.linalg.norm(c_c[1] - c_c[0]))
 
     # Rotation of every VGGT camera after its rays are matched to the calibrated ones.
-    align = [ray_align_rotation(views[k]["K_stored"], K_c[k], dist_c[k], views[k]["size"])
-             for k in range(n_cams)]
+    align = [ray_align_rotation(views[k]["K_stored"], K_c[k], dist_c[k], views[k]["size"]) for k in range(n_cams)]
     v_rot = [v_extr[k][:3, :3] for k in range(n_cams)]
     a_rot = [align[k] @ v_rot[k] for k in range(n_cams)]
 
@@ -181,10 +205,8 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
         "baseline_calibrated_m": c_base,
         "rot_error_deg": {
             "raw": {"left_right": rot_error_deg(rel(v_rot, 1), rel([e[:3, :3] for e in c_extr], 1))},
-            "ray_aligned": {"left_right": rot_error_deg(rel(a_rot, 1),
-                                                        rel([e[:3, :3] for e in c_extr], 1))},
-            "ray_alignment_deg": {VIEW_NAMES[k]: rot_error_deg(align[k], np.eye(3))
-                                  for k in range(n_cams)},
+            "ray_aligned": {"left_right": rot_error_deg(rel(a_rot, 1), rel([e[:3, :3] for e in c_extr], 1))},
+            "ray_alignment_deg": {VIEW_NAMES[k]: rot_error_deg(align[k], np.eye(3)) for k in range(n_cams)},
         },
         "intrinsics": {},
     }
@@ -214,8 +236,7 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
     out["baseline_vggt_scaled_m"] = v_base * s
     out["camera_distance_m"] = {
         "calibrated": {"left_right": c_base, "left_cam3": float(np.linalg.norm(c_c[2] - c_c[0]))},
-        "vggt_scaled": {"left_right": v_base * s,
-                        "left_cam3": float(np.linalg.norm(v_c[2] - v_c[0]) * s)},
+        "vggt_scaled": {"left_right": v_base * s, "left_cam3": float(np.linalg.norm(v_c[2] - v_c[0]) * s)},
     }
     return out
 
@@ -258,8 +279,10 @@ def cross_view_agreement(views: list[dict], pts: np.ndarray, vid: np.ndarray) ->
                 continue
             d, _ = trees[j].query(seen, k=1)
             out[f"{VIEW_NAMES[i]}->{VIEW_NAMES[j]}"] = {
-                "n": int(len(d)), "median_mm": float(np.median(d) * 1e3),
-                "p90_mm": float(np.percentile(d, 90) * 1e3)}
+                "n": int(len(d)),
+                "median_mm": float(np.median(d) * 1e3),
+                "p90_mm": float(np.percentile(d, 90) * 1e3),
+            }
     return out
 
 
@@ -272,25 +295,28 @@ def sibling_agreement(pts: np.ndarray, vid: np.ndarray, ref_scene: Path) -> dict
     z = np.load(ref_scene)
     ref = z["points"][z["view_id"] < 2].astype(np.float64)
     d, _ = cKDTree(ref).query(pts[vid < 2], k=1)
-    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3),
-            "p90_mm": float(np.percentile(d, 90) * 1e3)}
+    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3), "p90_mm": float(np.percentile(d, 90) * 1e3)}
 
 
 # --------------------------------------------------------------------------- #
 # Output
 # --------------------------------------------------------------------------- #
 
+
 def write_ply(path: Path, pts: np.ndarray, cols: np.ndarray) -> None:
     """Binary little-endian PLY with xyz float32 + rgb uchar."""
-    rec = np.empty(len(pts), dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"),
-                                    ("red", "u1"), ("green", "u1"), ("blue", "u1")])
+    rec = np.empty(
+        len(pts), dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("red", "u1"), ("green", "u1"), ("blue", "u1")]
+    )
     rec["x"], rec["y"], rec["z"] = pts[:, 0], pts[:, 1], pts[:, 2]
     rec["red"], rec["green"], rec["blue"] = cols[:, 0], cols[:, 1], cols[:, 2]
-    header = ("ply\nformat binary_little_endian 1.0\n"
-              f"element vertex {len(pts)}\n"
-              "property float x\nproperty float y\nproperty float z\n"
-              "property uchar red\nproperty uchar green\nproperty uchar blue\n"
-              "end_header\n")
+    header = (
+        "ply\nformat binary_little_endian 1.0\n"
+        f"element vertex {len(pts)}\n"
+        "property float x\nproperty float y\nproperty float z\n"
+        "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+        "end_header\n"
+    )
     with path.open("wb") as f:
         f.write(header.encode())
         f.write(rec.tobytes())
@@ -300,9 +326,12 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
     set_dir = scene / name
     views = load_views(set_dir, vggt([set_dir / "frames" / f"{v}.png" for v in VIEW_NAMES]))
     (set_dir / "vggt").mkdir(exist_ok=True)
-    for v in views:     # what clean_scene.py reads
-        np.savez_compressed(set_dir / "vggt" / f"{v['name']}.npz", depth=v["depth"].astype(np.float16),
-                            depth_conf=v["conf"].astype(np.float16))
+    for v in views:  # what clean_scene.py reads
+        np.savez_compressed(
+            set_dir / "vggt" / f"{v['name']}.npz",
+            depth=v["depth"].astype(np.float16),
+            depth_conf=v["conf"].astype(np.float16),
+        )
     pts, cols, vid, conf = build_cloud(views)
 
     calib_path = set_dir / "calibration.npz"
@@ -315,10 +344,12 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
         scale, source = cmp_["umeyama_scale_m_per_unit"], f"umeyama-3cam:{name}"
     elif ref_path is not None and ref_path.exists():
         calib, n_cams = dict(np.load(ref_path, allow_pickle=True)), 2
-        cmp_ = {"reference_set": ref,
-                "note": "cam_3 was bumped, so only cam_left/cam_right of set "
-                        f"{ref} apply; scale from their calibrated baseline",
-                **compare(views, calib, n_cams)}
+        cmp_ = {
+            "reference_set": ref,
+            "note": "cam_3 was bumped, so only cam_left/cam_right of set "
+            f"{ref} apply; scale from their calibrated baseline",
+            **compare(views, calib, n_cams),
+        }
         scale, source = cmp_["baseline_scale_m_per_unit"], f"baseline-left-right:{ref}"
     else:
         cmp_ = {"note": "no calibration available"}
@@ -340,11 +371,20 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
     if ref_scene is not None and ref_scene.exists():
         cmp_["sibling_agreement"] = {"vs_set": ref, **sibling_agreement(pts, vid, ref_scene)}
 
-    np.savez(set_dir / "scene.npz", points=pts.astype(np.float32), colors=cols,
-             view_id=vid, conf=conf,
-             extrinsics=extr.astype(np.float32), K=K.astype(np.float32), image_size=size,
-             scale=np.float64(scale), scale_source=np.str_(source),
-             metric=np.bool_(calib is not None), view_names=np.array(VIEW_NAMES))
+    np.savez(
+        set_dir / "scene.npz",
+        points=pts.astype(np.float32),
+        colors=cols,
+        view_id=vid,
+        conf=conf,
+        extrinsics=extr.astype(np.float32),
+        K=K.astype(np.float32),
+        image_size=size,
+        scale=np.float64(scale),
+        scale_source=np.str_(source),
+        metric=np.bool_(calib is not None),
+        view_names=np.array(VIEW_NAMES),
+    )
     write_ply(set_dir / "scene.ply", pts.astype(np.float32), cols)
 
     lo, hi = pts.min(0), pts.max(0)

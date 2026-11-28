@@ -14,6 +14,7 @@ says complete and its config, code, libraries and inputs are unchanged. ``--shar
 clip, so n runs on n GPUs fill one root. The exit code is 0 when every step of every clip is
 complete.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,10 +40,16 @@ def main() -> int:
     if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
         parser.error(f"--shard {options.shard}: expected i/n with 1 <= i <= n")
     try:
-        return run.chain(options.source, options.save_dir, config_path=options.config,
-                         steps=options.steps.split(",") if options.steps else None, upstream=options.upstream,
-                         skip_existing=options.skip_existing, shard=(int(index), int(count)),
-                         dry_run=options.dry_run)
+        return run.chain(
+            options.source,
+            options.save_dir,
+            config_path=options.config,
+            steps=options.steps.split(",") if options.steps else None,
+            upstream=options.upstream,
+            skip_existing=options.skip_existing,
+            shard=(int(index), int(count)),
+            dry_run=options.dry_run,
+        )
     except (ConfigError, ValueError, FileNotFoundError) as error:
         parser.error(str(error))
 
