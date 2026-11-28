@@ -76,6 +76,11 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["bvr*", "bvr_datasets*"]
 
+[tool.ruff]
+line-length = 120
+# The authors' model code, kept unchanged.
+extend-exclude = ["third_party"]
+
 [tool.pytest.ini_options]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 testpaths = ["tests"]
