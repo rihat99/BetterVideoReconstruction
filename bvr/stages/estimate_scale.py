@@ -42,7 +42,7 @@ Writes, under the clip's directory (the files of ``geometry/fused/``, in metres)
     geometry/scale.npz       bvr-scale: scale, scale_ruler, log_scale, scale_mad, n_frames_used, n_people, method
                              ("prefit-dual" or "human-log-ratio"); per_frame_scale, per_frame_weight (P, T) of the
                              last reading; frame_indices, object_ids; smear_median, the median depth smear of the
-                             human points over people and frames (``bvr.geometry.quality.smear_stats``)
+                             human points over people and frames (``bvr.geometry.quality.smear_median``)
     geometry/prefit.npz      bvr-prefit: the classic SMPL-X fields of sam3d/smplx_params.npz in the camera frames,
                              the fitted people's tracked frames replaced by the fit; valid_mask, object_ids, scale
 """
@@ -62,7 +62,7 @@ from bvr.geometry.depth_smear import alongray_smear, smear_weight
 from bvr.geometry.human_scale import combine_log_scales, weighted_median
 from bvr.geometry.intrinsics import denormalize_K
 from bvr.geometry.normals import vertex_normals
-from bvr.geometry.quality import smear_stats
+from bvr.geometry.quality import smear_median
 from bvr.terms import Term, motion, objective, visual
 
 log = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
             log.warning("no person with a tracked frame and keypoints: the pre-fit keeps the converter's bodies")
     scale = pooled["scale"]
     # A ratio of extents, so it reads the same before and after the scale.
-    smear, _ = smear_stats(points["points"], points["frame_id"], points["obj_id"], transform["extrinsics"])
+    smear = smear_median(points["points"], points["frame_id"], points["obj_id"], transform["extrinsics"])
     log.info("scale %.4f (ruler %.4f), MAD %.4f, %d of %d frames; median depth smear %.2f", scale, ruler["scale"],
              pooled["mad"], pooled["n_used"], int(np.isfinite(readings[0]).sum()), smear)
 

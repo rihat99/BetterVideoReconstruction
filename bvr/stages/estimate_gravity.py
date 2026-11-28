@@ -41,6 +41,7 @@ import numpy as np
 import torch
 
 from bvr import files, paths, run
+from bvr.camera import centers
 from bvr.geometry.ground import fit_ground_plane
 
 log = logging.getLogger(__name__)
@@ -158,8 +159,7 @@ def floor(points: np.ndarray, prior: np.ndarray, extrinsics: np.ndarray,
         return None, "no planar floor in the lowest band", {}
     centroid, up, extent, inliers = plane
     tilt = float(np.degrees(np.arccos(np.clip(up @ -prior, -1.0, 1.0))))
-    centres = -np.einsum("tji,tj->ti", extrinsics[:, :3, :3], extrinsics[:, :3, 3])     # -R^T t
-    camera = float(np.median((centres - centroid) @ up))
+    camera = float(np.median((centers(torch.from_numpy(extrinsics)).numpy() - centroid) @ up))
     fields = dict(ground_centroid=centroid.astype(np.float32), ground_normal=up.astype(np.float32),
                   ground_extent=np.float32(extent), ground_points=np.int32(inliers), ground_angle_deg=np.float32(tilt))
     if inliers < settings["ground_min_points"]:

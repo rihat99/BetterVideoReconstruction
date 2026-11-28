@@ -19,7 +19,7 @@ Writes, under the clip's directory::
                             num_frames (T), num_frames_total; image_resolution, mode, checkpoint;
                             scale = "up_to_scale"
     vggt/depth/frame_<k:06d>.npz   depth, depth_conf (H, W) float16 at the VGGT resolution, for
-                            frame k (with [vggt].save_depth)
+                            frame k
 """
 from __future__ import annotations
 
@@ -63,29 +63,28 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             prediction = forward(frame_paths)
         vggt_height, vggt_width = prediction["depth"].shape[-2:]
         intrinsics_px = prediction["intrinsics_px"]
+        fov_x = np.degrees(2 * np.arctan(vggt_width / 2 / intrinsics_px[:, 0, 0]))
         with files.staged_directory(clip.path(paths.VGGT)) as out:
             files.save_npz(
                 out / Path(paths.VGGT_CAMERA).name, "bvr-camera",
                 extrinsics=prediction["extrinsics"],
                 intrinsics=normalize_K(intrinsics_px, vggt_height, vggt_width).astype(np.float32),
                 intrinsics_px=intrinsics_px,
-                fov_x_deg=np.degrees(2 * np.arctan(vggt_width / 2 / intrinsics_px[:, 0, 0])).astype(np.float32),
+                fov_x_deg=fov_x.astype(np.float32),
                 fov_y_deg=np.degrees(2 * np.arctan(vggt_height / 2 / intrinsics_px[:, 1, 1])).astype(np.float32),
                 frame_indices=np.arange(count, dtype=np.int32), image_height=np.int32(height),
                 image_width=np.int32(width), vggt_height=np.int32(vggt_height), vggt_width=np.int32(vggt_width),
                 num_frames=np.int32(count), num_frames_total=np.int32(count),
                 image_resolution=np.int32(settings["image_resolution"]), mode=np.str_(settings["mode"]),
                 checkpoint=np.str_(settings["checkpoint"]), scale=np.str_("up_to_scale"))
-            if settings["save_depth"]:
-                depth_dir = out / Path(paths.VGGT_DEPTH).name
-                depth_dir.mkdir()
-                for frame in range(count):
-                    np.savez_compressed(depth_dir / f"frame_{frame:06d}.npz",
-                                        depth=prediction["depth"][frame].astype(np.float16),
-                                        depth_conf=prediction["depth_conf"][frame].astype(np.float16))
+            depth_dir = out / Path(paths.VGGT_DEPTH).name
+            depth_dir.mkdir()
+            for frame in range(count):
+                np.savez_compressed(depth_dir / f"frame_{frame:06d}.npz",
+                                    depth=prediction["depth"][frame].astype(np.float16),
+                                    depth_conf=prediction["depth_conf"][frame].astype(np.float16))
         log.info("%d frame(s) %dx%d -> VGGT %dx%d, mean horizontal field of view %.2f deg", count,
-                 width, height, vggt_width, vggt_height,
-                 float(np.degrees(2 * np.arctan(vggt_width / 2 / intrinsics_px[:, 0, 0])).mean()))
+                 width, height, vggt_width, vggt_height, float(fov_x.mean()))
 
     return process
 

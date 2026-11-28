@@ -143,7 +143,7 @@ def _smear(clip: paths.Clip, extrinsics: np.ndarray) -> float:
     if "smear_median" in scale:
         return float(scale["smear_median"])
     points = files.load_npz(clip.find(paths.HUMAN), "bvr-human-points")
-    return quality.smear_stats(points["points"], points["frame_id"], points["obj_id"], extrinsics)[0]
+    return quality.smear_median(points["points"], points["frame_id"], points["obj_id"], extrinsics)
 
 
 if __name__ == "__main__":
