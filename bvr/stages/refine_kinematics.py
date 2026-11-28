@@ -36,7 +36,6 @@ from bvr.terms import objective
 
 log = logging.getLogger(__name__)
 
-POSE_FIELDS = ("global_orient", "transl", "body_pose", "left_hand_pose", "right_hand_pose")
 #: Coordinates of ``q``: the root pose comes first, then the body joints; the fingers are the rest.
 ROOT, BODY = 7, 7 + 4 * (body.BODY_JOINTS - 1)
 
@@ -53,14 +52,8 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     start = (files.load_npz(prefit, "bvr-prefit") if prefit.exists()
              else files.load_npz(clip.find(paths.SMPLX_PARAMS), "bvr-smplx"))
     evidence = fit.Evidence(clip, human, config, start)
-    options, tensor = config["stages"]["kinematics_1"], evidence.tensor
-    tracked = start["valid_mask"].astype(bool)
-    # One shape per person, the mean over their tracked frames; an untracked frame holds the nearest tracked pose.
-    betas = np.where(tracked[..., None], start["betas"], 0.0).sum(axis=1) / np.maximum(tracked.sum(axis=1), 1)[:, None]
-    betas = tensor(betas.astype(np.float32))
-    identity, q, _ = bh.from_classic(human, bh.families.SMPLXClassic(betas=betas[:, None], **{
-        name: tensor(np.nan_to_num(held(start[name], tracked))) for name in POSE_FIELDS}))
-    q = body.to_world(q, evidence.cameras[0])
+    options, tracked = config["stages"]["kinematics_1"], start["valid_mask"].astype(bool)
+    betas, q = body.from_classic(human, start, tracked, evidence.cameras[0])
     q = smooth_fingers(q, tracked, options["finger_smooth_s"] * evidence.time.fps)
     drift = torch.full((*tracked.shape, len(human.contact_frames.names)), torch.nan, device=q.device)
     labels = torch.zeros_like(drift, dtype=torch.bool)
@@ -84,7 +77,7 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         ], x=placed.x)
         q[evidence.people] = objective.posed(fitted, result.x["q"]).q
 
-    body.save(clip.path(paths.KINEMATIC_1), "bvr-kinematics", identity, q, **evidence.header(start),
+    body.save(clip.path(paths.KINEMATIC_1), "bvr-kinematics", body.bake(human, betas), q, **evidence.header(start),
               drift_pre=drift.cpu().numpy(), auto_labels=np.where(labels.cpu().numpy(), 1, -1).astype(np.int8))
 
 
@@ -144,14 +137,6 @@ def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict)
 def first(coordinates: int, human: bh.HumanModel) -> dict[str, torch.Tensor]:
     """A phase's ``free``: the first ``coordinates`` of every frame's ``q`` move, the rest stay."""
     return {"q": torch.arange(human.model.nq, device=human.spec.device) < coordinates}
-
-
-def held(values: np.ndarray, tracked: np.ndarray) -> np.ndarray:
-    """``values (P, N, ...)`` with each untracked frame replaced by its person's nearest tracked frame."""
-    frames = np.arange(tracked.shape[1])
-    distance = np.abs(frames[:, None] - np.where(tracked[:, None, :], frames, np.inf))
-    nearest = distance.argmin(axis=-1).reshape(*tracked.shape, *[1] * (values.ndim - 2))
-    return np.take_along_axis(values, nearest, axis=1)
 
 
 def smooth_fingers(q: torch.Tensor, tracked: np.ndarray, sigma: float) -> torch.Tensor:

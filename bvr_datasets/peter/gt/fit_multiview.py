@@ -109,20 +109,15 @@ class Trial:
         """The camera ``name`` over its frames ``rows``, which show the instants of ``cam_left``'s frames."""
         fitted = files.load_npz(self.clip.find(f"views/{name}/{paths.SMPLX_PARAMS}"), "bvr-smplx")
         detected = files.load_npz(self.clip.find(f"views/{name}/{paths.SAPIENS_POSE}"), "bvr-keypoints")
-        betas = fitted["betas"][:1, rows]
-        pose = {field: fitted[field][:1, rows] for field in refine_kinematics.POSE_FIELDS}
+        stored = {field: fitted[field][:1, rows] for field in ("betas", *body.POSE_FIELDS)}
         # A tracked frame whose converted body is not finite is no observation.
         tracked = fitted["valid_mask"][:1, rows].astype(bool) & np.all(
-            [np.isfinite(values).all(axis=-1) for values in (betas, *pose.values())], axis=0)
-        betas = np.where(tracked[..., None], betas, 0.0).sum(axis=1) / max(tracked.sum(), 1)
-        identity, q, _ = bh.from_classic(self.human, bh.families.SMPLXClassic(
-            betas=self.tensor(betas.astype(np.float32))[:, None],
-            **{field: self.tensor(np.nan_to_num(refine_kinematics.held(values, tracked)))
-               for field, values in pose.items()}))
+            [np.isfinite(values).all(axis=-1) for values in stored.values()], axis=0)
         cameras = extrinsics.expand(tracked.shape[1], 4, 4), intrinsics.expand(tracked.shape[1], 3, 3)
+        betas, q = body.from_classic(self.human, stored, tracked, cameras[0])
         return View(cameras, self.tensor(detected["keypoints"][:1, rows]),
                     self.tensor(detected["keypoint_scores"][:1, rows]), self.tensor(tracked),
-                    objective.posed(identity, body.to_world(q, cameras[0])))
+                    objective.posed(body.bake(self.human, betas), q))
 
     def start(self) -> torch.Tensor:
         """Where a fit starts, ``(1, T, 211)``: ``cam_left``'s estimate, its pelvis at the mean of the cameras'.

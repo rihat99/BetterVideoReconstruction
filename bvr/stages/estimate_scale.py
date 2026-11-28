@@ -67,7 +67,6 @@ from bvr.terms import Term, motion, objective, visual
 
 log = logging.getLogger(__name__)
 
-POSE_FIELDS = ("global_orient", "transl", "body_pose", "left_hand_pose", "right_hand_pose")
 #: Rows per nearest-neighbour search: it bounds the search's memory, not its result.
 CHUNK = 16
 
@@ -154,7 +153,7 @@ def _ruler(human: bh.HumanModel, smplx: dict, tracked: np.ndarray, clouds: Cloud
         with torch.no_grad():
             identity, q, _ = bh.from_classic(human, bh.families.SMPLXClassic(**{
                 name: torch.as_tensor(smplx[name][person, frames], device=human.spec.device)
-                for name in ("betas", *POSE_FIELDS)}))
+                for name in ("betas", *body.POSE_FIELDS)}))
             mesh = identity.forward(q).vertices
             facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(dim=-1) < 0  # the camera is the origin
         for frame, vertices, front in zip(frames, mesh.cpu().numpy(), facing.cpu().numpy()):
@@ -208,7 +207,7 @@ def _prefit(human: bh.HumanModel, smplx: dict, keypoints: dict, tracked: np.ndar
     betas = np.stack([np.median(smplx["betas"][person, seen[row]], axis=0) for row, person in enumerate(people)])
     identity, start, _ = bh.from_classic(human, bh.families.SMPLXClassic(betas=tensor(betas)[:, None], **{
         name: tensor(np.where(seen[..., None], np.nan_to_num(smplx[name][people]), 0.0))
-        for name in POSE_FIELDS}))
+        for name in body.POSE_FIELDS}))
     cloud, counted, smear = (tensor(array) for array in _depth_points(clouds, people, seen, options))
     sample = torch.arange(options["vertex_subsample"], device=device) * (human.spec.num_vertices
                                                                           / options["vertex_subsample"])
@@ -257,11 +256,11 @@ def _prefit(human: bh.HumanModel, smplx: dict, keypoints: dict, tracked: np.ndar
 def _save_prefit(path, smplx: dict, tracked: np.ndarray, fitted: tuple[np.ndarray, bh.Identity, torch.Tensor] | None,
                  scale: float) -> None:
     """Write the converter's classic fields with the fitted people's tracked frames replaced by their fit."""
-    fields = {name: smplx[name].astype(np.float32) for name in ("betas", *POSE_FIELDS)}
+    fields = {name: smplx[name].astype(np.float32) for name in ("betas", *body.POSE_FIELDS)}
     if fitted is not None:
         people, identity, q = fitted
         classic = bh.to_classic(identity, q)
-        fit = {name: getattr(classic, name).cpu().numpy() for name in POSE_FIELDS}
+        fit = {name: getattr(classic, name).cpu().numpy() for name in body.POSE_FIELDS}
         fit["betas"] = identity.values["betas"].expand(*q.shape[:2], -1).cpu().numpy()
         for row, person in enumerate(people):
             for name, values in fit.items():
