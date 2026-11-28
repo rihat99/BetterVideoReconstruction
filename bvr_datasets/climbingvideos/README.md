@@ -3,7 +3,7 @@
 The large scene database of curated climbing clips (indoor boulder + rope) that PACT trains on: the pipeline's outputs per
 scene, kept stage first; the contact-label confidence and the train/test split are calibrated and assigned here.
 
-- **Where:** `<data root>/ClimbingVideos/` (`paths.py: CLIMBING`, `$BVR_DATA_ROOT`): `scenes/scenes.db` (owned by the upstream
+- **Where:** `<data root>/ClimbingVideos/` (`bvr_datasets/paths.py: CLIMBING`, `$BVR_DATA_ROOT`): `scenes/scenes.db` (owned by the upstream
   `../BetterParsing` pipeline, read-only except the explicit split write), `scenes/<aa>/<bb>/<scene>.mp4`,
   `features/<stage>/<aa>/<bb>/<scene>/` (`<aa>/<bb> = scene_id[:2]/scene_id[2:4]`). Which scenes: `[corpus]` of `configs/corpus.toml`.
 - **Run:** `uv run python bvr_datasets/climbingvideos/corpus.py --steps <steps> [--save-dir <root>] [--scenes=<ids> | --sample N | --limit N] [--config <delta>] [--skip-existing] [--shard i/n] [--dry-run]`.

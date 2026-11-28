@@ -83,33 +83,27 @@ def select_targets(
 def resolve_rows(
     rows: list[sqlite3.Row],
     *,
-    scenes: str | list[str] | None = None,
+    scenes: str | None = None,
     sample: int | None = None,
     limit: int | None = None,
-    seed: int = 0,
+    seed: int,
 ) -> list[sqlite3.Row]:
     """Narrow ``rows`` by the mutually-exclusive selection flags.
 
-    ``scenes`` (an id list or comma-separated ids) wins, then a deterministic random
-    ``sample`` (by ``seed``), then a ``limit`` prefix; otherwise all rows.
-    Unknown ids in ``scenes`` are reported and skipped.
+    ``scenes`` (comma-separated ids) wins, then a deterministic random ``sample`` (by
+    ``seed``), then a ``limit`` prefix; otherwise all rows. An id of ``scenes`` that is
+    not among ``rows`` raises ``ValueError``.
     """
     if scenes is not None:
-        values = scenes if isinstance(scenes, list) else scenes.split(",")
-        want = [s.strip() for s in values if s.strip()]
+        want = [s.strip() for s in scenes.split(",") if s.strip()]
         by_id = {r["scene_id"]: r for r in rows}
-        missing = [s for s in want if s not in by_id]
-        if missing:
-            print(f"WARNING: {len(missing)} scene(s) not in the target set: {missing}")
-        return [by_id[s] for s in want if s in by_id]
+        if missing := [s for s in want if s not in by_id]:
+            raise ValueError(f"{len(missing)} scene(s) not in the target set (a typo, or excluded by the "
+                             f"selection's filters): {missing}")
+        return [by_id[s] for s in want]
     if sample is not None:
         k = min(sample, len(rows))
         return sorted(random.Random(seed).sample(rows, k), key=lambda r: r["scene_id"])
     if limit is not None:
         return rows[:limit]
     return rows
-
-
-def stride_shard(rows: list, i: int, n: int) -> list:
-    """Rows ``i, i+n, i+2n, …`` — a stable disjoint partition of ``rows``."""
-    return rows[i::n]

@@ -1,7 +1,8 @@
 # The ClimbingVideos corpus: which scenes of scenes.db its tools work on, and how the train/test split is drawn.
-# The corpus lives at <data root>/ClimbingVideos (bvr_datasets/climbingvideos/paths.py).
+# The corpus lives at <data root>/ClimbingVideos (bvr_datasets/paths.py). A delta over this file
+# (assign_dataset_split.py --config) starts with base = "bvr_datasets/climbingvideos/configs/corpus.toml".
 
-[corpus]                    # corpus.py, calibrate_contact_confidence.py, assign_dataset_split.py
+[corpus]                    # corpus.py, assign_dataset_split.py
 categories = [1, 2]         # curated VLM categories: indoor boulder + indoor rope
 rope_supported = 0          # require no rope support; -1 removes this filter
 seed = 0                    # the random draw of --sample

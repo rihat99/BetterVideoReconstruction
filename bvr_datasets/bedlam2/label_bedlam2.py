@@ -75,7 +75,6 @@ import json
 import multiprocessing as mp
 import os
 import sys
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -83,11 +82,15 @@ import numpy as np
 
 from bvr import config as configuration
 from bvr.paths import REPO_ROOT
+from bvr.terms.dynamics import GRAVITY
 from bvr_datasets.bedlam2.contacts import save_contacts, scene_contacts
 from bvr_datasets.bedlam2.forces import save_forces, scene_forces
 from bvr_datasets.bedlam2.masks import save_boxes, scene_masks
-from bvr_datasets.bedlam2.paths import BEDLAM2_OUR
+from bvr_datasets.paths import BEDLAM2_OUR
 from bvr_datasets.climbingvideos import scene_db
+
+#: The labelling knobs; ``--config`` names a delta over it.
+CONFIG = Path(__file__).resolve().parent / "configs" / "bedlam.toml"
 
 _STATE: dict = {}
 
@@ -122,7 +125,7 @@ def _forces_worker(scene_id: str) -> tuple[str, str, float, float]:
         # The root force the solve leaves unexplained, RMS over the frames that count, in body weights.
         residual = np.linalg.norm(fields["base_wrench"][..., :3], axis=-1)    # (P, N), zero where not counted
         counted = residual > 0
-        rms = np.sqrt((residual ** 2).sum(1) / np.maximum(counted.sum(1), 1)) / (fields["total_mass"] * 9.81)
+        rms = np.sqrt((residual ** 2).sum(1) / np.maximum(counted.sum(1), 1)) / (fields["total_mass"] * GRAVITY)
         return scene_id, "", float(rms.mean()), float(fields["total_mass"].mean())
     except Exception as exc:
         return scene_id, f"{type(exc).__name__}: {exc}", 0.0, 0.0
@@ -255,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--step", default="all",
                    choices=("masks", "contacts", "forces", "select", "all"))
-    p.add_argument("--config", type=Path, default=Path(__file__).resolve().parent / "configs" / "bedlam.toml")
+    p.add_argument("--config", type=Path, help="a delta over configs/bedlam.toml")
     p.add_argument("--data-root", type=Path, default=None)
     p.add_argument("--scenes", default=None, help="comma-separated scene_ids")
     p.add_argument("--sample", type=int, default=None,
@@ -269,8 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="select: actually clear human_selected (default is a dry run)")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
 
-    with args.config.open("rb") as file:
-        cfg = tomllib.load(file)
+    cfg = configuration.load(args.config, defaults=CONFIG)
     forces = cfg["bedlam_forces"]
     # The force solve's objective is kindyn_1's; the worker pool gets the resolved config.
     knobs = {"contacts": cfg["bedlam"],

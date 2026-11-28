@@ -16,14 +16,18 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from bvr import body
+from bvr import body, config
 from bvr_datasets.bedlam2.contacts import contact_from_floor, frame_positions
+from bvr_datasets.bedlam2.label_bedlam2 import CONFIG
 from bvr_datasets.bedlam2.masks import MAX_OUT_OF_FRAME, out_of_frame_ratio
 from bvr_datasets.bedlam2.rasterize import NEAR_M, instance_map
 
 _UP = torch.tensor([0.0, -1.0, 0.0])          # BEDLAM2's world up
 _FLOOR = torch.tensor([0.0, 0.0, 0.0])
 _FPS = 30.0
+#: The shipped knobs of the contact readout: ``[bedlam]`` less the two that only report.
+_KNOBS = {name: value for name, value in config.load(defaults=CONFIG)["bedlam"].items()
+          if name not in ("touch_m", "suspect_m")}
 
 #: The two triangles of a quad given corner-first winding.
 _QUAD = torch.tensor([[0, 1, 2], [0, 2, 3]])
@@ -128,7 +132,7 @@ def _normals(frames: int, tilt_deg: float) -> torch.Tensor:
 
 def _label(track: torch.Tensor, tilt_deg: float = 0.0, **knobs) -> np.ndarray:
     out = contact_from_floor(track, _velocity(track), _normals(len(track), tilt_deg),
-                             up=_UP, centroid=_FLOOR, fps=_FPS, **knobs)
+                             up=_UP, centroid=_FLOOR, fps=_FPS, **(_KNOBS | knobs))
     return out["contact"][:, 0].numpy()
 
 

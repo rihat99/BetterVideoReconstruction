@@ -7,7 +7,7 @@ rather than fitted to a point cloud; and the scenes are flat ground, so there is
 geometry to reason about. Three measurements are enough:
 
 * **height** — how far a contact frame sits above the stored floor plane. The band
-  is wide (:data:`ENTER_M`), and the reason is the shoes: BEDLAM2 lifts the *whole
+  is wide (``[bedlam].enter_m``), and the reason is the shoes: BEDLAM2 lifts the *whole
   body* by the sole thickness and poses the naked mesh inside a flat shoe, so with the
   heel on the ground the toes ride 5–7 cm up, and a kneeling body's knees and palms
   sit 4–7 cm up, all visibly on the floor in the render.
@@ -20,7 +20,7 @@ geometry to reason about. Three measurements are enough:
   carries its own outward surface normal. This is what keeps the wide height band
   honest: the ball of a vertical foot (toes tucked under, kneeling) sits 7–10 cm up
   and perfectly still, and only its normal — 60–75° from straight down — says it is
-  not resting on anything. :data:`MAX_TILT_DEG` is set just above the kneeling
+  not resting on anything. ``[bedlam].max_tilt_deg`` is set just above the kneeling
   patella (45°) and the sacrum (46°), which are real contacts.
 
 Height alone would label a foot swinging low through mid-stride; stillness alone
@@ -46,7 +46,7 @@ Two limits worth knowing before trusting a label:
   the thumb.
 * **The floor is one plane per sequence.** A person on an unmodelled step is blind to
   the readout; ``scene_contacts`` reports the share of frames where the whole body is
-  between the enter height and :data:`SUSPECT_M` as ``plane_suspect``.
+  between the enter height and ``[bedlam].suspect_m`` as ``plane_suspect``.
 """
 from __future__ import annotations
 
@@ -60,47 +60,6 @@ from better_robot import kinematics
 
 from bvr import body
 from bvr.contacts import detector
-
-#: Window (seconds) the speed is averaged across — a tenth of a second either side of
-#: now. Long enough to reject a foot swinging through at walking speed, short enough
-#: that a running stance (~0.25 s) fits inside a half-window.
-WINDOW_S = 0.20
-
-#: Speed (m/s) at which a point is half in contact; a label dies at twice this. A point provably on the floor reads 0.03 m/s at the median and
-#: 0.12 m/s at p90 from mocap jitter and foot roll, so 0.2 m/s is where contact ends.
-STILL_MPS = 0.10
-
-#: Height (metres) above the floor to start a contact, and the looser height that
-#: holds one. 8 cm is what the data needs: with the heel down and the shoe flat on the
-#: ground, the naked big toe sits 5.4–7.5 cm up (scene ``1a000787``), and a body
-#: kneeling on the floor has its knees at 4–7 cm and its palms at 5–7 cm
-#: (``0j000077``). Between 3.5 and 8 cm the label rate on the 200 viewer scenes goes
-#: from 17.8 % to 20.2 % and the toes of that flat shoe from 0 % to 75 % labelled.
-ENTER_M = 0.08
-EXIT_M = 0.10
-
-#: How far a contact frame's outward normal may lean from straight down. 55° sits just
-#: above the kneeling patella (45°) and the sacrum (46°), which the wide height band
-#: must keep, and below the ball of a vertical foot (60–75°), which it must not label
-#: — at 90° that ball is labelled two thirds of the time while kneeling on tucked toes.
-#: The cost is the thumb on a flat hand (61–69°); see the module docstring.
-MAX_TILT_DEG = 55.0
-
-#: Shortest contact that is not flicker, in seconds.
-MIN_SPAN_S = 0.10
-
-#: How close the body's lowest *mesh vertex* must be to the floor for the body to
-#: count as touching it. Only used to report the support check, never to label — and
-#: measured on the mesh rather than on the contact frames on purpose, so "was this
-#: person on the floor?" and "did the detector find a contact?" stay independent
-#: questions. Every touching frame should carry at least one label.
-TOUCH_M = 0.01
-
-#: Top of the band where the body is too high to label and too low to be airborne.
-#: The support check cannot see into it — it uses the same plane the labels do, so a
-#: person standing on an unmodelled step scores as correctly unlabelled. Counting
-#: the band is the one number that says "this scene's floor may be wrong".
-SUSPECT_M = 0.15
 
 #: The label schema of ``contacts_<n>.npz``, which this file shares.
 CONTACT_LABEL_SCHEMA = 2
@@ -176,11 +135,12 @@ def frame_positions(identity: bh.Identity, q: torch.Tensor, *, up: torch.Tensor,
 
 def contact_from_floor(positions: torch.Tensor, velocities: torch.Tensor,
                        normals: torch.Tensor, *, up: torch.Tensor, centroid: torch.Tensor,
-                       fps: float, window_s: float = WINDOW_S, still_mps: float = STILL_MPS,
-                       enter_m: float = ENTER_M, exit_m: float = EXIT_M,
-                       min_span_s: float = MIN_SPAN_S,
-                       max_tilt_deg: float = MAX_TILT_DEG) -> dict[str, torch.Tensor]:
+                       fps: float, window_s: float, still_mps: float, enter_m: float, exit_m: float,
+                       min_span_s: float, max_tilt_deg: float) -> dict[str, torch.Tensor]:
     """Label one person's contact frames against a known floor plane.
+
+    The six knobs are the keys of ``[bedlam]`` in ``bvr_datasets/bedlam2/configs/bedlam.toml``, which says what each
+    one means and why it has its value.
 
     :param positions: contact-frame world positions ``(N, F, 3)``.
     :param velocities: their world linear velocities ``(N, F, 3)``, m/s.
@@ -205,18 +165,17 @@ def contact_from_floor(positions: torch.Tensor, velocities: torch.Tensor,
     return {"contact": torch.as_tensor(contact), "height": height, "speed": speed, "tilt": tilt}
 
 
-def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict | None = None) -> dict:
+def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
     """Label every person in one BEDLAM2 scene.
 
     :param gt_dir: the scene's ``features/gt/<aa>/<bb>/<scene_id>`` directory.
     :param human: the pipeline's body (:func:`bvr.body.load`), on the device the scene is posed on.
-    :param knobs: overrides for the module defaults, by keyword name.
+    :param knobs: the ``[bedlam]`` table: the knobs of :func:`contact_from_floor`, ``touch_m`` and ``suspect_m``.
     :returns: the arrays :func:`save_contacts` stores, keyed by npz field name.
     """
     device = human.spec.device
-    knobs = dict(knobs or {})
-    touch_m = float(knobs.pop("touch_m", TOUCH_M))
-    suspect_m = float(knobs.pop("suspect_m", SUSPECT_M))
+    knobs = dict(knobs)
+    touch_m, suspect_m = knobs.pop("touch_m"), knobs.pop("suspect_m")
     meta = np.load(gt_dir / "smplx.npz")
     grav = np.load(gt_dir / "gravity.npz")
     up = torch.as_tensor(np.asarray(grav["up_world"], np.float32), device=device)
@@ -253,20 +212,14 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict | None = N
         "mesh_low_m": lowest,
         "touching": lowest <= touch_m,
         # Frames the readout is blind to: above the enter threshold, below airborne.
-        "plane_suspect": float(np.mean((lowest > knobs.get("enter_m", ENTER_M))
-                                       & (lowest <= suspect_m))),
+        "plane_suspect": float(np.mean((lowest > knobs["enter_m"]) & (lowest <= suspect_m))),
         "contact_frame_names": np.array(names),
         "frame_parent_joint": np.array(human.contact_frames.parent_joints, dtype=np.int64),
         "frame_vertex": np.array(human.contact_frames.vertex_ids, dtype=np.int64),
         "object_ids": np.asarray(meta["object_ids"], np.int32),
         "num_people": np.int32(people), "num_frames": np.int32(frames),
         "fps": np.float32(fps),
-        "window_s": np.float32(knobs.get("window_s", WINDOW_S)),
-        "still_mps": np.float32(knobs.get("still_mps", STILL_MPS)),
-        "enter_m": np.float32(knobs.get("enter_m", ENTER_M)),
-        "exit_m": np.float32(knobs.get("exit_m", EXIT_M)),
-        "max_tilt_deg": np.float32(knobs.get("max_tilt_deg", MAX_TILT_DEG)),
-        "min_span_s": np.float32(knobs.get("min_span_s", MIN_SPAN_S)),
+        **{name: np.float32(value) for name, value in knobs.items()},
         "touch_m": np.float32(touch_m),
         "suspect_m": np.float32(suspect_m),
     }
@@ -277,6 +230,3 @@ def save_contacts(path: Path, fields: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **fields)
 
-
-__all__ = ["calm_speed", "contact_from_floor", "frame_positions", "generalised_velocity", "save_contacts",
-           "scene_contacts"]

@@ -31,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
-from bvr_datasets._rigs import LIMBS, SENSOR_FORCES
+from bvr_datasets._rigs import write_sensor_forces
 from bvr_datasets.parkour.paths import PARKOUR
 
 
@@ -48,18 +48,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{clip.name}: no out tree, skipped")
             continue
         gt = np.load(clip / "forces.npz", allow_pickle=True)
-        if tuple(str(x) for x in gt["limbs"]) != LIMBS:
-            raise SystemExit(f"{clip.name}: force channels are not {LIMBS}")
         reaction = np.asarray(gt["forces"], np.float32)[:, :, :3]
         captured = np.asarray(gt["captured"], bool)
         reaction[~captured] = np.nan
-        total = reaction.sum(1)                      # a sum missing a limb is not the total
-        total[~captured.all(1)] = np.nan
-        (out_dir / SENSOR_FORCES).parent.mkdir(parents=True, exist_ok=True)
-        np.savez(
-            out_dir / SENSOR_FORCES,
-            reaction_world=reaction, total_world=total.astype(np.float32),
-            limbs=np.asarray(gt["limbs"]), captured=captured,
+        write_sensor_forces(
+            out_dir, reaction, gt["limbs"], captured=captured,
             world_aligned=np.bool_(False),
             method=np.str_("LAAS Parkour force plates + instrumented bar, MoCap world frame"),
             video_fps=np.float32(gt["fps"]), source=gt["source"])

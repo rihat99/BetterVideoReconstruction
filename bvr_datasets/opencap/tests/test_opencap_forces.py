@@ -26,11 +26,7 @@ from bvr_datasets import _rigs
 from bvr_datasets.opencap.export_opencap_mot import COLUMNS, plate_triple, write_mot
 from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, origin_moment
 from bvr_datasets.opencap.sensor_forces import main as sensor_forces_main
-from bvr_datasets.opencap.paths import LABVALIDATION
-
-#: A plate triple that has no COP does not need a fallback point; pass an unused one.
-NO_FALLBACK = None
-
+from bvr_datasets.paths import LABVALIDATION
 
 def triple(force: np.ndarray, moment: np.ndarray, y0: float = 0.006, fallback=None):
     """:func:`plate_triple` with a fallback point that is never reachable by accident."""
@@ -268,9 +264,9 @@ def _step_mot(step_s: float, seconds: float = 2.0):
 
 def test_resampling_honours_the_measured_time_offset() -> None:
     """Video frame i is mocap time ``i / 60 + offset``: the plate step moves accordingly."""
-    from bvr_datasets.opencap.import_opencap import FPS, LIMBS, _resample_forces, _resample_markers
+    from bvr_datasets.opencap.import_opencap import FPS, _resample_forces, _resample_markers
     columns, rows = _step_mot(step_s=1.0)
-    right = LIMBS.index("right_foot")
+    right = _rigs.LIMBS.index("right_foot")
     force, *_ = _resample_forces(columns, rows, 90, "walking1")
     assert np.argmax(force[:, right, 1] > LOADED_N) == 60
     force, *_ = _resample_forces(columns, rows, 90, "walking1", offset_s=0.5)

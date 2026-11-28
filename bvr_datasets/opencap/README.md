@@ -3,7 +3,7 @@
 OpenCap LabValidation (Uhlrich et al., PLOS Comp Biol 2023): 10 subjects x 17 trials, five static iPhones (720x1280 portrait,
 60 fps), Vicon markers (100 Hz) and two floor force plates (2000 Hz). We import camera `Cam1`.
 
-- **Where:** raw `<data root>/LabValidation_withVideos/subject*/` (`paths.py: LABVALIDATION`); imported
+- **Where:** raw `<data root>/LabValidation_withVideos/subject*/` (`bvr_datasets/paths.py: LABVALIDATION`); imported
   `LabValidation_withVideos/processed/<clip>/{video.mp4, forces.npz, markers.npz, meta.json, sync.json}`; the stored runs in
   `processed/out/<clip>/` (`human_optim/` on 12 clips; `human_optim_floorplane/` on 161 is of a recipe this code no longer has).
 - **Import:** `uv run python bvr_datasets/opencap/import_opencap.py [--subjects 2,3,4 --trials … --camera Cam1 --skip-existing]`;

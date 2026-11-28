@@ -31,21 +31,6 @@ MAX_SPAN_DIAG = 4.0
 MAX_SAMPLES = 8_000_000
 
 
-def project(points_world: torch.Tensor, extrinsic: torch.Tensor,
-            intrinsic_px: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """World points ``(..., 3)`` → pixel coordinates ``(..., 2)`` and depth ``(...)``.
-
-    ``extrinsic`` is camera-from-world ``(4, 4)`` and ``intrinsic_px`` a pixel-unit
-    OpenCV ``K (3, 3)``, so a point on the optical axis lands on ``(cx, cy)`` and
-    pixel ``(col, row)`` is sampled at exactly that continuous coordinate.
-    """
-    camera = points_world @ extrinsic[:3, :3].T + extrinsic[:3, 3]
-    depth = camera[..., 2]
-    uv = camera[..., :2] / depth.clamp_min(1e-6).unsqueeze(-1)
-    uv = uv * torch.stack((intrinsic_px[0, 0], intrinsic_px[1, 1]))
-    return uv + torch.stack((intrinsic_px[0, 2], intrinsic_px[1, 2])), depth
-
-
 def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tensor,
                  *, height: int, width: int, near: float = NEAR_M,
                  max_samples: int = MAX_SAMPLES) -> tuple[torch.Tensor, torch.Tensor, int]:
@@ -147,6 +132,3 @@ def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tenso
     ids = torch.where(torch.isfinite(best), (who + 1).to(torch.uint8),
                       torch.zeros((), dtype=torch.uint8, device=device))
     return ids, stack, dropped
-
-
-__all__ = ["project", "instance_map", "NEAR_M"]

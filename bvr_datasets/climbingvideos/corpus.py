@@ -24,13 +24,13 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
-from bvr import run
+from bvr import config, run
 from bvr_datasets.climbingvideos import scene_db
-from bvr_datasets.climbingvideos.paths import CLIMBING
+from bvr_datasets.paths import CLIMBING
 
+#: The corpus settings, which ``assign_dataset_split.py`` also reads.
 CONFIG = Path(__file__).resolve().parent / "configs" / "corpus.toml"
 
 #: The stage folders of a scene that a clip tree holds.
@@ -70,15 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="build the view, log the commands, run nothing")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
-    with CONFIG.open("rb") as file:
-        corpus = tomllib.load(file)["corpus"]
+    corpus = config.load(defaults=CONFIG)["corpus"]
     paths = scene_db.ScenePaths(CLIMBING)
     with paths.connect() as connection:
         rows = scene_db.select_targets(connection, categories=tuple(corpus["categories"]),
                                        rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"])
     rows = scene_db.resolve_rows(rows, scenes=args.scenes, sample=args.sample, limit=args.limit, seed=corpus["seed"])
     index, count = (int(part) for part in args.shard.split("/"))
-    rows = scene_db.stride_shard(rows, index - 1, count)     # shards link and run disjoint scenes
+    rows = rows[index - 1::count]     # shards link and run disjoint scenes
     if not rows:
         print("[corpus] no scene matches the selection", flush=True)
         return 1

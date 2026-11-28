@@ -50,14 +50,13 @@ import torch
 from bvr import files, paths
 from bvr.geometry.intrinsics import normalize_K
 from bvr.geometry.normals import estimate_point_normals
+from bvr_datasets.paths import PETER
 from bvr_datasets.peter.gt.extract_frames import SETS
-from bvr_datasets.peter.paths import PETER
+from bvr_datasets.peter.gt.reconstruct_vggt import CALIB_REF, VIEW_NAMES
 from bvr_datasets.peter.sensor_forces import R_CW3_WALL_TO_WORLD, per_frame
 
 CLIPS_DIR = PETER / "climb_wall_3"
 SINGLE_OUT = PETER / "out_climb_wall_3_single"
-VIEW_NAMES = ["cam_left", "cam_right", "cam_3"]
-CALIB_REF = {"16b": "16", "16c": "16"}
 FPS = 30.0
 #: The six first clips: both climbers at every inclination, mid-climb parts, and
 #: only 16-degree recordings whose cam_3 pose the calibration video saw (set 16).

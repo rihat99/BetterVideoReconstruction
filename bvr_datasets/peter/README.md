@@ -4,7 +4,7 @@ The "peter" demonstrator rigs, where contact is **measured**, not estimated: `ca
 `climb_wall_2` and `climb_wall_3` (an inclined wall with a 3-axis force board under each limb's hold, ~99 Hz; climb_wall_3 is
 the 2026-09 session: two climbers, wall at 0 / 16 / 32 deg), two or three synchronized static cameras. See `board_contacts.md`.
 
-- **Where:** `<data root>/peter/<rig>/<clip>/{cam_left,cam_right,cam_3}.mp4` + `forces.npz` (`paths.py: PETER`); the stored
+- **Where:** `<data root>/peter/<rig>/<clip>/{cam_left,cam_right,cam_3}.mp4` + `forces.npz` (`bvr_datasets/paths.py: PETER`); the stored
   single-view runs in `peter/out_<rig>_single/<clip>/`, the climb_wall_3 ground truth in `peter/climb_wall_3_gt/`.
 - **Videos:** the pipeline names a clip by its video, so a run reads a folder of links `<clip>.mp4`:
   `mkdir -p <videos> && for c in <data root>/peter/climb_wall_3/*/; do ln -s "${c}cam_left.mp4" "<videos>/$(basename $c).mp4"; done`

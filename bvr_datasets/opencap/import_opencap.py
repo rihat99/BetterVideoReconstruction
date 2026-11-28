@@ -98,9 +98,10 @@ import numpy as np
 import yaml
 from imageio_ffmpeg import get_ffmpeg_exe, read_frames
 
-
+from bvr.terms.dynamics import GRAVITY
+from bvr_datasets._rigs import LIMBS
 from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, origin_moment
-from bvr_datasets.opencap.paths import LABVALIDATION
+from bvr_datasets.paths import LABVALIDATION
 
 SRC = LABVALIDATION
 DST = SRC / "processed"
@@ -109,7 +110,6 @@ SUBJECTS = (2, 3, 4)
 TRIALS = ("walking1", "squats1", "STS1", "DJ1")
 CAMERA = "Cam1"
 
-LIMBS = ("left_hand", "right_hand", "left_foot", "right_foot")
 FPS = 60.0            # video, and the rate every imported array is sampled at
 MOCAP_FPS = 100.0     # TRC markers
 FORCE_FPS = 2000.0    # force plates
@@ -257,7 +257,7 @@ def _resample_markers(times: np.ndarray, xyz: np.ndarray, n_frames: int,
 def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
                      trial: str, offset_s: float = 0.0,
                      mass_kg: float = 0.0) -> tuple[np.ndarray, ...]:
-    """Per-video-frame plate readings in :data:`LIMBS` order (hands stay zero).
+    """Per-video-frame plate readings in :data:`~bvr_datasets._rigs.LIMBS` order (hands stay zero).
 
     The bins are centred on the frame timestamps ``i / FPS + offset_s`` and the WRENCH
     is what gets averaged; see the module docstring for both.
@@ -306,7 +306,7 @@ def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
         # then neither foot's share is measured.
         vertical = force[:, 2:, 1]
         silent = vertical < LOADED_N
-        shared = silent.any(1) & (vertical.sum(1) > 0.8 * mass_kg * 9.81)
+        shared = silent.any(1) & (vertical.sum(1) > 0.8 * mass_kg * GRAVITY)
         captured[:, 2:] &= ~silent
         captured[shared, 2:] = False
     return force, cop, torque, captured

@@ -12,6 +12,7 @@ human step: detection, labels and forces (``bvr_datasets/peter/chain.py`` runs t
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from pathlib import Path
 
 import better_human as bh
 import numpy as np
@@ -57,6 +58,21 @@ def human(device: torch.device | str, frames: Collection[str] = LIMB_FRAMES) -> 
     shipped = bh.io.shipped_frame_set("smplx_contacts")
     return bh.HumanModel.from_spec(body.load(device).spec,
                                    contact_frames={name: frame for name, frame in shipped.items() if name in frames})
+
+
+def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray, **extra: np.ndarray) -> None:
+    """Write ``<clip_dir>/human_optim/sensor_forces.npz``: ``reaction_world (N, 4, 3)``, ``total_world (N, 3)``, ``limbs``
+    and the rig's ``extra`` arrays.
+
+    ``reaction`` is NaN where the rig did not watch a limb, so the total of such a frame is NaN: a sum missing a limb is
+    not the total. ``limbs`` must name :data:`LIMBS` in order.
+    """
+    if tuple(str(limb) for limb in limbs) != LIMBS:
+        raise ValueError(f"{clip_dir.name}: force channels are {list(limbs)}, expected {list(LIMBS)}")
+    path = clip_dir / SENSOR_FORCES
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, reaction_world=reaction.astype(np.float32), total_world=reaction.sum(1).astype(np.float32),
+             limbs=np.asarray(limbs), **extra)
 
 
 def limb_contact(sensor_forces: dict[str, np.ndarray], frames: int) -> tuple[np.ndarray, np.ndarray]:
