@@ -160,20 +160,10 @@ class Trial:
         problem.scalar("wall_penetration", self.wall, weight=0.0)
         return problem
 
-    def look(self, identity: bh.Identity, labels: torch.Tensor | None = None):
-        """A phase's ``on_start``: the scene around the standing body and, given ``labels``, each one's wall patch
-        as ``cam_left`` sees it."""
-        prune = {key: self.config["penetration"][key] for key in ("prune_margin_m", "max_candidates")}
-        patch = {key: self.config["contact_acquisition"][key] for key in ("radius_px", "patch_k", "conf_thresh")}
-
-        def on_start(problem: optim.Problem, x: dict[str, torch.Tensor]) -> tuple[dict, dict]:
-            state = objective.posed(identity, x["q"])
-            data = {"scene": scene.candidates(self.scene, objective.reach(state), self.tracked, **prune)}
-            if labels is not None:
-                data["patches"] = scene.patches(self.scene, body.contact_frames(state), labels,
-                                                self.views[0].cameras, self.image_size, **patch)
-            return x, data
-        return on_start
+    def scene_refresh(self, identity: bh.Identity, labels: torch.Tensor | None = None):
+        """A phase's ``on_start`` (:func:`bvr.fit.scene_refresh`): the wall patches are those ``cam_left`` sees."""
+        return fit.scene_refresh(identity, self.scene, self.tracked, self.views[0].cameras, self.image_size,
+                                 self.config, labels)
 
 
 def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
@@ -203,7 +193,7 @@ def placed(trial: Trial, identity: bh.Identity) -> torch.Tensor:
     weights, placing = ({name: weight for name, weight in table.items() if name != "chamfer"}
                         for table in (options["weights"], root["weights"]))
     free = first(BODY, human) if options["freeze_fingers"] else None
-    iterations, look = options["iterations"], trial.look(identity)
+    iterations, look = options["iterations"], trial.scene_refresh(identity)
     result = optim.run(trial.problem(identity, start).with_(data={"labels": trial.loaded()}), [
         fit.adam("root", root["iterations"], config, weights=placing, free=first(ROOT, human)),
         fit.adam("full", iterations["full"], config, weights=weights | dict.fromkeys(SCENE_TERMS, 0.0), free=free),
@@ -219,7 +209,7 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     start = files.load_npz(clip.find(paths.KINEMATIC_1), "bvr-kinematics")
     labels = trial.tensor(_contacts(clip, human)["frame_contact"]) & trial.tracked[..., None]
     identity = body.bake(human, trial.tensor(start["betas"]))
-    look = trial.look(identity, labels)
+    look = trial.scene_refresh(identity, labels)
     result = optim.run(trial.problem(identity, trial.tensor(start["q"])).with_(data={"labels": labels}), [
         fit.adam(name, options["iterations"][name], config, weights=options["weights"], free=free, on_start=look)
         for name, free in (("root", first(ROOT, human)), ("full", None), ("refine", None))])
@@ -244,21 +234,15 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     edges = dynamics.cone_edges(skin, config["friction"]["half_angle_deg"]) * held[..., None, None]
     physics = {"edges": edges, "held": held, "tracked": trial.tracked, "time": time,
                "multipliers": config["torque_multipliers"]}
-    weights, iterations = options["weights"], options["iterations"]
-
-    forces_alone = optim.Problem({"activation": torch.zeros(*held.shape, 4, device=q.device)})
-    dynamics.register(forces_alone, identity, **physics, fixed=objective.posed(identity, q))
-    warm = optim.run(forces_alone, [fit.lbfgs(
-        "forces", iterations["forces"], config, history=options["forces_history"],
-        gradient_tolerance=options["gradient_tolerance"],
-        weights={name: weights[name] for name in dynamics.TERMS})]).x["activation"]
+    warm = solve_dynamics.warm_forces(identity, q, physics, config)
     problem = trial.problem(identity, q, variables={"activation": warm})
     dynamics.register(problem, identity, **physics)
     counted = dynamics.counted_rows(time, trial.tracked, held)
     problem.scalar("board_force", board_force(human, tensor(contacts["limb_force_world"]), counted,
                                               dynamics.weight(identity)), weight=0.0, reads=("forces",))
-    result = optim.run(problem.with_(data={"labels": held}), [
-        fit.lbfgs("joint", iterations["joint"], config, weights=weights, on_start=trial.look(identity, held))])
+    result = optim.run(problem.with_(data={"labels": held}), [fit.lbfgs(
+        "joint", options["iterations"]["joint"], config, weights=options["weights"],
+        on_start=trial.scene_refresh(identity, held))])
     solve_dynamics.save(clip, start, identity, objective.posed(identity, result.x["q"]).q, result.x["activation"],
                         edges, held, down, time)
 

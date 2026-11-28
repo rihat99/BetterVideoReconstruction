@@ -76,20 +76,30 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         fitted = dynamics.under_gravity(body.bake(human, tensor(start["betas"])[people]), tensor(down))
         physics = {"edges": edges[people], "held": held[people], "tracked": evidence.tracked, "time": time,
                    "multipliers": config["torque_multipliers"]}
-        weights, iterations = options["weights"], options["iterations"]
-        forces_alone = optim.Problem({"activation": activation[people]})
-        dynamics.register(forces_alone, fitted, **physics, fixed=objective.posed(fitted, q[people]))
-        warm = optim.run(forces_alone, [fit.lbfgs(
-            "forces", iterations["forces"], config, history=options["forces_history"],
-            gradient_tolerance=options["gradient_tolerance"],
-            weights={name: weights[name] for name in dynamics.TERMS})]).x["activation"]
+        warm = warm_forces(fitted, q[people], physics, config)
         problem = evidence.problem(fitted, q[people], config["contact_attraction"], variables={"activation": warm})
         dynamics.register(problem, fitted, **physics)
-        result = optim.run(problem.with_(data={"labels": held[people]}), [
-            fit.lbfgs("joint", iterations["joint"], config, weights=weights, on_start=evidence.scene_refresh(fitted))])
+        result = optim.run(problem.with_(data={"labels": held[people]}), [fit.lbfgs(
+            "joint", options["iterations"]["joint"], config, weights=options["weights"],
+            on_start=evidence.scene_refresh(fitted))])
         q[people], activation[people] = objective.posed(fitted, result.x["q"]).q, result.x["activation"]
 
     save(clip, start, identity, q, activation, edges, held, down, time)
+
+
+def warm_forces(identity: bh.Identity, q: torch.Tensor, physics: dict, config: dict) -> torch.Tensor:
+    """The solve ``forces``: activations ``(P, T, F, 4)`` that carry the bodies of ``identity`` at ``q (P, T, 211)``.
+
+    The pose is held and the forces start at zero. ``physics`` is what :func:`bvr.terms.dynamics.register` takes
+    besides the problem and the identity; the solve is ``[stages.kindyn_1]``'s.
+    """
+    options = config["stages"]["kindyn_1"]
+    problem = optim.Problem({"activation": q.new_zeros(*physics["held"].shape, 4)})
+    dynamics.register(problem, identity, **physics, fixed=objective.posed(identity, q))
+    return optim.run(problem, [fit.lbfgs(
+        "forces", options["iterations"]["forces"], config, history=options["forces_history"],
+        gradient_tolerance=options["gradient_tolerance"],
+        weights={name: options["weights"][name] for name in dynamics.TERMS})]).x["activation"]
 
 
 def save(clip: paths.Clip, start: dict[str, np.ndarray], identity: bh.Identity, q: torch.Tensor,
