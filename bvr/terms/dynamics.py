@@ -29,7 +29,7 @@ from functools import partial
 import better_human as bh
 import torch
 from better_robot import Model, kinematics, optim
-from better_robot.dynamics import inverse_dynamics
+from better_robot.dynamics import contact_wrenches, inverse_dynamics
 from torch.nn.functional import normalize, pad, softplus
 
 from bvr.terms import Term, motion
@@ -137,7 +137,7 @@ def torques(body: bh.HumanState, velocity: torch.Tensor, acceleration: torch.Ten
     and the lever arms of the forces.
     """
     v, a = rates(time, velocity, acceleration)
-    wrenches = bh.terms.contact_wrenches(
+    wrenches = contact_wrenches(
         body.model, body.kinematics, forces=forces, frames=body.identity.human.contact_frames.names)
     return inverse_dynamics(body.model, body.kinematics, v=v, a=a, external_forces=wrenches)
 
