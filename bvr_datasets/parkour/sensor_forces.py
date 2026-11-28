@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from bvr_datasets._rigs import write_sensor_forces
-from bvr_datasets.parkour.paths import PARKOUR
+from bvr_datasets.paths import PARKOUR
 
 
 def main(argv: list[str] | None = None) -> int:

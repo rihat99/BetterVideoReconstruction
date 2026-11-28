@@ -54,7 +54,7 @@ from pathlib import Path
 import numpy as np
 
 from bvr_datasets._rigs import LIMBS
-from bvr_datasets.parkour.paths import PARKOUR
+from bvr_datasets.paths import PARKOUR
 
 SRC = PARKOUR
 DST = SRC / "processed"

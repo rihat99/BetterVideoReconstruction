@@ -8,5 +8,7 @@ BEDLAM2_OUR = data_root() / "BEDLAM2_our"
 CLIMBING = data_root() / "ClimbingVideos"
 #: OpenCap LabValidation: the raw subjects and the imported clips.
 LABVALIDATION = data_root() / "LabValidation_withVideos"
+#: The LAAS Parkour dataset.
+PARKOUR = data_root() / "Parkour-dataset"
 #: The peter rig recordings.
 PETER = data_root() / "peter"
