@@ -19,22 +19,22 @@ import argparse
 import json
 import random
 import sqlite3
-import tomllib
 from datetime import datetime
 from pathlib import Path
 
+from bvr import config
+from bvr_datasets.climbingvideos.corpus import CONFIG
 from bvr_datasets.climbingvideos.paths import CLIMBING
 from bvr_datasets.climbingvideos.scene_db import ScenePaths, select_targets
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parent / "configs" / "corpus.toml")
+    parser.add_argument("--config", type=Path, help="a delta over configs/corpus.toml")
     parser.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
     args = parser.parse_args(argv)
 
-    with args.config.open("rb") as file:
-        cfg = tomllib.load(file)
+    cfg = config.load(args.config, defaults=CONFIG)
     corpus, split = cfg["corpus"], cfg["split"]
     test_frac, max_scenes, seed = split["test_frames_frac"], split["max_test_video_scenes"], split["seed"]
 

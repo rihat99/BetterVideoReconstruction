@@ -1,6 +1,7 @@
 # The BEDLAM2 ground-truth readouts of bvr_datasets/bedlam2/label_bedlam2.py:
 # the ground-contact labels ([bedlam]) and the force solve at the frozen pose ([bedlam_forces]).
-# Relative paths are resolved from the repository root.
+# Relative paths are resolved from the repository root. A delta over this file (label_bedlam2.py --config)
+# starts with base = "bvr_datasets/bedlam2/configs/bedlam.toml" and may change only keys this file has.
 
 [runtime]
 device = "cuda"            # where masks and contacts are posed (the CPU when no GPU is visible)
@@ -8,19 +9,30 @@ device = "cuda"            # where masks and contacts are posed (the CPU when no
 [bedlam]                    # bvr_datasets/bedlam2/label_bedlam2.py ground-contact readout → gt/contacts.npz
                            # (masks / boxes / validity have no knobs beyond the 1/3-out-of-frame
                            #  rule baked into bvr_datasets/bedlam2/masks.py)
-window_s = 0.20            # seconds the contact-frame speed is averaged over (a tenth either side)
+window_s = 0.20            # seconds the contact-frame speed is averaged over (a tenth either side): long
+                           #  enough to reject a foot swinging through at walking speed, short enough that
+                           #  a running stance (~0.25 s) fits inside a half-window
 still_mps = 0.10           # speed (m/s) at which a point is half in contact; twice this kills a label.
-                           #  The speed is BetterRobot's: frame Jacobian x generalised velocity
+                           #  The speed is BetterRobot's: frame Jacobian x generalised velocity. A point
+                           #  provably on the floor reads 0.03 m/s at the median and 0.12 at p90 (mocap
+                           #  jitter, foot roll), so 0.2 m/s is where contact ends
 enter_m = 0.08             # height above the floor that starts a contact, metres. Wide on purpose:
                            #  BEDLAM2 lifts the whole body by the shoe sole and poses the naked toes
-                           #  5-7 cm up inside a flat shoe (see bvr_datasets/bedlam2/contacts.py ENTER_M)
+                           #  5.4-7.5 cm up inside a flat shoe with the heel down (scene 1a000787); a
+                           #  kneeling body has knees at 4-7 cm, palms at 5-7 cm (0j000077). From 3.5 to
+                           #  8 cm the label rate on the 200 viewer scenes goes from 17.8 % to 20.2 % and
+                           #  the toes of that flat shoe from 0 % to 75 % labelled
 exit_m = 0.10              # looser height that holds one (hysteresis, so labels do not blink)
 max_tilt_deg = 55.0        # the skin at a contact frame must face the floor within this. What keeps
                            #  the ball of a vertical foot (60-75 deg) out of the wide band above while
-                           #  a kneeling patella (45 deg) and the sacrum (46 deg) stay in
+                           #  a kneeling patella (45 deg) and the sacrum (46 deg) stay in; at 90 deg that
+                           #  ball is labelled two thirds of the time while kneeling on tucked toes. The
+                           #  cost is the thumb on a flat hand (61-69 deg; contacts.py's docstring)
 min_span_s = 0.10          # shortest contact that is not flicker, seconds
 suspect_m = 0.15           # top of the band the readout is blind to (too high to label, too low to
-                           #  be airborne); its share is reported per scene as "plane suspect"
+                           #  be airborne); its share is reported per scene as "plane suspect". The support
+                           #  check shares the labels' plane, so a person on an unmodelled step scores as
+                           #  correctly unlabelled: this share is the one number that says the floor is wrong
 touch_m = 0.01             # lowest MESH vertex within this of the floor = the body is touching it
                            #  (reporting only; measured on the mesh so the support check is not circular)
 

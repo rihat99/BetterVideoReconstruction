@@ -5,7 +5,8 @@
 :func:`load` lays a delta over its base table by table and raises :class:`ConfigError`, before
 any compute, for a key or a table the base does not have, a value of another type than the
 base's, a file without a base, and a base cycle. Code reads ``config["chamfer"]["sat_m"]``: no
-default lives outside the base file.
+default lives outside the base file. A dataset tool's settings (``bvr_datasets/*/configs/``) end a
+chain of their own: ``load(delta, defaults=<the tool's file>)``.
 
 A table named ``weights`` is the one place where a delta may add a key: a term that a stage's
 table does not name is off in that stage, and a name that is no term of the stage raises when
@@ -28,12 +29,13 @@ class ConfigError(Exception):
     """A config file that cannot be laid over the defaults."""
 
 
-def load(path: str | Path | None = None) -> dict:
+def load(path: str | Path | None = None, *, defaults: Path = BASE) -> dict:
     """Return the resolved configuration: the defaults with the delta at ``path`` laid over them.
 
     :param path: a delta file; ``None`` gives the defaults alone.
+    :param defaults: the file the chain ends at: ``configs/bvr.toml``, or a dataset tool's own settings.
     """
-    return _load(BASE if path is None else Path(path), ())
+    return _load(defaults if path is None else Path(path), (), defaults.resolve())
 
 
 def select(config: dict, sections: Iterable[str]) -> dict:
@@ -52,7 +54,7 @@ def select(config: dict, sections: Iterable[str]) -> dict:
     return selected
 
 
-def _load(path: Path, chain: tuple[Path, ...]) -> dict:
+def _load(path: Path, chain: tuple[Path, ...], defaults: Path) -> dict:
     path = path.resolve()
     if path in chain:
         raise ConfigError("config base cycle: " + " -> ".join(str(p) for p in (*chain, path)))
@@ -64,11 +66,11 @@ def _load(path: Path, chain: tuple[Path, ...]) -> dict:
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path}: {error}") from error
     base = tables.pop("base", None)
-    if path == BASE.resolve():
+    if path == defaults:
         return tables
     if not isinstance(base, str):
-        raise ConfigError(f'{path} names no base; a delta starts with base = "configs/bvr.toml"')
-    return _merge(_load(REPO_ROOT / base, (*chain, path)), tables, path, ())
+        raise ConfigError(f'{path} names no base; a delta starts with base = "{defaults.relative_to(REPO_ROOT)}"')
+    return _merge(_load(REPO_ROOT / base, (*chain, path), defaults), tables, path, ())
 
 
 def _merge(base: dict, delta: dict, source: Path, table: tuple[str, ...]) -> dict:
