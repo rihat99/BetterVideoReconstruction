@@ -13,6 +13,7 @@ pipeline and is opened **read-only** here; :meth:`ScenePaths.connect_rw` exists
 only for the explicit, auditable writes: the train/test split and BEDLAM2's
 unselection of scenes without a valid person.
 """
+
 from __future__ import annotations
 
 import random
@@ -67,8 +68,10 @@ def select_targets(
     rope_supported: int | None,
 ) -> list[sqlite3.Row]:
     """The curated target scenes, ordered by ``scene_id`` (stable)."""
-    q = ("SELECT scene_id, video_id, rel_path, width, height, fps, n_frames, vlm_category "
-         "FROM scenes WHERE human_selected = 1")
+    q = (
+        "SELECT scene_id, video_id, rel_path, width, height, fps, n_frames, vlm_category "
+        "FROM scenes WHERE human_selected = 1"
+    )
     params: list = []
     if categories:
         q += f" AND vlm_category IN ({','.join('?' * len(categories))})"
@@ -98,8 +101,10 @@ def resolve_rows(
         want = [s.strip() for s in scenes.split(",") if s.strip()]
         by_id = {r["scene_id"]: r for r in rows}
         if missing := [s for s in want if s not in by_id]:
-            raise ValueError(f"{len(missing)} scene(s) not in the target set (a typo, or excluded by the "
-                             f"selection's filters): {missing}")
+            raise ValueError(
+                f"{len(missing)} scene(s) not in the target set (a typo, or excluded by the "
+                f"selection's filters): {missing}"
+            )
         return [by_id[s] for s in want]
     if sample is not None:
         k = min(sample, len(rows))

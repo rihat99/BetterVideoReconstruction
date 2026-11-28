@@ -1,4 +1,5 @@
 """The rules of the contact readout: what makes a label, and what must never make one."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -7,13 +8,41 @@ import torch
 from bvr.contacts import confidence, detector, labels
 from bvr.terms.scene import Scene
 
-NAMES = ("heel_left", "heel_right", "toe_above_left", "toe_above_right", "palm_left", "knee_left", "ball_inner_left",
-         "ball_outer_left", "ball_inner_right", "ball_outer_right", "big_toe_left", "big_toe_right")
+NAMES = (
+    "heel_left",
+    "heel_right",
+    "toe_above_left",
+    "toe_above_right",
+    "palm_left",
+    "knee_left",
+    "ball_inner_left",
+    "ball_outer_left",
+    "ball_inner_right",
+    "ball_outer_right",
+    "big_toe_left",
+    "big_toe_right",
+)
 COLUMN = {name: column for column, name in enumerate(NAMES)}
-RULES = {"names": NAMES, "close_thresh_m": 0.03, "exit_thresh_m": 0.035, "min_frames": 3, "still_m": 0.04,
-         "still_override_m": 0.01, "max_dist_m": 0.10, "conf_thresh": 0.1}
-CONTACTS = {"close_thresh_m": 0.03, "exit_thresh_m": 0.035, "min_span_s": 0.1, "max_dist_m": 0.10, "conf_thresh": 0.1,
-            "merge_dist_m": 0.03, "merge_max_gap_s": 2.0, "merge_sdf_m": 0.08}
+RULES = {
+    "names": NAMES,
+    "close_thresh_m": 0.03,
+    "exit_thresh_m": 0.035,
+    "min_frames": 3,
+    "still_m": 0.04,
+    "still_override_m": 0.01,
+    "max_dist_m": 0.10,
+    "conf_thresh": 0.1,
+}
+CONTACTS = {
+    "close_thresh_m": 0.03,
+    "exit_thresh_m": 0.035,
+    "min_span_s": 0.1,
+    "max_dist_m": 0.10,
+    "conf_thresh": 0.1,
+    "merge_dist_m": 0.03,
+    "merge_max_gap_s": 2.0,
+    "merge_sdf_m": 0.08,
+}
 GATE = {"still_m": 0.04, "still_override_m": 0.01, "detect_min_frames": 3}
 FORCE = {"theta_bw": 0.02, "theta_hold_bw": 0.01, "far_still_x": 4.0, "confirm_bw": 0.02}
 
@@ -34,8 +63,11 @@ def at(frames: int, **distance: float | list[float]) -> np.ndarray:
 
 def test_scene_signals_measure_the_offset_along_the_scene_normal_and_no_scene_is_no_evidence() -> None:
     grid = torch.cartesian_prod(torch.linspace(-1, 1, 21), torch.linspace(-1, 1, 21))
-    floor = Scene(torch.cat((grid, torch.zeros(len(grid), 1)), dim=1),
-                  torch.tensor([0.0, 0.0, 1.0]).expand(len(grid), 3), torch.full((len(grid),), 2.0))
+    floor = Scene(
+        torch.cat((grid, torch.zeros(len(grid), 1)), dim=1),
+        torch.tensor([0.0, 0.0, 1.0]).expand(len(grid), 3),
+        torch.full((len(grid),), 2.0),
+    )
     points = torch.tensor([[[0.0, 0.0, 0.02]], [[0.0, 0.0, -0.01]], [[5.0, 5.0, 5.0]]])
     down = torch.tensor([0.0, 0.0, -1.0]).expand(3, 1, 3)
     found = detector.scene_signals(points, down, floor, prune_margin_m=0.1)
@@ -142,9 +174,19 @@ def read(load: np.ndarray, far: float, drift: float, signed: np.ndarray | None =
     frames = len(load)
     signed = at(frames) if signed is None else signed
     return labels.read(
-        signals(signed), torch.full((frames, len(NAMES)), drift), torch.zeros(frames, len(NAMES), 3), load,
-        np.full((frames, len(NAMES)), far), np.zeros(frames, bool), np.ones(frames, bool), names=NAMES, fps=30.0,
-        contacts=CONTACTS, gate=GATE, force=FORCE)
+        signals(signed),
+        torch.full((frames, len(NAMES)), drift),
+        torch.zeros(frames, len(NAMES), 3),
+        load,
+        np.full((frames, len(NAMES)), far),
+        np.zeros(frames, bool),
+        np.ones(frames, bool),
+        names=NAMES,
+        fps=30.0,
+        contacts=CONTACTS,
+        gate=GATE,
+        force=FORCE,
+    )
 
 
 def test_load_labels_a_frame_wherever_it_sits_if_it_is_still_or_near() -> None:
@@ -153,9 +195,9 @@ def test_load_labels_a_frame_wherever_it_sits_if_it_is_still_or_near() -> None:
     far_and_still = read(load, far=0.5, drift=0.02)
     assert far_and_still.contact[:, COLUMN["palm_left"]].tolist() == [False] * 2 + [True] * 6 + [False] * 2
     assert far_and_still.loaded.sum() == 6 and not far_and_still.geometric.any()
-    assert not read(load, far=0.5, drift=0.5).contact.any()         # far and moving: scraps on a flying limb
-    assert read(load, far=0.05, drift=0.5).contact.sum() == 6       # near: load alone labels
-    assert not read(load, far=np.nan, drift=np.nan).contact.any()   # nothing measured reads as far and moving
+    assert not read(load, far=0.5, drift=0.5).contact.any()  # far and moving: scraps on a flying limb
+    assert read(load, far=0.05, drift=0.5).contact.sum() == 6  # near: load alone labels
+    assert not read(load, far=np.nan, drift=np.nan).contact.any()  # nothing measured reads as far and moving
 
 
 def test_load_never_labels_a_heel_or_a_knee_and_geometry_never_a_knee() -> None:
@@ -187,22 +229,35 @@ def test_seconds_to_a_label_change_ignore_tracking_gaps() -> None:
 
 
 def test_drift_makes_a_contact_label_less_sure_and_a_free_label_more_sure() -> None:
-    coefficients = {"drift_floor_m": 0.005, "transition_cap_s": 1.0,
-                    "contact": {"intercept": 0.0, "log_drift": -0.8, "log_transition": 0.5, "hand": -0.3},
-                    "free": {"intercept": 0.0, "log_drift": 1.0, "log_transition": 0.6, "hand": 0.8}}
+    coefficients = {
+        "drift_floor_m": 0.005,
+        "transition_cap_s": 1.0,
+        "contact": {"intercept": 0.0, "log_drift": -0.8, "log_transition": 0.5, "hand": -0.3},
+        "free": {"intercept": 0.0, "log_drift": 1.0, "log_transition": 0.6, "hand": 0.8},
+    }
     still, moved = confidence.label_confidence(
-        np.array([[True, True]] * 4), np.array([[0.01, 0.10]] * 4, np.float32), np.ones(4, bool), 30.0,
-        ("left_wrist", "right_wrist"), coefficients)[0]
+        np.array([[True, True]] * 4),
+        np.array([[0.01, 0.10]] * 4, np.float32),
+        np.ones(4, bool),
+        30.0,
+        ("left_wrist", "right_wrist"),
+        coefficients,
+    )[0]
     assert still > moved
     free = confidence.label_confidence(
-        np.array([[False, False, True]] * 4), np.array([[0.01, 0.10, np.nan]] * 4, np.float32),
-        np.array([True, True, True, False]), 30.0, ("left_wrist", "right_wrist", "left_elbow"), coefficients)
+        np.array([[False, False, True]] * 4),
+        np.array([[0.01, 0.10, np.nan]] * 4, np.float32),
+        np.array([True, True, True, False]),
+        30.0,
+        ("left_wrist", "right_wrist", "left_elbow"),
+        coefficients,
+    )
     assert free[0, 0] < free[0, 1] and np.isnan(free[:, 2]).all() and np.isnan(free[3]).all()
 
 
 def test_force_confidence_falls_with_the_residual_and_with_implausible_load() -> None:
     root, forces = np.zeros((1, 4, 6), np.float32), np.zeros((1, 4, 2, 3), np.float32)
-    root[0, 1, 0] = 350.0         # half a body weight of unexplained force: the confidence halves
-    forces[0, 2, :, 2] = 1400.0   # four body weights of support: one above the cap
+    root[0, 1, 0] = 350.0  # half a body weight of unexplained force: the confidence halves
+    forces[0, 2, :, 2] = 1400.0  # four body weights of support: one above the cap
     trust = confidence.force_confidence(root, forces, np.array([[True, True, True, False]]), np.array([700.0]))
     assert np.allclose(trust[0], [1.0, 0.5, 0.5, 0.0])

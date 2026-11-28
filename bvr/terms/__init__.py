@@ -6,6 +6,7 @@ loss per person, ``(P,)``: a mean over that person's own tracked frames. ``visua
 video says, ``motion`` the frame-rate rule and smoothness, ``scene`` contact with the static scene,
 and ``objective`` puts them on one problem.
 """
+
 from collections.abc import Callable
 
 import torch

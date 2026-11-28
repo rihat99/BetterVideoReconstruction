@@ -5,6 +5,7 @@ its manifest says so, and a resume skips it only while the config it read, the c
 and the checksums of its inputs are what the manifest recorded (:func:`stale`). A file that merely
 exists proves nothing: it may be half a run's, or an older config's.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -21,9 +22,24 @@ FORMAT = "bvr-stage"
 FORMAT_VERSION = 1
 
 
-def record(*, step: str, status: str, error: str | None, started: str, finished: str, seconds: float,
-           command: list[str], config: dict, code: dict, environment: dict, device: str, seed: int,
-           peak_gpu_bytes: int, inputs: dict, outputs: dict) -> dict:
+def record(
+    *,
+    step: str,
+    status: str,
+    error: str | None,
+    started: str,
+    finished: str,
+    seconds: float,
+    command: list[str],
+    config: dict,
+    code: dict,
+    environment: dict,
+    device: str,
+    seed: int,
+    peak_gpu_bytes: int,
+    inputs: dict,
+    outputs: dict,
+) -> dict:
     """Return a manifest: every field, in the order it is written.
 
     :param status: ``"complete"`` or ``"failed"``; ``error`` says why it failed.
@@ -32,14 +48,24 @@ def record(*, step: str, status: str, error: str | None, started: str, finished:
     :param outputs: per output, named relative to the clip, its checksum.
     """
     return {
-        "format": FORMAT, "format_version": FORMAT_VERSION,
-        "step": step, "status": status, "error": error,
-        "started": started, "finished": finished, "seconds": seconds,
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "step": step,
+        "status": status,
+        "error": error,
+        "started": started,
+        "finished": finished,
+        "seconds": seconds,
         "command": command,
-        "config": config, "config_sha256": digest(config),
-        "code": code, "environment": environment,
-        "device": device, "seed": seed, "peak_gpu_bytes": peak_gpu_bytes,
-        "inputs": inputs, "outputs": outputs,
+        "config": config,
+        "config_sha256": digest(config),
+        "code": code,
+        "environment": environment,
+        "device": device,
+        "seed": seed,
+        "peak_gpu_bytes": peak_gpu_bytes,
+        "inputs": inputs,
+        "outputs": outputs,
     }
 
 
@@ -98,8 +124,9 @@ def checksum(path: Path) -> str | None:
                 contents.update(block)
         return "sha256:" + contents.hexdigest()
     if path.is_dir():
-        listing = sorted((str(file.relative_to(path)), file.stat().st_size)
-                         for file in path.rglob("*") if file.is_file())
+        listing = sorted(
+            (str(file.relative_to(path)), file.stat().st_size) for file in path.rglob("*") if file.is_file()
+        )
         return "listing:" + digest(listing)
     return None
 
@@ -128,8 +155,7 @@ def environment() -> dict:
     """The interpreter, torch, CUDA, the lock file and the commit of every library and submodule."""
     import torch  # here, so that reading a manifest or printing a dry run does not load torch
 
-    submodules = {line.split()[1]: line.split()[0].lstrip("+-U")
-                  for line in _git("submodule", "status").splitlines()}
+    submodules = {line.split()[1]: line.split()[0].lstrip("+-U") for line in _git("submodule", "status").splitlines()}
     return {
         "python": platform.python_version(),
         "torch": torch.__version__,

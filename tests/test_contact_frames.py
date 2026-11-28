@@ -10,8 +10,9 @@ import torch
 from bvr.body import frame_normals
 
 
-@pytest.mark.parametrize("angle_deg, expected", [(0.0, (0.0, 0.0, 1.0)), (180.0, (0.0, 0.0, -1.0)),
-                                                 (90.0, (0.0, -1.0, 0.0))])
+@pytest.mark.parametrize(
+    "angle_deg, expected", [(0.0, (0.0, 0.0, 1.0)), (180.0, (0.0, 0.0, -1.0)), (90.0, (0.0, -1.0, 0.0))]
+)
 def test_frame_normals_follows_a_rotation_about_x(angle_deg: float, expected: tuple[float, float, float]):
     """Rotating a frame about x by an angle tips its z normal to ``(0, -sin angle, cos angle)``, worked by hand."""
     angle = math.radians(angle_deg)

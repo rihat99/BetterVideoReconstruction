@@ -5,6 +5,7 @@ writes one directory per clip, ``<save-dir>/<clip>/``, and every stage reads and
 named here, relative to that directory. With an upstream root a stage reads what its own run does
 not have from ``<upstream>/<clip>/`` (:meth:`Clip.find`); outputs always go to the run's own tree.
 """
+
 from __future__ import annotations
 
 import os
@@ -16,9 +17,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm")
 
 # The output tree of a clip, relative to its directory: files, and folders where a stage writes many.
-SAM3 = "sam3"                                   # <oid:02d>/frame_*.png, bboxes.npz, mask_overlay.mp4
+SAM3 = "sam3"  # <oid:02d>/frame_*.png, bboxes.npz, mask_overlay.mp4
 SAM3_BBOXES = "sam3/bboxes.npz"
-VGGT = "vggt"                                   # camera.npz, depth/
+VGGT = "vggt"  # camera.npz, depth/
 VGGT_CAMERA = "vggt/camera.npz"
 VGGT_DEPTH = "vggt/depth"
 SAPIENS = "sapiens"
@@ -26,8 +27,8 @@ SAPIENS_POSE = "sapiens/pose.npz"
 SAM3D_PARAMS = "sam3d/params.npz"
 SAM3D_OVERLAY = "sam3d/overlay.mp4"
 SMPLX_PARAMS = "sam3d/smplx_params.npz"
-FUSED = "geometry/fused"                        # the up-to-scale transform.npz, scene.npz, human.npz
-TRANSFORM = "geometry/transform.npz"            # metric from here on
+FUSED = "geometry/fused"  # the up-to-scale transform.npz, scene.npz, human.npz
+TRANSFORM = "geometry/transform.npz"  # metric from here on
 SCENE = "geometry/scene.npz"
 HUMAN = "geometry/human.npz"
 SCALE = "geometry/scale.npz"
@@ -89,8 +90,7 @@ def clips(source: Path, save_dir: Path, upstream: Path | None = None) -> list[Cl
         videos = []
     if not videos:
         raise FileNotFoundError(f"no video at {source} (a video is one of {', '.join(VIDEO_SUFFIXES)})")
-    return [Clip(video.stem, video, save_dir / video.stem, upstream and upstream / video.stem)
-            for video in videos]
+    return [Clip(video.stem, video, save_dir / video.stem, upstream and upstream / video.stem) for video in videos]
 
 
 def data_root() -> Path:
@@ -103,6 +103,8 @@ def data_root() -> Path:
         return Path(named)
     beside = REPO_ROOT.parent / "data"
     if not beside.is_dir():
-        raise FileNotFoundError(f"no data root: BVR_DATA_ROOT is not set and {beside} does not exist; set "
-                                "BVR_DATA_ROOT to the folder that holds examples/ and the datasets")
+        raise FileNotFoundError(
+            f"no data root: BVR_DATA_ROOT is not set and {beside} does not exist; set "
+            "BVR_DATA_ROOT to the folder that holds examples/ and the datasets"
+        )
     return beside

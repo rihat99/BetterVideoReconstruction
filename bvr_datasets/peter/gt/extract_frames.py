@@ -14,6 +14,7 @@ Writes ``<save-dir>/scene/<set>/frames/<cam>.png`` + ``frames.json``; the stored
 
     uv run python bvr_datasets/peter/gt/extract_frames.py --save-dir <root>
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,15 +31,27 @@ CAMS = ["cam_left", "cam_right", "cam_3"]
 
 # set -> (recording per camera, calibration folder or None, recordings using this cam_3 pose)
 SETS: dict[str, dict] = {
-    "00": {"frames": {c: "b_00_02" for c in CAMS}, "calibration": "calibration_00",
-           "recordings": ["a_00_01", "a_00_02", "b_00_01", "b_00_02"]},
-    "16": {"frames": {"cam_left": "b_16_03", "cam_right": "b_16_03", "cam_3": "b_16_01"},
-           "calibration": "calibration_16", "recordings": ["a_16_01", "b_16_01"]},
-    "16b": {"frames": {"cam_left": "b_16_03", "cam_right": "b_16_03", "cam_3": "b_16_02"},
-            "calibration": None, "recordings": ["a_16_02", "a_16_03", "b_16_02"]},
+    "00": {
+        "frames": {c: "b_00_02" for c in CAMS},
+        "calibration": "calibration_00",
+        "recordings": ["a_00_01", "a_00_02", "b_00_01", "b_00_02"],
+    },
+    "16": {
+        "frames": {"cam_left": "b_16_03", "cam_right": "b_16_03", "cam_3": "b_16_01"},
+        "calibration": "calibration_16",
+        "recordings": ["a_16_01", "b_16_01"],
+    },
+    "16b": {
+        "frames": {"cam_left": "b_16_03", "cam_right": "b_16_03", "cam_3": "b_16_02"},
+        "calibration": None,
+        "recordings": ["a_16_02", "a_16_03", "b_16_02"],
+    },
     "16c": {"frames": {c: "b_16_03" for c in CAMS}, "calibration": None, "recordings": ["b_16_03"]},
-    "32": {"frames": {c: "b_32_02" for c in CAMS}, "calibration": "calibration_32",
-           "recordings": ["a_32_01", "a_32_02", "b_32_01", "b_32_02"]},
+    "32": {
+        "frames": {c: "b_32_02" for c in CAMS},
+        "calibration": "calibration_32",
+        "recordings": ["a_32_01", "a_32_02", "b_32_01", "b_32_02"],
+    },
 }
 FRAME = 0
 

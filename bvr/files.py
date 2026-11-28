@@ -6,6 +6,7 @@ written as ``<name>.staging`` and renamed (:func:`staged_directory`). Every npz 
 and version; :func:`load_npz` is the one reader, of these files and of the trees written before
 formats were named.
 """
+
 from __future__ import annotations
 
 import os
@@ -18,20 +19,20 @@ import numpy as np
 
 #: Format name of each npz of the stage table, with the version this code writes.
 FORMATS = {
-    "bvr-bboxes": 1,        # sam3/bboxes.npz
-    "bvr-camera": 1,        # vggt/camera.npz
-    "bvr-keypoints": 1,     # sapiens/pose.npz
-    "bvr-mhr": 1,           # sam3d/params.npz
-    "bvr-smplx": 1,         # sam3d/smplx_params.npz
-    "bvr-transform": 1,     # geometry/transform.npz, geometry/fused/transform.npz
-    "bvr-scene": 1,         # geometry/scene.npz, geometry/fused/scene.npz
+    "bvr-bboxes": 1,  # sam3/bboxes.npz
+    "bvr-camera": 1,  # vggt/camera.npz
+    "bvr-keypoints": 1,  # sapiens/pose.npz
+    "bvr-mhr": 1,  # sam3d/params.npz
+    "bvr-smplx": 1,  # sam3d/smplx_params.npz
+    "bvr-transform": 1,  # geometry/transform.npz, geometry/fused/transform.npz
+    "bvr-scene": 1,  # geometry/scene.npz, geometry/fused/scene.npz
     "bvr-human-points": 1,  # geometry/human.npz, geometry/fused/human.npz
-    "bvr-scale": 1,         # geometry/scale.npz
-    "bvr-prefit": 1,        # geometry/prefit.npz
-    "bvr-gravity": 1,       # geocalib/gravity.npz
-    "bvr-kinematics": 1,    # human_optim/kinematic_<n>.npz
-    "bvr-contacts": 1,      # human_optim/contacts_<n>.npz
-    "bvr-kindyn": 1,        # human_optim/kindyn_<n>.npz
+    "bvr-scale": 1,  # geometry/scale.npz
+    "bvr-prefit": 1,  # geometry/prefit.npz
+    "bvr-gravity": 1,  # geocalib/gravity.npz
+    "bvr-kinematics": 1,  # human_optim/kinematic_<n>.npz
+    "bvr-contacts": 1,  # human_optim/contacts_<n>.npz
+    "bvr-kindyn": 1,  # human_optim/kindyn_<n>.npz
 }
 
 #: Contact frames that files written before the rename call by another name.
@@ -63,7 +64,8 @@ def load_npz(path: Path, format: str) -> dict[str, np.ndarray]:
             raise ValueError(f"{path} is {found} version {version}; expected {format} up to version {FORMATS[format]}")
     elif "contact_frame_names" in arrays:
         arrays["contact_frame_names"] = np.array(
-            [_LEGACY_FRAME_NAMES.get(str(name), str(name)) for name in arrays["contact_frame_names"]])
+            [_LEGACY_FRAME_NAMES.get(str(name), str(name)) for name in arrays["contact_frame_names"]]
+        )
     return arrays
 
 

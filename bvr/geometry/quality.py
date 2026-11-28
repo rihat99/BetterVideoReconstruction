@@ -35,13 +35,11 @@ def cam_motion_ratio(extrinsics: np.ndarray, scene_points: np.ndarray) -> float:
     """
     cam = camera.centers(torch.as_tensor(extrinsics, dtype=torch.float64)).numpy()
     spread = float(np.linalg.norm(cam - cam.mean(0), axis=1).max()) * 2.0
-    depth = float(np.median(np.linalg.norm(
-        np.asarray(scene_points, np.float64) - cam.mean(0), axis=1)))
+    depth = float(np.median(np.linalg.norm(np.asarray(scene_points, np.float64) - cam.mean(0), axis=1)))
     return spread / max(depth, 1e-9)
 
 
-def smear_median(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarray,
-                 extrinsics: np.ndarray) -> float:
+def smear_median(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndarray, extrinsics: np.ndarray) -> float:
     """The median smear over all measurable (person, frame) clouds; NaN where none is measurable.
 
     Grouped per person, matching how the scale stage measures smear: pooling two
@@ -61,17 +59,22 @@ def smear_median(human_points: np.ndarray, frame_id: np.ndarray, obj_id: np.ndar
     pts, fr, key = pts[order], fr[order], key[order]
     starts = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
     bounds = np.r_[starts, key.size]
-    smears = [alongray_smear(pts[bounds[i]:bounds[i + 1]], cam[fr[bounds[i]]])
-              for i in range(starts.size)]
+    smears = [alongray_smear(pts[bounds[i] : bounds[i + 1]], cam[fr[bounds[i]]]) for i in range(starts.size)]
     smears = np.asarray([s for s in smears if np.isfinite(s)])
     if not smears.size:
         return float("nan")
     return float(np.median(smears))
 
 
-def quality_flag(cam_ratio: float, res_before_bw: float, smear_med: float, *,
-                 cam_depth_max: float, res_before_bw_max: float,
-                 smear_med_max: float) -> str:
+def quality_flag(
+    cam_ratio: float,
+    res_before_bw: float,
+    smear_med: float,
+    *,
+    cam_depth_max: float,
+    res_before_bw_max: float,
+    smear_med_max: float,
+) -> str:
     """``"camera"`` / ``"depth"`` / ``"camera+depth"`` / ``""`` (pass).
 
     NaN in any signal never raises a flag — a missing witness is not evidence

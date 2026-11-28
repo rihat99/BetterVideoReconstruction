@@ -68,16 +68,19 @@ from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, vertical_free
 from bvr_datasets.opencap.sensor_forces import PROCESSED, world_from_mocap
 
 #: The 19 columns, in the dataset's order. ``R`` is the right foot, ``L`` the left.
-COLUMNS = ["time"] + [f"{side}_ground_{field}" for side in ("R", "L")
-                      for field in [f"force_v{a}" for a in "xyz"]
-                      + [f"force_p{a}" for a in "xyz"] + [f"torque_{a}" for a in "xyz"]]
+COLUMNS = ["time"] + [
+    f"{side}_ground_{field}"
+    for side in ("R", "L")
+    for field in [f"force_v{a}" for a in "xyz"] + [f"force_p{a}" for a in "xyz"] + [f"torque_{a}" for a in "xyz"]
+]
 
 #: ``.mot`` side prefix -> the limb name the force files use.
 SIDES = {"R": "right_foot", "L": "left_foot"}
 
 
-def plate_triple(force: np.ndarray, moment: np.ndarray, fallback: np.ndarray,
-                 y0: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+def plate_triple(
+    force: np.ndarray, moment: np.ndarray, fallback: np.ndarray, y0: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
     """Our foot wrench → the dataset's ``(force, cop, free_torque)`` plus the undefined count.
 
     :param force: ``(N, 3)`` foot force in the OpenSim ground frame, newtons.
@@ -93,8 +96,7 @@ def plate_triple(force: np.ndarray, moment: np.ndarray, fallback: np.ndarray,
     undefined = carrying & ~defined
     if undefined.any():
         cop[undefined] = fallback[undefined]
-        torque[undefined] = vertical_free_torque(
-            fallback[undefined], force[undefined], moment[undefined])
+        torque[undefined] = vertical_free_torque(fallback[undefined], force[undefined], moment[undefined])
     gate = (defined | undefined)[:, None]
     return force * gate, cop * gate, torque * gate, int(undefined.sum())
 
@@ -113,46 +115,53 @@ def frame_positions(kindyn: dict) -> np.ndarray:
 def floor_y(clip: Path) -> float:
     """The dataset's own floor plane for this clip: median COP height over loaded samples."""
     gt = np.load(clip / "forces.npz", allow_pickle=True)
-    cop = np.asarray(gt["cop"], np.float64)[:, 2:]                 # the two feet
+    cop = np.asarray(gt["cop"], np.float64)[:, 2:]  # the two feet
     loaded = np.asarray(gt["force"], np.float64)[:, 2:, 1] > LOADED_N
     height = cop[..., 1][loaded & np.isfinite(cop[..., 1])]
     return float(np.median(height)) if height.size else 0.0
 
 
-def foot_wrenches(kindyn: dict, rotation: np.ndarray, translation: np.ndarray, y0: float
-                  ) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+def foot_wrenches(
+    kindyn: dict, rotation: np.ndarray, translation: np.ndarray, y0: float
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Per foot, ``(force, moment-about-the-ground-origin, fallback point)`` in mocap coordinates.
 
     The fallback point is where that foot is pressing — the ‖f‖-weighted mean of its
     contact frames, flattened onto the floor plane. It is only used on the rare row whose
     COP does not exist (see :func:`plate_triple`), never where the inversion applies.
     """
-    members = limb_members([str(x) for x in kindyn["joint_names"]])        # LIMBS order
+    members = limb_members([str(x) for x in kindyn["joint_names"]])  # LIMBS order
     parents = [int(p) for p in kindyn["contact_frame_parents"]]
-    points = frame_positions(kindyn)                                # (N, F, 3) our world
-    forces = np.asarray(kindyn["frame_forces"][0], np.float64)      # (N, F, 3) our world
-    points_mocap = (points - translation) @ rotation                # Rᵀ (r − t)
-    forces_mocap = forces @ rotation                                # Rᵀ f
+    points = frame_positions(kindyn)  # (N, F, 3) our world
+    forces = np.asarray(kindyn["frame_forces"][0], np.float64)  # (N, F, 3) our world
+    points_mocap = (points - translation) @ rotation  # Rᵀ (r − t)
+    forces_mocap = forces @ rotation  # Rᵀ f
     out = {}
     for side, limb in SIDES.items():
         joints = set(members[LIMBS.index(limb)])
         cols = [c for c, parent in enumerate(parents) if parent in joints]
         if not cols:
             raise SystemExit(f"the run has no contact frame on the {limb}")
-        weight = np.linalg.norm(forces_mocap[:, cols], axis=-1)[..., None]     # (N, C, 1)
-        centre = ((points_mocap[:, cols] * weight).sum(1)
-                  / np.maximum(weight.sum(1), 1e-9))
+        weight = np.linalg.norm(forces_mocap[:, cols], axis=-1)[..., None]  # (N, C, 1)
+        centre = (points_mocap[:, cols] * weight).sum(1) / np.maximum(weight.sum(1), 1e-9)
         centre[:, 1] = y0
-        out[side] = (forces_mocap[:, cols].sum(1),
-                     np.cross(points_mocap[:, cols], forces_mocap[:, cols]).sum(1), centre)
+        out[side] = (
+            forces_mocap[:, cols].sum(1),
+            np.cross(points_mocap[:, cols], forces_mocap[:, cols]).sum(1),
+            centre,
+        )
     return out
 
 
 def write_mot(path: Path, table: np.ndarray) -> None:
     """Write ``(N, 19)`` as a ``.mot`` in the dataset's header and column style."""
-    header = [f"name {path.stem}", f"datacolumns {table.shape[1]}",
-              f"datarows {table.shape[0]}",
-              f"range {table[0, 0]:.6f} {table[-1, 0]:.6f}", "endheader "]
+    header = [
+        f"name {path.stem}",
+        f"datacolumns {table.shape[1]}",
+        f"datarows {table.shape[0]}",
+        f"range {table[0, 0]:.6f} {table[-1, 0]:.6f}",
+        "endheader ",
+    ]
     rows = ["\t".join(f"{v:20.8f}" for v in row) + "\t" for row in table]
     path.write_text("\n".join(header + ["\t".join(COLUMNS) + "\t"] + rows) + "\n")
 
@@ -177,20 +186,25 @@ def export(clip: Path, run_dir: Path) -> int:
     write_mot(run_dir / "estimated_forces.mot", table)
     np.savez(
         run_dir / "estimated_forces.npz",
-        columns=np.array(COLUMNS), table=table.astype(np.float32),
+        columns=np.array(COLUMNS),
+        table=table.astype(np.float32),
         limbs=np.array(list(saved)),
         force=np.stack([saved[k][0] for k in saved], 1).astype(np.float32),
         cop=np.stack([saved[k][1] for k in saved], 1).astype(np.float32),
         free_torque=np.stack([saved[k][2] for k in saved], 1).astype(np.float32),
         cop_undefined_rows=np.array([undefined[k] for k in saved], np.int32),
-        floor_y_m=np.float32(y0), fps=np.float32(fps),
+        floor_y_m=np.float32(y0),
+        fps=np.float32(fps),
         frame=np.str_("opensim_ground_y_up"),
         R_world_from_mocap=rotation.astype(np.float32),
-        t_world_from_mocap=translation.astype(np.float32))
+        t_world_from_mocap=translation.astype(np.float32),
+    )
     peak = {side: float(np.abs(w[0][:, 1]).max()) for side, w in wrenches.items()}
-    print(f"{clip.name}: wrote estimated_forces.mot  ({n_frames} rows, floor y {y0 * 1000:.1f} mm, "
-          f"peak Fy R {peak['R']:.0f} N  L {peak['L']:.0f} N, COP undefined on "
-          f"{undefined['right_foot']} R / {undefined['left_foot']} L rows)")
+    print(
+        f"{clip.name}: wrote estimated_forces.mot  ({n_frames} rows, floor y {y0 * 1000:.1f} mm, "
+        f"peak Fy R {peak['R']:.0f} N  L {peak['L']:.0f} N, COP undefined on "
+        f"{undefined['right_foot']} R / {undefined['left_foot']} L rows)"
+    )
     return n_frames
 
 
@@ -201,8 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     written = 0
-    for clip in sorted(p for p in args.source.iterdir()
-                       if (p / "forces.npz").exists() and (p / "meta.json").exists()):
+    for clip in sorted(p for p in args.source.iterdir() if (p / "forces.npz").exists() and (p / "meta.json").exists()):
         run_dir = (args.save_dir / clip.name / paths.KINDYN_1).parent
         if not (run_dir / "kindyn_1.npz").exists():
             print(f"{clip.name}: no kindyn_1.npz, skipped")

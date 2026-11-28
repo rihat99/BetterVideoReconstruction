@@ -6,6 +6,7 @@ person. A term is off until a phase's weight table names it, so the tables of ``
 are the objective of each stage. What a phase holds fixed is data: the scene ``Candidates`` near
 the body (``scene``), the contact ``labels`` and, for ``kinematics_2``, the wall ``patches``.
 """
+
 from __future__ import annotations
 
 from functools import partial
@@ -23,9 +24,18 @@ CONTACT_TERMS = ("penetration", "contact_attraction", "contact_acquisition", "co
 
 
 def kinematics_problem(
-    identity: bh.Identity, start: torch.Tensor, *, keypoints: torch.Tensor, scores: torch.Tensor,
-    tracked: torch.Tensor, cameras: camera.Cameras, time: motion.Time, attraction: dict, config: dict,
-    cloud: tuple[torch.Tensor, torch.Tensor] | None = None, variables: dict[str, torch.Tensor] | None = None,
+    identity: bh.Identity,
+    start: torch.Tensor,
+    *,
+    keypoints: torch.Tensor,
+    scores: torch.Tensor,
+    tracked: torch.Tensor,
+    cameras: camera.Cameras,
+    time: motion.Time,
+    attraction: dict,
+    config: dict,
+    cloud: tuple[torch.Tensor, torch.Tensor] | None = None,
+    variables: dict[str, torch.Tensor] | None = None,
 ) -> optim.Problem:
     """The problem of fitting ``identity``'s trajectory to a clip, from ``start (P, T, 211)``, before it is solved.
 
@@ -46,8 +56,9 @@ def kinematics_problem(
     human, penetration = identity.human, config["penetration"]
     with torch.no_grad():
         start_body = identity.forward(start)
-    problem = optim.Problem({"q": start, **(variables or {})}, data={"scene": None, "labels": None, "patches": None},
-                            time=("q",))
+    problem = optim.Problem(
+        {"q": start, **(variables or {})}, data={"scene": None, "labels": None, "patches": None}, time=("q",)
+    )
     problem.cached(terms.RobotManifold(human.model).project, name="pose", reads=("q",))
     problem.cached(bh.terms.human_state(identity, q="pose"), name="body")
     problem.cached(body.contact_frames, name="frames", reads=("body",))
@@ -57,14 +68,27 @@ def kinematics_problem(
     problem.cached(scene.signed_distance(config["chamfer"]["chunk"]), name="distance")
 
     term = partial(problem.scalar, weight=0.0)
-    term("reprojection_keypoints", visual.keypoint_reprojection(
-        human, keypoints, scores, tracked, cameras, time.fps, **config["keypoints"]))
-    term("reprojection_start", visual.start_reprojection(
-        start_body, tracked, cameras, time.fps, **config["reprojection_start"]))
+    term(
+        "reprojection_keypoints",
+        visual.keypoint_reprojection(human, keypoints, scores, tracked, cameras, time.fps, **config["keypoints"]),
+    )
+    term(
+        "reprojection_start",
+        visual.start_reprojection(start_body, tracked, cameras, time.fps, **config["reprojection_start"]),
+    )
     if cloud is not None:
-        term("chamfer", visual.chamfer(human, *cloud, cameras, **{
-            key: config["chamfer"][key]
-            for key in ("sat_m", "vertex_subsample", "emphasis_lo", "emphasis_hi", "emphasis_radius", "chunk")}))
+        term(
+            "chamfer",
+            visual.chamfer(
+                human,
+                *cloud,
+                cameras,
+                **{
+                    key: config["chamfer"][key]
+                    for key in ("sat_m", "vertex_subsample", "emphasis_lo", "emphasis_hi", "emphasis_radius", "chunk")
+                },
+            ),
+        )
     term("pose_prior", visual.pose_prior(start))
     term("orientation_prior", visual.orientation_prior(start))
     for order, name in enumerate(("acceleration", "jerk", "snap"), start=2):
@@ -75,10 +99,16 @@ def kinematics_problem(
         term(f"neighbour_{part}", motion.neighbour(human.model, time, tracked, columns), reads=("pose",))
     term("radial_velocity", motion.radial_velocity(time, camera.centers(cameras[0]), tracked))
     term("contact_velocity", motion.contact_velocity(time, **config["contact_velocity"]))
-    term("penetration", scene.penetration(**{
-        key: penetration[key] for key in ("conf_thresh", "max_dist_m", "max_pen_m", "margin_m", "huber_m")}))
-    term("contact_attraction", scene.attraction(**{
-        key: attraction[key] for key in ("conf_thresh", "max_dist_m", "band_m")}))
+    term(
+        "penetration",
+        scene.penetration(
+            **{key: penetration[key] for key in ("conf_thresh", "max_dist_m", "max_pen_m", "margin_m", "huber_m")}
+        ),
+    )
+    term(
+        "contact_attraction",
+        scene.attraction(**{key: attraction[key] for key in ("conf_thresh", "max_dist_m", "band_m")}),
+    )
     term("contact_acquisition", scene.acquisition(delta_m=config["contact_acquisition"]["delta_m"]))
     return problem
 

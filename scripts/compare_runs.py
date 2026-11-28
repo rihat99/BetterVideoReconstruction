@@ -23,6 +23,7 @@ residual |base_wrench[:3]|, and force confidence. Support and residual are each 
 its inverse dynamics count by today's rule (``bvr.terms.dynamics.counted_rows`` of its ``valid_mask`` and labels);
 a person without contact labels has none. Pooled rows concatenate every clip's entries.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,8 +40,13 @@ from bvr.terms import dynamics, motion
 from bvr_datasets.examples import score_frame_contacts
 
 #: The files compared, with their format.
-FORMATS = {"kinematic_1": "bvr-kinematics", "contacts_1": "bvr-contacts", "kinematic_2": "bvr-kinematics",
-           "contacts_2": "bvr-contacts", "kindyn_1": "bvr-kindyn"}
+FORMATS = {
+    "kinematic_1": "bvr-kinematics",
+    "contacts_1": "bvr-contacts",
+    "kinematic_2": "bvr-kinematics",
+    "contacts_2": "bvr-contacts",
+    "kindyn_1": "bvr-kindyn",
+}
 BODY_FILES = ("kinematic_1", "kinematic_2", "kindyn_1")
 LABEL_FILES = ("contacts_1", "contacts_2", "kindyn_1")
 
@@ -50,8 +56,13 @@ def _stats(x: np.ndarray) -> dict:
     x = x[np.isfinite(x)]
     if not x.size:
         return {"n": 0, "mean": None, "median": None, "p95": None, "max": None}
-    return {"n": int(x.size), "mean": float(x.mean()), "median": float(np.median(x)),
-            "p95": float(np.percentile(x, 95)), "max": float(x.max())}
+    return {
+        "n": int(x.size),
+        "mean": float(x.mean()),
+        "median": float(np.median(x)),
+        "p95": float(np.percentile(x, 95)),
+        "max": float(x.max()),
+    }
 
 
 def _f1(tp: int, fp: int, fn: int) -> float | None:
@@ -87,16 +98,27 @@ def compare_body(a: dict, b: dict, human: bh.HumanModel) -> tuple[dict, dict]:
     names_a, names_b = [str(n) for n in a["joint_names"]], [str(n) for n in b["joint_names"]]
     if names_a != names_b:
         return {"error": "joint names differ"}, {}
-    valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)          # (P', N)
+    valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)  # (P', N)
     ja, jb = _joints(human, a, ia), _joints(human, b, ib)
-    err = np.linalg.norm(ja - jb, axis=-1)[valid] * 1e3                                    # (M, 52) mm
+    err = np.linalg.norm(ja - jb, axis=-1)[valid] * 1e3  # (M, 52) mm
     qa, qb = (torch.as_tensor(d["q"][people][..., 3:7], dtype=torch.float64) for d, people in ((a, ia), (b, ib)))
     root = torch.rad2deg(so3.log(so3.compose(so3.inverse(qa), qb)).norm(dim=-1)).numpy()[valid]
-    raw = {"body_mm": err[:, :22], "all_mm": err, "pelvis_mm": err[:, 0], "root_deg": root,
-           "acc_a": _root_acc(ja, valid, float(a["fps"])), "acc_b": _root_acc(jb, valid, float(b["fps"]))}
-    record = {"people": len(ia), "frames": int(valid.sum()), "fps_a": float(a["fps"]), "fps_b": float(b["fps"]),
-              **{k: _stats(v) for k, v in raw.items()}}
-    if "joints_world" in a:        # the FK check: our joints against the file's own
+    raw = {
+        "body_mm": err[:, :22],
+        "all_mm": err,
+        "pelvis_mm": err[:, 0],
+        "root_deg": root,
+        "acc_a": _root_acc(ja, valid, float(a["fps"])),
+        "acc_b": _root_acc(jb, valid, float(b["fps"])),
+    }
+    record = {
+        "people": len(ia),
+        "frames": int(valid.sum()),
+        "fps_a": float(a["fps"]),
+        "fps_b": float(b["fps"]),
+        **{k: _stats(v) for k, v in raw.items()},
+    }
+    if "joints_world" in a:  # the FK check: our joints against the file's own
         check = np.linalg.norm(ja - a["joints_world"][ia].astype(np.float64), axis=-1)[valid] * 1e3
         record["fk_check_a_mm"] = _stats(check)
     return record, raw
@@ -110,14 +132,19 @@ def compare_labels(a: dict, b: dict, annotation: dict | None) -> tuple[dict, dic
     common = [n for n in names_a if n in names_b]
     ca, cb = [names_a.index(n) for n in common], [names_b.index(n) for n in common]
     valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)
-    la = a["frame_contact"][ia][:, :, ca].astype(bool)[valid]                         # (M, F)
+    la = a["frame_contact"][ia][:, :, ca].astype(bool)[valid]  # (M, F)
     lb = b["frame_contact"][ib][:, :, cb].astype(bool)[valid]
     tp, fp, fn = int((la & lb).sum()), int((la & ~lb).sum()), int((~la & lb).sum())
     raw = {"cells": la.size, "same": int((la == lb).sum()), "ab": (tp, fp, fn)}
-    record = {"frames": int(valid.sum()), "agree": float((la == lb).mean()) if la.size else None,
-              "f1_ab": _f1(tp, fp, fn), "positives_a": int(la.sum()), "positives_b": int(lb.sum()),
-              "frames_only_in_a": [n for n in names_a if n not in names_b],
-              "frames_only_in_b": [n for n in names_b if n not in names_a]}
+    record = {
+        "frames": int(valid.sum()),
+        "agree": float((la == lb).mean()) if la.size else None,
+        "f1_ab": _f1(tp, fp, fn),
+        "positives_a": int(la.sum()),
+        "positives_b": int(lb.sum()),
+        "frames_only_in_a": [n for n in names_a if n not in names_b],
+        "frames_only_in_b": [n for n in names_b if n not in names_a],
+    }
     if "frame_label_confidence" in a and "frame_label_confidence" in b:
         conf = np.abs(a["frame_label_confidence"][ia][:, :, ca] - b["frame_label_confidence"][ib][:, :, cb])[valid]
         raw["conf_diff"] = conf
@@ -132,8 +159,11 @@ def compare_labels(a: dict, b: dict, annotation: dict | None) -> tuple[dict, dic
 
 def _counted(d: dict) -> np.ndarray:
     """The frames where the inverse dynamics of a kindyn_1 file count, ``(P, T)`` bool (kindyn_1's own rule)."""
-    return dynamics.counted_rows(motion.Time(float(d["fps"])), torch.as_tensor(d["valid_mask"].astype(bool)),
-                                 torch.as_tensor(d["frame_contact"].astype(bool))).numpy()
+    return dynamics.counted_rows(
+        motion.Time(float(d["fps"])),
+        torch.as_tensor(d["valid_mask"].astype(bool)),
+        torch.as_tensor(d["frame_contact"].astype(bool)),
+    ).numpy()
 
 
 def compare_forces(a: dict, b: dict) -> tuple[dict, dict]:
@@ -142,26 +172,33 @@ def compare_forces(a: dict, b: dict) -> tuple[dict, dict]:
     common = [n for n in names_a if n in names_b]
     ca, cb = [names_a.index(n) for n in common], [names_b.index(n) for n in common]
     valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)
-    counted_a, counted_b = _counted(a)[ia][valid], _counted(b)[ib][valid]               # (M,)
+    counted_a, counted_b = _counted(a)[ia][valid], _counted(b)[ib][valid]  # (M,)
     bw_a = (a["total_mass"][ia].astype(np.float64) * dynamics.GRAVITY)[:, None, None, None]
     bw_b = (b["total_mass"][ib].astype(np.float64) * dynamics.GRAVITY)[:, None, None, None]
-    fa = (a["frame_forces"][ia][:, :, ca] / bw_a)[valid]                               # (M, F, 3) in BW
+    fa = (a["frame_forces"][ia][:, :, ca] / bw_a)[valid]  # (M, F, 3) in BW
     fb = (b["frame_forces"][ib][:, :, cb] / bw_b)[valid]
     loaded = (np.linalg.norm(fa, axis=-1) > 1e-6) | (np.linalg.norm(fb, axis=-1) > 1e-6)
     support_a, support_b = np.linalg.norm(fa.sum(1), axis=-1), np.linalg.norm(fb.sum(1), axis=-1)
     resid_a = (np.linalg.norm(a["base_wrench"][ia][..., :3], axis=-1) / bw_a[..., 0, 0])[valid]
     resid_b = (np.linalg.norm(b["base_wrench"][ib][..., :3], axis=-1) / bw_b[..., 0, 0])[valid]
-    raw = {"force_err_bw": np.linalg.norm(fa - fb, axis=-1)[loaded],
-           "support_diff_bw": np.abs(support_a - support_b),
-           "support_a": support_a[counted_a], "support_b": support_b[counted_b],
-           "residual_a": resid_a[counted_a], "residual_b": resid_b[counted_b],
-           "fconf_diff": np.abs(a["force_confidence"][ia] - b["force_confidence"][ib])[valid],
-           "fconf_clip_a": a["force_confidence_clip"][ia], "fconf_clip_b": b["force_confidence_clip"][ib]}
-    record = {"mass_a_kg": [float(m) for m in a["total_mass"][ia]],
-              "mass_b_kg": [float(m) for m in b["total_mass"][ib]],
-              **{k: _stats(v) for k, v in raw.items() if k not in ("fconf_clip_a", "fconf_clip_b")},
-              "fconf_clip_a": [float(c) for c in raw["fconf_clip_a"]],
-              "fconf_clip_b": [float(c) for c in raw["fconf_clip_b"]]}
+    raw = {
+        "force_err_bw": np.linalg.norm(fa - fb, axis=-1)[loaded],
+        "support_diff_bw": np.abs(support_a - support_b),
+        "support_a": support_a[counted_a],
+        "support_b": support_b[counted_b],
+        "residual_a": resid_a[counted_a],
+        "residual_b": resid_b[counted_b],
+        "fconf_diff": np.abs(a["force_confidence"][ia] - b["force_confidence"][ib])[valid],
+        "fconf_clip_a": a["force_confidence_clip"][ia],
+        "fconf_clip_b": b["force_confidence_clip"][ib],
+    }
+    record = {
+        "mass_a_kg": [float(m) for m in a["total_mass"][ia]],
+        "mass_b_kg": [float(m) for m in b["total_mass"][ib]],
+        **{k: _stats(v) for k, v in raw.items() if k not in ("fconf_clip_a", "fconf_clip_b")},
+        "fconf_clip_a": [float(c) for c in raw["fconf_clip_a"]],
+        "fconf_clip_b": [float(c) for c in raw["fconf_clip_b"]],
+    }
     return record, raw
 
 
@@ -196,20 +233,35 @@ def main() -> None:
     if args.clips:
         clips = args.clips.split(",")
     else:
-        clips = sorted(p.name for p in args.root_a.iterdir()
-                       if (p / args.dir_a).is_dir() and (args.root_b / p.name / args.dir_b).is_dir())
+        clips = sorted(
+            p.name
+            for p in args.root_a.iterdir()
+            if (p / args.dir_a).is_dir() and (args.root_b / p.name / args.dir_b).is_dir()
+        )
     human = body.load("cpu")
-    report: dict = {"root_a": str(args.root_a), "root_b": str(args.root_b), "dir_a": args.dir_a,
-                    "dir_b": args.dir_b, "clips": {}, "pooled": {}}
+    report: dict = {
+        "root_a": str(args.root_a),
+        "root_b": str(args.root_b),
+        "dir_a": args.dir_a,
+        "dir_b": args.dir_b,
+        "clips": {},
+        "pooled": {},
+    }
     raws: dict[str, list[dict]] = {}
     annotations = args.annotations or paths.data_root() / "examples" / "data"
     for clip in clips:
         ann_path = annotations / f"{clip}.npz"
         annotation = dict(np.load(ann_path)) if ann_path.exists() else None
-        loaded = {name: [files.load_npz(path, format) if path.exists() else None
-                         for path in (args.root_a / clip / args.dir_a / f"{name}.npz",
-                                      args.root_b / clip / args.dir_b / f"{name}.npz")]
-                  for name, format in FORMATS.items()}
+        loaded = {
+            name: [
+                files.load_npz(path, format) if path.exists() else None
+                for path in (
+                    args.root_a / clip / args.dir_a / f"{name}.npz",
+                    args.root_b / clip / args.dir_b / f"{name}.npz",
+                )
+            ]
+            for name, format in FORMATS.items()
+        }
         out: dict = {}
         for name, (a, b) in loaded.items():
             if a is None or b is None:
@@ -230,37 +282,63 @@ def main() -> None:
     for key, items in raws.items():
         items = [r for r in items if r]
         if key.endswith(".pose"):
-            report["pooled"][key] = {k: _pool_stats(items, k) for k in
-                                     ("body_mm", "all_mm", "pelvis_mm", "root_deg", "acc_a", "acc_b")}
+            report["pooled"][key] = {
+                k: _pool_stats(items, k) for k in ("body_mm", "all_mm", "pelvis_mm", "root_deg", "acc_a", "acc_b")
+            }
         elif key.endswith(".labels"):
             cells, same = sum(r["cells"] for r in items), sum(r["same"] for r in items)
             tp, fp, fn = (sum(r["ab"][i] for r in items) for i in range(3))
-            report["pooled"][key] = {"agree": same / cells if cells else None, "f1_ab": _f1(tp, fp, fn),
-                                     "ann_a": _pool_counts(items, "ann_a"), "ann_b": _pool_counts(items, "ann_b"),
-                                     "label_confidence_diff": _pool_stats(items, "conf_diff")}
+            report["pooled"][key] = {
+                "agree": same / cells if cells else None,
+                "f1_ab": _f1(tp, fp, fn),
+                "ann_a": _pool_counts(items, "ann_a"),
+                "ann_b": _pool_counts(items, "ann_b"),
+                "label_confidence_diff": _pool_stats(items, "conf_diff"),
+            }
         else:
-            report["pooled"][key] = {k: _pool_stats(items, k) for k in
-                                     ("force_err_bw", "support_diff_bw", "support_a", "support_b",
-                                      "residual_a", "residual_b", "fconf_diff", "fconf_clip_a", "fconf_clip_b")}
+            report["pooled"][key] = {
+                k: _pool_stats(items, k)
+                for k in (
+                    "force_err_bw",
+                    "support_diff_bw",
+                    "support_a",
+                    "support_b",
+                    "residual_a",
+                    "residual_b",
+                    "fconf_diff",
+                    "fconf_clip_a",
+                    "fconf_clip_b",
+                )
+            }
 
     print(f"A = {args.root_a}/<clip>/{args.dir_a}   B = {args.root_b}/<clip>/{args.dir_b}")
-    print(f"{'clip':20s} {'file':12s} pose: body mm mean/p95/max | pelvis mm | root deg | acc A/B m/s2 ;"
-          " labels: agree F1ab F1ann A/B ; forces: err %BW med/p95 | support A/B BW | conf A/B")
+    print(
+        f"{'clip':20s} {'file':12s} pose: body mm mean/p95/max | pelvis mm | root deg | acc A/B m/s2 ;"
+        " labels: agree F1ab F1ann A/B ; forces: err %BW med/p95 | support A/B BW | conf A/B"
+    )
     for clip, out in [*report["clips"].items(), ("POOLED", None)]:
         for name in ("kinematic_1", "contacts_1", "kinematic_2", "contacts_2", "kindyn_1"):
-            rec = out[name] if out else {
-                "pose": report["pooled"].get(f"{name}.pose"), "labels": report["pooled"].get(f"{name}.labels"),
-                "forces": report["pooled"].get(f"{name}.forces")}
+            rec = (
+                out[name]
+                if out
+                else {
+                    "pose": report["pooled"].get(f"{name}.pose"),
+                    "labels": report["pooled"].get(f"{name}.labels"),
+                    "forces": report["pooled"].get(f"{name}.forces"),
+                }
+            )
             if "missing" in rec:
                 print(f"{clip:20s} {name:12s} missing on {rec['missing']}")
                 continue
             parts = []
             pose = rec.get("pose")
             if pose and "error" not in pose:
-                parts.append(f"body {_fmt(pose['body_mm']['mean'])}/{_fmt(pose['body_mm']['p95'], '.1f')}/"
-                             f"{_fmt(pose['body_mm']['max'], '.0f')} | pelvis {_fmt(pose['pelvis_mm']['mean'])} | "
-                             f"root {_fmt(pose['root_deg']['mean'], '.3f')} | acc {_fmt(pose['acc_a']['mean'], '.2f')}/"
-                             f"{_fmt(pose['acc_b']['mean'], '.2f')}")
+                parts.append(
+                    f"body {_fmt(pose['body_mm']['mean'])}/{_fmt(pose['body_mm']['p95'], '.1f')}/"
+                    f"{_fmt(pose['body_mm']['max'], '.0f')} | pelvis {_fmt(pose['pelvis_mm']['mean'])} | "
+                    f"root {_fmt(pose['root_deg']['mean'], '.3f')} | acc {_fmt(pose['acc_a']['mean'], '.2f')}/"
+                    f"{_fmt(pose['acc_b']['mean'], '.2f')}"
+                )
             elif pose:
                 parts.append(f"pose ERROR {pose['error']}")
             labels = rec.get("labels")
@@ -268,8 +346,10 @@ def main() -> None:
                 if out:
                     ann = f"{_fmt(labels.get('f1_ann_a'), '.3f')}/{_fmt(labels.get('f1_ann_b'), '.3f')}"
                 else:
-                    ann = (f"{_fmt((labels['ann_a'] or {}).get('f1'), '.3f')}/"
-                           f"{_fmt((labels['ann_b'] or {}).get('f1'), '.3f')}")
+                    ann = (
+                        f"{_fmt((labels['ann_a'] or {}).get('f1'), '.3f')}/"
+                        f"{_fmt((labels['ann_b'] or {}).get('f1'), '.3f')}"
+                    )
                 parts.append(f"agree {_fmt(labels['agree'], '.4f')} F1ab {_fmt(labels['f1_ab'], '.3f')} F1ann {ann}")
             elif labels:
                 parts.append(f"labels ERROR {labels['error']}")
@@ -277,12 +357,16 @@ def main() -> None:
             if forces:
                 error = forces["force_err_bw"] if forces["force_err_bw"]["n"] else {"median": None, "p95": None}
                 percent = [None if value is None else 100 * value for value in (error["median"], error["p95"])]
-                trust = [forces[side]["mean"] if out is None else np.mean(forces[side])
-                         for side in ("fconf_clip_a", "fconf_clip_b")]
-                parts.append(f"err {_fmt(percent[0], '.2f')}/{_fmt(percent[1], '.1f')} %BW | "
-                             f"support {_fmt(forces['support_a']['mean'], '.3f')}/"
-                             f"{_fmt(forces['support_b']['mean'], '.3f')} | "
-                             f"conf {_fmt(trust[0], '.3f')}/{_fmt(trust[1], '.3f')}")
+                trust = [
+                    forces[side]["mean"] if out is None else np.mean(forces[side])
+                    for side in ("fconf_clip_a", "fconf_clip_b")
+                ]
+                parts.append(
+                    f"err {_fmt(percent[0], '.2f')}/{_fmt(percent[1], '.1f')} %BW | "
+                    f"support {_fmt(forces['support_a']['mean'], '.3f')}/"
+                    f"{_fmt(forces['support_b']['mean'], '.3f')} | "
+                    f"conf {_fmt(trust[0], '.3f')}/{_fmt(trust[1], '.3f')}"
+                )
             print(f"{clip:20s} {name:12s} " + " ; ".join(parts))
     if args.json is not None:
         args.json.write_text(json.dumps(report, indent=1))

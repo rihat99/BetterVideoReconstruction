@@ -16,7 +16,8 @@ uv sync --managed-python                                  # the environment; 2 s
 uv run pytest tests/contract -q                           # edge table, strict config, no absolute path; 1.5 s
 CUDA_VISIBLE_DEVICES= uv run pytest tests -q              # every core test, CPU, about 11 s
 CUDA_VISIBLE_DEVICES= uv run pytest bvr_datasets -q       # the dataset tests, CPU, 11 s warm, 70 s cold
-uvx ruff check --select F,E9 bvr bvr_datasets scripts tests   # unused names and syntax; no ruff config exists
+uvx ruff check --select F,E9 bvr bvr_datasets scripts tests   # unused names and syntax
+uvx ruff format --check bvr bvr_datasets scripts tests       # the layout ([tool.ruff], 120 columns)
 
 uv run python scripts/pipeline.py --source <video|folder> --save-dir <root> --dry-run   # the step commands, 0.2 s
 uv run python scripts/pipeline.py --source <video|folder> --save-dir <root> --steps <a,b,...>
@@ -41,6 +42,7 @@ config tables the step reads, the code (commit and diff), the commits of BetterR
 Never skip, xfail, loosen a tolerance or delete an assertion to get green; report the number instead.
 
 - The contract tests of `tests/contract/` (below) and every test of `tests/` and `bvr_datasets/`.
+- The formatter: `uvx ruff format --check` above passes.
 - Results of the human steps stay similar. The rebuilt code's numbers on the 13 example clips, run by the third
   command above: pooled annotation F1 0.842 (`contacts_1`) and 0.856 (`contacts_2`); `kindyn_1` support 0.888 body
   weights, root residual median 0.147 body weights, force confidence 0.841. A change is judged with

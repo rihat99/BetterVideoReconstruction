@@ -54,8 +54,9 @@ def edge_weights(held: torch.Tensor, height: torch.Tensor, *, fps: float, speed_
     return (onset + release).clamp(max=1.0) / (1.0 + (speed / speed_m_s) ** 2)
 
 
-def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weight: float,
-                 edge_speed_m_s: float) -> dict:
+def scene_forces(
+    gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weight: float, edge_speed_m_s: float
+) -> dict:
     """Solve every person in one BEDLAM2 scene, the people as one batch.
 
     :param gt_dir: the scene's ``features/gt/<aa>/<bb>/<scene_id>`` directory, holding
@@ -73,8 +74,7 @@ def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weigh
     names = list(human.contact_frames.names)
     label_names = [str(n) for n in labels["contact_frame_names"]]
     if label_names != names:
-        raise ValueError(f"{gt_dir / 'contacts.npz'} labels {label_names} but the body has "
-                         f"contact frames {names}")
+        raise ValueError(f"{gt_dir / 'contacts.npz'} labels {label_names} but the body has contact frames {names}")
     if not np.array_equal(labels["object_ids"], meta["object_ids"]):
         raise ValueError(f"{gt_dir / 'contacts.npz'} labels other people than smplx.npz")
 
@@ -87,8 +87,9 @@ def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weigh
     people, frames = q.shape[:2]
     tracked = torch.ones(people, frames, dtype=torch.bool, device=device)
     time = motion.Time(fps)
-    identity = dynamics.under_gravity(body.bake(human, torch.as_tensor(meta["betas"], device=device)),
-                                      torch.as_tensor(down, device=device))
+    identity = dynamics.under_gravity(
+        body.bake(human, torch.as_tensor(meta["betas"], device=device)), torch.as_tensor(down, device=device)
+    )
     model = identity.human.model
 
     # The pyramids stand where the pose puts the skin.
@@ -105,19 +106,36 @@ def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weigh
     problem.cached(bh.terms.human_state(identity, q="pose"), name="body")
     problem.cached(motion.velocity(model, time), name="velocity")
     problem.cached(time.difference, name="acceleration", reads=("velocity",))
-    dynamics.register(problem, identity, edges=edges, held=held, tracked=tracked, time=time,
-                      multipliers=config["torque_multipliers"])
-    problem.scalar("force_edge", lambda forces: scale * (edge[..., None] * forces.square()).flatten(1).sum(dim=1),
-                   reads=("forces",), weight=0.0)
+    dynamics.register(
+        problem, identity, edges=edges, held=held, tracked=tracked, time=time, multipliers=config["torque_multipliers"]
+    )
+    problem.scalar(
+        "force_edge",
+        lambda forces: scale * (edge[..., None] * forces.square()).flatten(1).sum(dim=1),
+        reads=("forces",),
+        weight=0.0,
+    )
     weights = {**{name: options["weights"][name] for name in dynamics.TERMS}, "force_edge": edge_weight}
-    result = optim.run(problem, [optim.Phase(
-        optim.LBFGS(history=options["forces_history"], line_search=config["optimizer"]["lbfgs_line_search"],
-                    gradient_tolerance=options["gradient_tolerance"]),
-        options["iterations"]["forces"], name="forces", weights=weights,
-        free={"q": torch.zeros(model.nq, dtype=torch.bool, device=device)})])
+    result = optim.run(
+        problem,
+        [
+            optim.Phase(
+                optim.LBFGS(
+                    history=options["forces_history"],
+                    line_search=config["optimizer"]["lbfgs_line_search"],
+                    gradient_tolerance=options["gradient_tolerance"],
+                ),
+                options["iterations"]["forces"],
+                name="forces",
+                weights=weights,
+                free={"q": torch.zeros(model.nq, dtype=torch.bool, device=device)},
+            )
+        ],
+    )
 
-    forces, torques, root, sizes = dynamics.readout(state, result.x["activation"], edges, time=time,
-                                                    tracked=tracked, counted=rows)
+    forces, torques, root, sizes = dynamics.readout(
+        state, result.x["activation"], edges, time=time, tracked=tracked, counted=rows
+    )
     parents = torch.as_tensor(human.contact_frames.parent_joints, device=device)
     joints = len(human.spec.joint_names)
 
@@ -133,21 +151,25 @@ def scene_forces(gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weigh
 
     return {
         "force_method": np.str_(FORCE_METHOD),
-        "frame_forces": numpy(forces),                                                     # (P, N, F, 3) world N
+        "frame_forces": numpy(forces),  # (P, N, F, 3) world N
         "contact_forces_world": numpy(forces.new_zeros(people, frames, joints, 3).index_add(2, parents, forces)),
-        "joints_world": numpy(state.joint_translations),                                   # (P, N, J, 3)
-        "torque_mag": numpy(sizes),                                                        # (P, N, J)
-        "joint_torques": numpy(torques),                                                   # (P, N, nv)
-        "base_wrench": numpy(root),                                                        # (P, N, 6) root frame
-        "total_mass": numpy(weight / dynamics.GRAVITY),                                    # (P,) kg
-        "frame_contact": numpy(held),                                                      # (P, N, F) labels used
+        "joints_world": numpy(state.joint_translations),  # (P, N, J, 3)
+        "torque_mag": numpy(sizes),  # (P, N, J)
+        "joint_torques": numpy(torques),  # (P, N, nv)
+        "base_wrench": numpy(root),  # (P, N, 6) root frame
+        "total_mass": numpy(weight / dynamics.GRAVITY),  # (P,) kg
+        "frame_contact": numpy(held),  # (P, N, F) labels used
         "contact_frame_names": np.array(names),
         "contact_frame_parents": numpy(parents),
         # Body fields the viewer's force sources carry, so this file reads like kindyn_1.npz.
-        "q": meta["q"], "betas": meta["betas"], "valid_mask": valid,
-        "joint_names": meta["joint_names"], "parents": meta["parents"],
+        "q": meta["q"],
+        "betas": meta["betas"],
+        "valid_mask": valid,
+        "joint_names": meta["joint_names"],
+        "parents": meta["parents"],
         "object_ids": np.asarray(meta["object_ids"], np.int32),
-        "num_people": np.int32(people), "num_frames": np.int32(frames),
+        "num_people": np.int32(people),
+        "num_frames": np.int32(frames),
         "fps": np.float32(fps),
         "gravity_world": down,
         "cone_half_angle_deg": np.float32(half_angle),

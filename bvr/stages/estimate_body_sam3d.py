@@ -19,6 +19,7 @@ Writes, under the clip's directory::
                         num_frames, video_height, video_width
     sam3d/overlay.mp4   every fitted body over the video, one colour per person, with [sam3d].overlay
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -37,9 +38,21 @@ from bvr.geometry.intrinsics import denormalize_K
 
 log = logging.getLogger(__name__)
 
-_SAVED = ("focal_length", "pred_cam_t", "pred_keypoints_3d", "pred_keypoints_2d", "pred_pose_raw", "global_rot",
-          "body_pose_params", "hand_pose_params", "shape_params", "scale_params", "pred_joint_coords",
-          "pred_global_rots", "mhr_model_params")
+_SAVED = (
+    "focal_length",
+    "pred_cam_t",
+    "pred_keypoints_3d",
+    "pred_keypoints_2d",
+    "pred_pose_raw",
+    "global_rot",
+    "body_pose_params",
+    "hand_pose_params",
+    "shape_params",
+    "scale_params",
+    "pred_joint_coords",
+    "pred_global_rots",
+    "mhr_model_params",
+)
 # Mesh colours (RGB), one per person, cycled.
 _COLOURS = ((0.651, 0.741, 0.859), (0.95, 0.60, 0.40), (0.60, 0.85, 0.55), (0.80, 0.65, 0.88), (0.95, 0.85, 0.45))
 
@@ -67,8 +80,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             raise ValueError(f"[sam3d].obj_ids {missing} are not tracked; the clip has {object_ids}")
         people = chosen or object_ids
         boxes = tracked["bboxes_per_obj"][[object_ids.index(k) for k in people]]
-        intrinsics = _intrinsics(files.load_npz(clip.find(paths.VGGT_CAMERA), "bvr-camera"), tracked["frame_indices"],
-                                 height, width)
+        intrinsics = _intrinsics(
+            files.load_npz(clip.find(paths.VGGT_CAMERA), "bvr-camera"), tracked["frame_indices"], height, width
+        )
         masks = clip.find(paths.SAM3)
         saved: dict[str, np.ndarray] = {}
         valid = np.zeros((len(people), count), dtype=bool)
@@ -81,7 +95,8 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             if settings["overlay"]:
                 overlay.parent.mkdir(parents=True, exist_ok=True)
                 writer = files.video_writer(
-                    overlay, float(settings["fps"] or files.frame_rate(clip.video)), (width, height))
+                    overlay, float(settings["fps"] or files.frame_rate(clip.video)), (width, height)
+                )
             for frame, frame_path in enumerate(frame_paths):
                 image = cv2.imread(str(frame_path))
                 rendered = image
@@ -91,9 +106,12 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     mask = cv2.imread(str(masks / f"{person:02d}" / f"frame_{frame:06d}.png"), cv2.IMREAD_GRAYSCALE)
                     with contextlib.redirect_stdout(None):
                         fitted = estimator.process_one_image(
-                            cv2.cvtColor(image, cv2.COLOR_BGR2RGB), bboxes=boxes[row, frame][None].astype(np.float32),
-                            masks=mask[None], cam_int=torch.from_numpy(intrinsics[frame][None]).to(stage.device),
-                            inference_type=settings["inference_type"])
+                            cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
+                            bboxes=boxes[row, frame][None].astype(np.float32),
+                            masks=mask[None],
+                            cam_int=torch.from_numpy(intrinsics[frame][None]).to(stage.device),
+                            inference_type=settings["inference_type"],
+                        )
                     if not fitted:
                         continue
                     for key in _SAVED:
@@ -103,15 +121,30 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     valid[row, frame] = True
                     if settings["overlay"]:
                         renderer = Renderer(focal_length=fitted[0]["focal_length"], faces=estimator.faces)
-                        rendered = (renderer(fitted[0]["pred_vertices"], fitted[0]["pred_cam_t"], rendered,
-                                             mesh_base_color=_COLOURS[row % len(_COLOURS)],
-                                             scene_bg_color=(1, 1, 1)) * 255).astype(np.uint8)
+                        rendered = (
+                            renderer(
+                                fitted[0]["pred_vertices"],
+                                fitted[0]["pred_cam_t"],
+                                rendered,
+                                mesh_base_color=_COLOURS[row % len(_COLOURS)],
+                                scene_bg_color=(1, 1, 1),
+                            )
+                            * 255
+                        ).astype(np.uint8)
                 if settings["overlay"]:
                     writer.write(rendered)
-            files.save_npz(clip.path(paths.SAM3D_PARAMS), "bvr-mhr", **saved, cam_intrinsics=intrinsics[0],
-                           valid_mask=valid, object_ids=np.array(people, dtype=np.int32),
-                           num_people=np.int32(len(people)), num_frames=np.int32(count),
-                           video_height=np.int32(height), video_width=np.int32(width))
+            files.save_npz(
+                clip.path(paths.SAM3D_PARAMS),
+                "bvr-mhr",
+                **saved,
+                cam_intrinsics=intrinsics[0],
+                valid_mask=valid,
+                object_ids=np.array(people, dtype=np.int32),
+                num_people=np.int32(len(people)),
+                num_frames=np.int32(count),
+                video_height=np.int32(height),
+                video_width=np.int32(width),
+            )
             if settings["overlay"]:
                 writer.release()
                 overlay.replace(clip.path(paths.SAM3D_OVERLAY))
@@ -124,8 +157,10 @@ def _intrinsics(camera: dict, frame_indices: np.ndarray, height: int, width: int
     """Pixel intrinsics ``(N, 3, 3)`` at the video's resolution for every tracked frame, from VGGT's normalised ones."""
     rows = {int(frame): row for row, frame in enumerate(camera["frame_indices"])}
     if missing := [int(frame) for frame in frame_indices if int(frame) not in rows]:
-        raise ValueError(f"{paths.VGGT_CAMERA} has no camera for {len(missing)} tracked frame(s), first {missing[0]}; "
-                         "VGGT ran on another cut of the video")
+        raise ValueError(
+            f"{paths.VGGT_CAMERA} has no camera for {len(missing)} tracked frame(s), first {missing[0]}; "
+            "VGGT ran on another cut of the video"
+        )
     return denormalize_K(camera["intrinsics"][[rows[int(frame)] for frame in frame_indices]], height, width)
 
 

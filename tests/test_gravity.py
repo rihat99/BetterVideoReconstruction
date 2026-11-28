@@ -1,5 +1,6 @@
 """The gravity step: GeoCalib's up turned into the world, and the floor, which counts only when the camera that films
 it stands above it."""
+
 from __future__ import annotations
 
 import sys
@@ -39,8 +40,11 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(tmp_path: Path, monkeyp
 
         def calibrate(self, image: torch.Tensor, camera_model: str) -> dict:
             gravity = SimpleNamespace(vec3d=torch.tensor(next(ups))[None], roll=torch.zeros(1), pitch=torch.zeros(1))
-            return {"gravity": gravity, "up_confidence": torch.ones(1, 4, 4),
-                    "camera": SimpleNamespace(f=torch.ones(1, 2))}
+            return {
+                "gravity": gravity,
+                "up_confidence": torch.ones(1, 4, 4),
+                "camera": SimpleNamespace(f=torch.ones(1, 2)),
+            }
 
     monkeypatch.setitem(sys.modules, "geocalib", SimpleNamespace(GeoCalib=GeoCalib))
     clip = Clip("one", tmp_path / "one.avi", tmp_path / "out" / "one")
@@ -51,8 +55,9 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(tmp_path: Path, monkeyp
     files.save_npz(clip.path(paths.TRANSFORM), "bvr-transform", extrinsics=extrinsics, frame_indices=np.arange(4))
     files.save_npz(clip.path(paths.SCENE), "bvr-scene", points=np.random.default_rng(0).uniform(-1, 1, (200, 3)))
     configured = config.load()
-    process = estimate_gravity.load(run.Stage("gravity", {"gravity": configured["gravity"], "run": configured["run"]},
-                                              torch.device("cpu")))
+    process = estimate_gravity.load(
+        run.Stage("gravity", {"gravity": configured["gravity"], "run": configured["run"]}, torch.device("cpu"))
+    )
 
     process(clip)
 
@@ -63,7 +68,7 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(tmp_path: Path, monkeyp
 
 def test_a_plane_over_the_filming_camera_is_no_floor() -> None:
     rng = np.random.default_rng(0)
-    down = np.array([0.0, 1.0, 0.0])                    # the world's y points down, as the cameras'
+    down = np.array([0.0, 1.0, 0.0])  # the world's y points down, as the cameras'
     ground = np.c_[rng.uniform(-3, 3, 1500), np.full(1500, 1.5), rng.uniform(2, 8, 1500)]
     wall = np.c_[rng.uniform(-3, 3, 3000), rng.uniform(-2, 1.5, 3000), np.full(3000, 8.0)]
     settings = config.load()["gravity"]

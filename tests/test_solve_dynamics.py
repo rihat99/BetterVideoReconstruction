@@ -1,4 +1,5 @@
 """``bvr.stages.solve_dynamics``: what the ``kindyn_1`` file says beside a tracking gap and where a track ends."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,11 +16,11 @@ from bvr.terms.motion import Time
 def test_no_inverse_dynamics_is_written_where_its_stencil_reads_an_untracked_frame(tmp_path: Path) -> None:
     human, frames, time = body.load("cpu"), 12, Time(30.0)
     tracked = np.ones((2, frames), bool)
-    tracked[0, 8:] = False                   # the first person's track ends mid-clip
-    tracked[1, 5:7] = False                  # the second's has a gap
+    tracked[0, 8:] = False  # the first person's track ends mid-clip
+    tracked[1, 5:7] = False  # the second's has a gap
     q = torch.zeros(2, frames, human.model.nq)
-    q[..., 6::4] = 1.0                       # unit quaternions: both stand still at rest
-    q[torch.as_tensor(~tracked), :3] = 3.0   # an untracked frame holds no pose of the person
+    q[..., 6::4] = 1.0  # unit quaternions: both stand still at rest
+    q[torch.as_tensor(~tracked), :3] = 3.0  # an untracked frame holds no pose of the person
     names = list(human.contact_frames.names)
     held = torch.zeros(2, frames, len(names), dtype=torch.bool)
     held[..., names.index("heel_left")] = torch.as_tensor(tracked)
@@ -27,10 +28,15 @@ def test_no_inverse_dynamics_is_written_where_its_stencil_reads_an_untracked_fra
     identity = dynamics.under_gravity(body.bake(human, torch.zeros(2, 10)), torch.as_tensor(down))
     skin = body.frame_normals(body.contact_frames(objective.posed(identity, q)))
     edges = dynamics.cone_edges(skin, 30.0) * held[..., None, None]
-    start = {"object_ids": np.arange(2, dtype=np.int32), "valid_mask": tracked, "fps": np.float32(30.0),
-             "video_width": np.int32(64), "video_height": np.int32(64),
-             "drift_pre": np.zeros((2, frames, len(names)), np.float32),
-             "auto_labels": np.zeros((2, frames, len(names)), np.int8)}
+    start = {
+        "object_ids": np.arange(2, dtype=np.int32),
+        "valid_mask": tracked,
+        "fps": np.float32(30.0),
+        "video_width": np.int32(64),
+        "video_height": np.int32(64),
+        "drift_pre": np.zeros((2, frames, len(names)), np.float32),
+        "auto_labels": np.zeros((2, frames, len(names)), np.int8),
+    }
     clip = paths.Clip("clip", tmp_path / "clip.mp4", tmp_path)
 
     # Activations of minus one body weight: no force, so the root carries the whole weight.

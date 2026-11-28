@@ -11,10 +11,10 @@ switch of source replaces only the bodies and keeps the frame. A layer switched 
 view opens on the people over the whole clip, so a person who travels stays in it, seen from above the side of the
 filming camera (BetterRobot's ``Viewer.aim``).
 """
+
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -41,7 +41,7 @@ class App:
         self.human = body.load("cpu")
         theme = replace(LIGHT, up=settings["up"], hues=layers.HUES, accent=layers.ACCENT)
         self.viewer = Viewer(host="0.0.0.0", port=settings["port"], theme=theme, ground=False)
-        self.viewer.aim()           # stop BetterRobot's framing after each add: the app frames the people itself
+        self.viewer.aim()  # stop BetterRobot's framing after each add: the app frames the people itself
         self.viewer.timeline.play_button = True
         self.hidden = set(layers.HIDDEN)
         self.data: clips_module.ClipData | None = None
@@ -52,20 +52,50 @@ class App:
         sidebar, names = self.viewer.sidebar, list(self.clips)
         sidebar.order(("Clip", "Timeline", "Images", "Body", "Layers", "Display"))
         if len(names) > 1:
-            menu = sidebar.dropdown("Clip", "Clip", options=names, value=names[0],
-                                    on_change=lambda name: self.show(self.clips[name]))
+            menu = sidebar.dropdown(
+                "Clip", "Clip", options=names, value=names[0], on_change=lambda name: self.show(self.clips[name])
+            )
             for label, step in (("Previous", -1), ("Next", 1)):
-                sidebar.button("Clip", label, on_click=lambda step=step: setattr(
-                    menu, "value", names[(names.index(menu.value) + step) % len(names)]))
-        sidebar.dropdown("Body", "Source", options=list(clips_module.SOURCES),
-                         value=list(clips_module.SOURCES)[-1], on_change=self.show_source)
+                sidebar.button(
+                    "Clip",
+                    label,
+                    on_click=lambda step=step: setattr(
+                        menu, "value", names[(names.index(menu.value) + step) % len(names)]
+                    ),
+                )
+        sidebar.dropdown(
+            "Body",
+            "Source",
+            options=list(clips_module.SOURCES),
+            value=list(clips_module.SOURCES)[-1],
+            on_change=self.show_source,
+        )
         sidebar.checkbox("Body", "Torque as size", value=self.torque_size, on_change=self.show_torque_size)
-        sidebar.dropdown("Body", "Forces", options=list(layers.FORCE_DISPLAYS), value=self.force_display,
-                         on_change=self.show_force_display)
-        sidebar.slider("Display", "Body opacity", low=0.1, high=1.0, step=0.05, value=self.body_opacity,
-                       on_change=self.set_body_opacity)
-        sidebar.slider("Display", "Scene point size", low=0.002, high=0.1, step=0.002, value=settings["point_size"],
-                       on_change=self.set_point_size)
+        sidebar.dropdown(
+            "Body",
+            "Forces",
+            options=list(layers.FORCE_DISPLAYS),
+            value=self.force_display,
+            on_change=self.show_force_display,
+        )
+        sidebar.slider(
+            "Display",
+            "Body opacity",
+            low=0.1,
+            high=1.0,
+            step=0.05,
+            value=self.body_opacity,
+            on_change=self.set_body_opacity,
+        )
+        sidebar.slider(
+            "Display",
+            "Scene point size",
+            low=0.002,
+            high=0.1,
+            step=0.002,
+            value=settings["point_size"],
+            on_change=self.set_point_size,
+        )
         with sidebar.section("Info"):
             self.info = sidebar.gui.add_markdown("")
         self.show(clips[0])
@@ -76,13 +106,16 @@ class App:
         with self.viewer.lock:
             self._remove(self.viewer.tags)
             self.info.content = f"loading **{clip.name}** …"
-            data = clips_module.read(clip, human_max_points=self.settings["human_max_points"],
-                                     conf_drop_q=self.conf_drop_q)
+            data = clips_module.read(
+                clip, human_max_points=self.settings["human_max_points"], conf_drop_q=self.conf_drop_q
+            )
             source = self.source if self.source in data.sources else (data.written or data.sources or (None,))[-1]
             bodies = self._bodies(clip, data, source)
             self.data, self.source = data, source
-            settings = {key: self.settings[key] for key in
-                        ("point_size", "point_size_spacings", "human_point_size", "camera_scale")}
+            settings = {
+                key: self.settings[key]
+                for key in ("point_size", "point_size_spacings", "human_point_size", "camera_scale")
+            }
             placed = layers.scene_layers(data, **settings) + bodies
             for tag, layer, _ in placed:
                 if tag == "scene":
@@ -95,15 +128,19 @@ class App:
             self.viewer.set_fps(data.fps)
             if source is not None:
                 self.viewer.sidebar.set_value("Body", "Source", value=source)
-            self.view = self.viewer.aim(
-                azimuth=opening_azimuth(data, bodies, np.asarray(self.viewer.theme.up_vector)))
+            # Seen from the filming camera's side; with neither bodies nor a scene the cameras alone are framed,
+            # and their mean has no side.
+            cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
+            self.view = self.viewer.aim(look_from=cameras if bodies or data.scene is not None else None)
             for tag in later:
                 self.viewer.set_visible(tag, True)
             people = sum(tag == "body" for tag, _, _ in bodies)
             upstream = [name for name in data.sources if name not in data.written]
-            self.info.content = (f"**{data.name}** · {len(data.extrinsics)} frames at {data.fps:.2f} fps · "
-                                 f"{people} people · gravity: {data.gravity_source or 'none'}"
-                                 + (f" · from upstream: {', '.join(upstream)}" if upstream else ""))
+            self.info.content = (
+                f"**{data.name}** · {len(data.extrinsics)} frames at {data.fps:.2f} fps · "
+                f"{people} people · gravity: {data.gravity_source or 'none'}"
+                + (f" · from upstream: {', '.join(upstream)}" if upstream else "")
+            )
         log.info("showing %s (%s)", data.name, source)
 
     def show_source(self, source: str) -> None:
@@ -147,12 +184,18 @@ class App:
         if source is None:
             return []
         bodies = clips_module.read_bodies(clip, source, self.human, data.extrinsics)
-        return layers.body_layers(bodies, self.human, self.viewer.theme, opacity=self.body_opacity,
-                                  joint_radius=self.settings["joint_radius"],
-                                  finger_joint_radius=self.settings["finger_joint_radius"], torque_size=self.torque_size,
-                                  torque_shrink=self.settings["torque_shrink"],
-                                  torque_growth=self.settings["torque_growth"],
-                                  force_display=self.force_display)
+        return layers.body_layers(
+            bodies,
+            self.human,
+            self.viewer.theme,
+            opacity=self.body_opacity,
+            joint_radius=self.settings["joint_radius"],
+            finger_joint_radius=self.settings["finger_joint_radius"],
+            torque_size=self.torque_size,
+            torque_shrink=self.settings["torque_shrink"],
+            torque_growth=self.settings["torque_growth"],
+            force_display=self.force_display,
+        )
 
     def _tagged(self, tag: str) -> list[Layer]:
         return [layer for layer in self.viewer.layers if tag in layer.tags]
@@ -170,19 +213,6 @@ class App:
             if tag in hidden:
                 layer.set_visible(False)
             self.viewer.add(layer, tags=tag, valid=tracked)
-
-
-def opening_azimuth(data: clips_module.ClipData, bodies: list[layers.Placed], up: np.ndarray) -> float:
-    """The azimuth of ``Viewer.aim`` about ``up (3,)`` that looks at the people (else the scene, else the cameras)
-    from the side of the mean camera centre."""
-    cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
-    roots = [layer.q[:, :3].numpy()[tracked] for tag, layer, tracked in bodies if tag == "skeleton"]
-    centre = (np.concatenate(roots).mean(axis=0) if roots
-              else cameras if data.scene is None else data.scene[0].mean(axis=0))
-    away = cameras - centre
-    # Viewer.aim looks from `side` at azimuth 0 and from `up x side` at 90 degrees (its code; documented for +z up).
-    side = np.cross([0.0, 0.0, 1.0] if abs(up[2]) < 0.9 else [1.0, 0.0, 0.0], up)
-    return math.atan2(float(away @ np.cross(up, side)), float(away @ side))
 
 
 def serve(clips: list[paths.Clip], config: dict, *, record: Path | None = None) -> None:

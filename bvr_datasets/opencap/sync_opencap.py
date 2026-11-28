@@ -60,8 +60,16 @@ from bvr_datasets.opencap.import_opencap import DST, FPS, SRC, _load_trc, _resam
 from bvr_datasets.opencap.sensor_forces import world_from_mocap
 
 #: Sapiens (Goliath-308) keypoint index ↔ mocap marker, for the joints both can see.
-PAIRS = ((5, "L_Shoulder"), (6, "R_Shoulder"), (9, "L_HJC"), (10, "R_HJC"),
-         (11, "L_knee"), (12, "r_knee"), (13, "L_ankle"), (14, "r_ankle"))
+PAIRS = (
+    (5, "L_Shoulder"),
+    (6, "R_Shoulder"),
+    (9, "L_HJC"),
+    (10, "R_HJC"),
+    (11, "L_knee"),
+    (12, "r_knee"),
+    (13, "L_ankle"),
+    (14, "r_ankle"),
+)
 
 #: Candidate shifts, video frames either way (1 s at 60 fps).
 MAX_SHIFT = 60
@@ -77,9 +85,16 @@ MIN_DEPTH_PX = 2.0
 HALVES_TOLERANCE = 5.0
 
 #: Our joint ↔ mocap marker pairs for ``--joints`` (the marker is the joint centre).
-JOINT_PAIRS = (("left_hip", "L_HJC"), ("right_hip", "R_HJC"), ("left_knee", "L_knee"),
-               ("right_knee", "r_knee"), ("left_ankle", "L_ankle"), ("right_ankle", "r_ankle"),
-               ("left_shoulder", "L_Shoulder"), ("right_shoulder", "R_Shoulder"))
+JOINT_PAIRS = (
+    ("left_hip", "L_HJC"),
+    ("right_hip", "R_HJC"),
+    ("left_knee", "L_knee"),
+    ("right_knee", "r_knee"),
+    ("left_ankle", "L_ankle"),
+    ("right_ankle", "r_ankle"),
+    ("left_shoulder", "L_Shoulder"),
+    ("right_shoulder", "R_Shoulder"),
+)
 
 #: Candidate mocap offsets (frames) for the joint scan, see the module docstring.
 JOINT_SHIFTS = range(-15, 61)
@@ -88,8 +103,9 @@ JOINT_SHIFTS = range(-15, 61)
 MIN_DEPTH_M = 0.01
 
 
-def error_curve(projected: np.ndarray, keypoints: np.ndarray, scores: np.ndarray,
-                max_shift: int = MAX_SHIFT) -> dict[int, float]:
+def error_curve(
+    projected: np.ndarray, keypoints: np.ndarray, scores: np.ndarray, max_shift: int = MAX_SHIFT
+) -> dict[int, float]:
     """Median translation-free 2D error at each shift ``s`` (``proj[i]`` vs ``kp[i + s]``).
 
     :param projected: ``(N, J, 2)`` mocap markers in pixels at ``t = i / 60``.
@@ -126,16 +142,18 @@ def measure(clip: Path, run: Path) -> dict:
     """The sync record for one imported clip folder, from the keypoints of its tree in the run root ``run``."""
     meta = json.loads((clip / "meta.json").read_text())
     pose = files.load_npz(run / clip.name / paths.SAPIENS_POSE, "bvr-keypoints")
-    names, times, xyz = _load_trc(SRC / meta["subject"] / "MarkerData" / "Mocap"
-                                  / f"{meta['trial']}.trc")
+    names, times, xyz = _load_trc(SRC / meta["subject"] / "MarkerData" / "Mocap" / f"{meta['trial']}.trc")
     start = int(meta.get("frame_offset", 0))
     n = min(int(meta["n_frames"]), pose["keypoints"].shape[1])
     markers = _resample_markers(times, xyz, start + n)[start:]
     picked = markers[:, [names.index(m) for _, m in PAIRS]].astype(np.float64)
-    uv, _ = cv2.projectPoints(picked.reshape(-1, 1, 3),
-                              cv2.Rodrigues(np.array(meta["R_cam_from_mocap"]))[0],
-                              np.array(meta["t_cam_from_mocap"], float).reshape(3, 1),
-                              np.array(meta["K"], float), np.array(meta["dist"], float))
+    uv, _ = cv2.projectPoints(
+        picked.reshape(-1, 1, 3),
+        cv2.Rodrigues(np.array(meta["R_cam_from_mocap"]))[0],
+        np.array(meta["t_cam_from_mocap"], float).reshape(3, 1),
+        np.array(meta["K"], float),
+        np.array(meta["dist"], float),
+    )
     projected = uv.reshape(n, len(PAIRS), 2)
     keypoints = pose["keypoints"][0, :n][:, [k for k, _ in PAIRS]]
     scores = pose["keypoint_scores"][0, :n][:, [k for k, _ in PAIRS]]
@@ -151,10 +169,13 @@ def measure(clip: Path, run: Path) -> dict:
     uncertain = (not flat) and (None in halves or abs(halves[0] - halves[1]) > HALVES_TOLERANCE)
     return {
         "mocap_offset_frames": 0.0 if flat else round(-shift, 2),
-        "px_at_best": round(at_best, 1), "px_at_zero": round(at_zero, 1),
-        "flat": flat, "halves": halves, "uncertain": uncertain,
+        "px_at_best": round(at_best, 1),
+        "px_at_zero": round(at_zero, 1),
+        "flat": flat,
+        "halves": halves,
+        "uncertain": uncertain,
         "method": "mocap markers projected through meta.json vs Sapiens keypoints, "
-                  "translation-free median 2D error over ±%d frames" % MAX_SHIFT,
+        "translation-free median 2D error over ±%d frames" % MAX_SHIFT,
     }
 
 
@@ -168,7 +189,7 @@ def joint_curve(ours: np.ndarray, markers: np.ndarray, shifts=JOINT_SHIFTS) -> d
     n = len(ours)
     curve = {}
     for s in shifts:
-        residual = ours - markers[MAX_SHIFT + s: MAX_SHIFT + s + n]
+        residual = ours - markers[MAX_SHIFT + s : MAX_SHIFT + s + n]
         residual = residual - np.nanmedian(residual.reshape(-1, 3), 0)
         curve[s] = float(np.nanmedian(np.linalg.norm(residual, axis=-1)))
     return curve
@@ -182,11 +203,9 @@ def measure_joints(clip: Path, run: Path) -> dict:
     ours = body["joints_world"][0][:, [joint_names.index(a) for a, _ in JOINT_PAIRS]]
     ours = np.where(body["valid_mask"][0].astype(bool)[:, None, None], ours, np.nan)
     n = len(ours)
-    names, times, xyz = _load_trc(SRC / meta["subject"] / "MarkerData" / "Mocap"
-                                  / f"{meta['trial']}.trc")
+    names, times, xyz = _load_trc(SRC / meta["subject"] / "MarkerData" / "Mocap" / f"{meta['trial']}.trc")
     start = int(meta.get("frame_offset", 0))
-    markers = _resample_markers(times, xyz, start + n + 2 * MAX_SHIFT,
-                                offset_s=-MAX_SHIFT / FPS)[start:]
+    markers = _resample_markers(times, xyz, start + n + 2 * MAX_SHIFT, offset_s=-MAX_SHIFT / FPS)[start:]
     rotation, translation = world_from_mocap(clip)
     markers = markers[:, [names.index(m) for _, m in JOINT_PAIRS]] @ rotation.T + translation
 
@@ -202,15 +221,18 @@ def measure_joints(clip: Path, run: Path) -> dict:
         flat = not (at_zero - at_best >= MIN_DEPTH_M)
     halves = []
     for sl in (slice(0, n // 2), slice(n // 2, n)):
-        half = joint_curve(ours[sl], markers[sl.start: sl.stop + 2 * MAX_SHIFT])
+        half = joint_curve(ours[sl], markers[sl.start : sl.stop + 2 * MAX_SHIFT])
         halves.append(round(best_shift(half)[0], 2))
     uncertain = (not flat) and abs(halves[0] - halves[1]) > HALVES_TOLERANCE
     return {
         "mocap_offset_frames": 0.0 if flat else round(offset, 2),
-        "m_at_best": round(at_best, 4), "m_at_zero": round(at_zero, 4),
-        "flat": flat, "halves": halves, "uncertain": uncertain,
+        "m_at_best": round(at_best, 4),
+        "m_at_zero": round(at_zero, 4),
+        "flat": flat,
+        "halves": halves,
+        "uncertain": uncertain,
         "method": f"our kindyn_1 joints vs mocap joint-centre markers, translation-free "
-                  f"median 3D error over offsets {JOINT_SHIFTS.start}..{JOINT_SHIFTS.stop - 1}",
+        f"median 3D error over offsets {JOINT_SHIFTS.start}..{JOINT_SHIFTS.stop - 1}",
     }
 
 
@@ -218,20 +240,31 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root that holds the clips' trees")
     ap.add_argument("--clips", default="", help="comma-separated clip names (default: all)")
-    ap.add_argument("--joints", action="store_true",
-                    help="measure with our reconstructed joints of <run>/<clip>/human_optim/kindyn_1.npz "
-                         "instead of the Sapiens keypoints (see the module docstring)")
+    ap.add_argument(
+        "--joints",
+        action="store_true",
+        help="measure with our reconstructed joints of <run>/<clip>/human_optim/kindyn_1.npz "
+        "instead of the Sapiens keypoints (see the module docstring)",
+    )
     args = ap.parse_args(argv)
-    clips = ([DST / c for c in args.clips.split(",") if c] if args.clips else
-             sorted(c for c in DST.iterdir() if (c / "meta.json").exists()))
+    clips = (
+        [DST / c for c in args.clips.split(",") if c]
+        if args.clips
+        else sorted(c for c in DST.iterdir() if (c / "meta.json").exists())
+    )
     for clip in clips:
         record = measure_joints(clip, args.save_dir) if args.joints else measure(clip, args.save_dir)
         (clip / "sync.json").write_text(json.dumps(record, indent=2))
-        error = (f"{record['m_at_zero'] * 100:5.1f} -> {record['m_at_best'] * 100:5.1f} cm"
-                 if args.joints else f"px {record['px_at_zero']:5.1f} -> {record['px_at_best']:5.1f}")
-        print(f"{clip.name:32s} offset {record['mocap_offset_frames']:+6.2f} fr  {error}  "
-              f"halves {record['halves']}{'  (flat, kept 0)' if record['flat'] else ''}"
-              f"{'  UNCERTAIN' if record['uncertain'] else ''}")
+        error = (
+            f"{record['m_at_zero'] * 100:5.1f} -> {record['m_at_best'] * 100:5.1f} cm"
+            if args.joints
+            else f"px {record['px_at_zero']:5.1f} -> {record['px_at_best']:5.1f}"
+        )
+        print(
+            f"{clip.name:32s} offset {record['mocap_offset_frames']:+6.2f} fr  {error}  "
+            f"halves {record['halves']}{'  (flat, kept 0)' if record['flat'] else ''}"
+            f"{'  UNCERTAIN' if record['uncertain'] else ''}"
+        )
     return 0
 
 

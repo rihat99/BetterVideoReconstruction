@@ -1,4 +1,5 @@
 """The frame-rate rule: every derivative steps over about 1/30 s and is priced per 1/30 s."""
+
 from __future__ import annotations
 
 import pytest

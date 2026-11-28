@@ -20,6 +20,7 @@ squared and by the number of rows that count, so a weight means the same for eve
 every clip length. Tensors carry people first and time second; a term returns one loss per
 person, ``(P,)``.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -29,7 +30,7 @@ from functools import partial
 import better_human as bh
 import torch
 from better_robot import Model, kinematics, optim
-from better_robot.dynamics import inverse_dynamics
+from better_robot.dynamics import contact_wrenches, inverse_dynamics
 from torch.nn.functional import normalize, pad, softplus
 
 from bvr.terms import Term, motion
@@ -42,9 +43,19 @@ LEVER = 0.2
 
 #: The terms :func:`register` adds. A phase that solves the forces of a fixed pose weights only these.
 TERMS = (
-    "root_force", "root_torque", "force_magnitude", "force_rate_magnitude", "force_rate_direction",
-    "force_acceleration_magnitude", "force_acceleration_direction", "force_jerk_magnitude", "force_jerk_direction",
-    "torque_magnitude", "torque_rate", "torque_acceleration")
+    "root_force",
+    "root_torque",
+    "force_magnitude",
+    "force_rate_magnitude",
+    "force_rate_direction",
+    "force_acceleration_magnitude",
+    "force_acceleration_direction",
+    "force_jerk_magnitude",
+    "force_jerk_direction",
+    "torque_magnitude",
+    "torque_rate",
+    "torque_acceleration",
+)
 
 
 def under_gravity(identity: bh.Identity, down: torch.Tensor) -> bh.Identity:
@@ -128,8 +139,9 @@ def rates(time: motion.Time, velocity: torch.Tensor, acceleration: torch.Tensor)
     return pad(0.5 * rate * (velocity[:, :-stride] + velocity[:, stride:]), ends), pad(rate**2 * acceleration, ends)
 
 
-def torques(body: bh.HumanState, velocity: torch.Tensor, acceleration: torch.Tensor, forces: torch.Tensor, *,
-            time: motion.Time) -> torch.Tensor:
+def torques(
+    body: bh.HumanState, velocity: torch.Tensor, acceleration: torch.Tensor, forces: torch.Tensor, *, time: motion.Time
+) -> torch.Tensor:
     """Cached value: inverse dynamics ``(P, T, nv)`` of a moving body under contact ``forces (P, T, F, 3)``.
 
     Columns 0 to 2 are the root residual force (N) and 3 to 5 the root residual torque (N m), both in the root's
@@ -137,8 +149,9 @@ def torques(body: bh.HumanState, velocity: torch.Tensor, acceleration: torch.Ten
     and the lever arms of the forces.
     """
     v, a = rates(time, velocity, acceleration)
-    wrenches = bh.terms.contact_wrenches(
-        body.model, body.kinematics, forces=forces, frames=body.identity.human.contact_frames.names)
+    wrenches = contact_wrenches(
+        body.model, body.kinematics, forces=forces, frames=body.identity.human.contact_frames.names
+    )
     return inverse_dynamics(body.model, body.kinematics, v=v, a=a, external_forces=wrenches)
 
 
@@ -160,8 +173,15 @@ def balance(state: bh.HumanState, time: motion.Time) -> tuple[torch.Tensor, torc
 
 
 @torch.no_grad()
-def readout(state: bh.HumanState, activation: torch.Tensor, edges: torch.Tensor, *, time: motion.Time,
-            tracked: torch.Tensor, counted: torch.Tensor) -> tuple[torch.Tensor, ...]:
+def readout(
+    state: bh.HumanState,
+    activation: torch.Tensor,
+    edges: torch.Tensor,
+    *,
+    time: motion.Time,
+    tracked: torch.Tensor,
+    counted: torch.Tensor,
+) -> tuple[torch.Tensor, ...]:
     """``(forces, torques, root, sizes)`` of a solved ``activation``, as the force files store them: world forces
     ``(P, T, F, 3)`` (N), inverse dynamics ``(P, T, nv)``, zero where the stencil reads a frame that is not
     ``tracked (P, T)``, the root residual ``(P, T, 6)`` and one torque size per joint ``(P, T, J)``, both zero
@@ -170,14 +190,24 @@ def readout(state: bh.HumanState, activation: torch.Tensor, edges: torch.Tensor,
     velocity = motion.velocity(state.identity.human.model, time)(state.q)
     generalised = torques(state, velocity, time.difference(velocity), forces, time=time)
     generalised = generalised * stencil_rows(time, tracked)[..., None]
-    sizes = torch.cat((generalised[..., :6].norm(dim=-1, keepdim=True),
-                       generalised[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)), dim=-1)
+    sizes = torch.cat(
+        (generalised[..., :6].norm(dim=-1, keepdim=True), generalised[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)),
+        dim=-1,
+    )
     return forces, generalised, generalised[..., :6] * counted[..., None], sizes * counted[..., None]
 
 
-def register(problem: optim.Problem, identity: bh.Identity, *, edges: torch.Tensor, held: torch.Tensor,
-             tracked: torch.Tensor, time: motion.Time, multipliers: dict[str, float],
-             fixed: bh.HumanState | None = None) -> None:
+def register(
+    problem: optim.Problem,
+    identity: bh.Identity,
+    *,
+    edges: torch.Tensor,
+    held: torch.Tensor,
+    tracked: torch.Tensor,
+    time: motion.Time,
+    multipliers: dict[str, float],
+    fixed: bh.HumanState | None = None,
+) -> None:
     """Put the physics on a problem whose variables include ``activation (P, T, F, 4)``.
 
     :param identity: the bodies, under the clip's gravity (:func:`under_gravity`).
@@ -204,12 +234,14 @@ def register(problem: optim.Problem, identity: bh.Identity, *, edges: torch.Tens
     costs = joint_weights(identity.model, multipliers)
     problem.cached(partial(cone_forces, edges=edges, weight=newtons), name="forces", reads=("activation",))
     if fixed is None:
-        problem.cached(partial(torques, time=time), name="torques",
-                       reads=("body", "velocity", "acceleration", "forces"))
+        problem.cached(
+            partial(torques, time=time), name="torques", reads=("body", "velocity", "acceleration", "forces")
+        )
     else:
         free, jacobians = balance(fixed, time)
-        problem.cached(lambda forces: free - torch.einsum("ptfdr,ptfd->ptr", jacobians, forces), name="torques",
-                       reads=("forces",))
+        problem.cached(
+            lambda forces: free - torch.einsum("ptfdr,ptfd->ptr", jacobians, forces), name="torques", reads=("forces",)
+        )
 
     term = partial(problem.scalar, weight=0.0)
     term("root_force", _squares(scale, rows[..., None], slice(0, 3)), reads=("torques",))
@@ -235,7 +267,7 @@ def force_split(forces: torch.Tensor, *, time: motion.Time, order: int) -> torch
     change, stride, frames = forces, time.stride, forces.shape[1] - order * time.stride
     for _ in range(order):
         change = time.difference(change)
-    direction = normalize(sum(forces[:, step * stride:step * stride + frames] for step in range(order + 1)), dim=-1)
+    direction = normalize(sum(forces[:, step * stride : step * stride + frames] for step in range(order + 1)), dim=-1)
     along = (change * direction).sum(dim=-1, keepdim=True) * direction
     return torch.stack((along, change - along), dim=-1)
 
@@ -243,6 +275,8 @@ def force_split(forces: torch.Tensor, *, time: motion.Time, order: int) -> torch
 def _squares(scale: torch.Tensor, counted: torch.Tensor | float, columns: slice | int = slice(None)) -> Term:
     """Term: ``scale (P,)`` times the sum of squares of the last axis's ``columns`` of a value ``(P, ...)``, over
     the entries where ``counted`` (which broadcasts against them) holds."""
+
     def loss(value: torch.Tensor) -> torch.Tensor:
         return scale * (value[..., columns].square() * counted).flatten(1).sum(dim=1)
+
     return loss

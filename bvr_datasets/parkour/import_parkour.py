@@ -43,6 +43,7 @@ Usage::
     uv run python bvr_datasets/parkour/import_parkour.py            # all 28 clips
     uv run python bvr_datasets/parkour/import_parkour.py --clips kv01_PKFC,mu02_PKLP
 """
+
 from __future__ import annotations
 
 import argparse
@@ -79,9 +80,23 @@ def _encode_video(frames_dir: Path, out_path: Path) -> None:
     """Re-encode the clip's PNG frames at the true 25 fps rate."""
     import imageio_ffmpeg
 
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-framerate", str(int(FPS)),
-           "-i", str(frames_dir / "%04d.png"), "-c:v", "libx264", "-crf", "18",
-           "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_path)]
+    cmd = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-y",
+        "-framerate",
+        str(int(FPS)),
+        "-i",
+        str(frames_dir / "%04d.png"),
+        "-c:v",
+        "libx264",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        str(out_path),
+    ]
     subprocess.run(cmd, check=True, capture_output=True)
 
 
@@ -103,21 +118,33 @@ def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
     wrench = force_gt["contact_forces_local"][:n_video, PARKOUR_TO_LIMBS].astype(np.float32)
     captured = force_gt["mask_uncaptured_forces"][:n_video, PARKOUR_TO_LIMBS] == 0
 
-    np.savez(clip_dir / "forces.npz",
-             forces=wrench, captured=captured,
-             fps=np.float32(FPS), limbs=np.array(LIMBS),
-             n_frames=np.int64(n_video), source=f"parkour/{name}")
+    np.savez(
+        clip_dir / "forces.npz",
+        forces=wrench,
+        captured=captured,
+        fps=np.float32(FPS),
+        limbs=np.array(LIMBS),
+        n_frames=np.int64(n_video),
+        source=f"parkour/{name}",
+    )
 
     contacts = np.linalg.norm(wrench[:, :, :3], axis=2) > CONTACT_THRESHOLD_N
-    np.savez(clip_dir / "contacts.npz",
-             contacts=contacts, captured=captured,
-             fps=np.float32(FPS), limbs=np.array(LIMBS),
-             threshold=np.float32(CONTACT_THRESHOLD_N), source=f"parkour/{name}")
+    np.savez(
+        clip_dir / "contacts.npz",
+        contacts=contacts,
+        captured=captured,
+        fps=np.float32(FPS),
+        limbs=np.array(LIMBS),
+        threshold=np.float32(CONTACT_THRESHOLD_N),
+        source=f"parkour/{name}",
+    )
 
-    np.savez(clip_dir / "joints_3d.npz",
-             joints=joint_gt["joint_3d_positions"][:n_video].astype(np.float32),
-             joint_names=np.array(joint_gt["joint_names"]),
-             fps=np.float32(FPS))
+    np.savez(
+        clip_dir / "joints_3d.npz",
+        joints=joint_gt["joint_3d_positions"][:n_video].astype(np.float32),
+        joint_names=np.array(joint_gt["joint_names"]),
+        fps=np.float32(FPS),
+    )
 
     on = contacts[captured.all(axis=1)].mean(axis=0).round(2) if captured.all(axis=1).any() else "-"
     print(f"  {name}: {n_video} frames, contact rate {on}")
@@ -125,8 +152,7 @@ def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--clips", default=None,
-                        help="comma-separated clip names (default: all)")
+    parser.add_argument("--clips", default=None, help="comma-separated clip names (default: all)")
     args = parser.parse_args()
 
     force_gt, joint_gt = _load_gt()

@@ -83,6 +83,7 @@ Usage::
     uv run python bvr_datasets/opencap/import_opencap.py                 # the 12 default clips
     uv run python bvr_datasets/opencap/import_opencap.py --subjects 2 --trials DJ1
 """
+
 from __future__ import annotations
 
 import argparse
@@ -110,9 +111,9 @@ SUBJECTS = (2, 3, 4)
 TRIALS = ("walking1", "squats1", "STS1", "DJ1")
 CAMERA = "Cam1"
 
-FPS = 60.0            # video, and the rate every imported array is sampled at
-MOCAP_FPS = 100.0     # TRC markers
-FORCE_FPS = 2000.0    # force plates
+FPS = 60.0  # video, and the rate every imported array is sampled at
+MOCAP_FPS = 100.0  # TRC markers
+FORCE_FPS = 2000.0  # force plates
 OVERLAY_FRAMES = 120  # frames of marker_overlay.mp4 (covers the drop-jump landing)
 #: A trial longer than this is imported as consecutive parts of at most this many frames
 #: (``<trial>p1``, ``<trial>p2``, ...): VGGT holds every frame's tokens at once and a
@@ -134,9 +135,7 @@ MAX_FRAMES = 900
 # it is the only one that lands the markers on the person, puts the five tripods
 # 1.20-1.42 m above the mocap floor, and lays a mocap-floor grid onto the lab's
 # floor tiles. Same matrix for Session0 and Session1.
-R_VIDEO_FROM_MOCAP = np.array([[0, 0, -1],
-                               [0, -1, 0],
-                               [-1, 0, 0]], dtype=float)
+R_VIDEO_FROM_MOCAP = np.array([[0, 0, -1], [0, -1, 0], [-1, 0, 0]], dtype=float)
 
 
 def _session_dir(subject: int, trial: str, camera: str) -> Path:
@@ -161,8 +160,9 @@ def subject_trials(subject: int, camera: str) -> list[str]:
         if not cam.is_dir():
             continue
         for d in cam.iterdir():
-            if (d / f"{d.name}_syncdWithMocap.avi").is_file() and \
-                    (root / "ForceData" / f"{d.name}_forces.mot").is_file():
+            if (d / f"{d.name}_syncdWithMocap.avi").is_file() and (
+                root / "ForceData" / f"{d.name}_forces.mot"
+            ).is_file():
                 found.append(d.name)
     return sorted(set(found))
 
@@ -171,9 +171,8 @@ def _load_trc(path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Marker names, times (s) and positions (T, M, 3) in metres."""
     lines = path.read_text().splitlines()
     names = [n for n in lines[3].split("\t")[2:] if n.strip()]
-    rows = np.array([[float(v) for v in line.split("\t") if v.strip()]
-                     for line in lines[6:] if line.strip()])
-    xyz = rows[:, 2:2 + 3 * len(names)].reshape(len(rows), len(names), 3) / 1000.0
+    rows = np.array([[float(v) for v in line.split("\t") if v.strip()] for line in lines[6:] if line.strip()])
+    xyz = rows[:, 2 : 2 + 3 * len(names)].reshape(len(rows), len(names), 3) / 1000.0
     return names, rows[:, 1], xyz
 
 
@@ -182,8 +181,7 @@ def _load_mot(path: Path) -> tuple[list[str], np.ndarray]:
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.strip() == "endheader") + 1
     columns = [c for c in lines[start].split("\t") if c.strip()]
-    rows = np.array([[float(v) for v in line.split("\t") if v.strip()]
-                     for line in lines[start + 1:] if line.strip()])
+    rows = np.array([[float(v) for v in line.split("\t") if v.strip()] for line in lines[start + 1 :] if line.strip()])
     return columns, rows
 
 
@@ -191,10 +189,12 @@ def _camera(session: Path, camera: str) -> dict:
     """Intrinsics + extrinsics of one camera (translation converted to metres)."""
     with open(session / camera / "cameraIntrinsicsExtrinsics.pickle", "rb") as f:
         raw = pickle.load(f, encoding="latin1")
-    return {"K": np.asarray(raw["intrinsicMat"], float),
-            "dist": np.asarray(raw["distortion"], float).ravel(),
-            "R": np.asarray(raw["rotation"], float),
-            "t": np.asarray(raw["translation"], float).ravel() / 1000.0}
+    return {
+        "K": np.asarray(raw["intrinsicMat"], float),
+        "dist": np.asarray(raw["distortion"], float).ravel(),
+        "R": np.asarray(raw["rotation"], float),
+        "t": np.asarray(raw["translation"], float).ravel() / 1000.0,
+    }
 
 
 def _video_from_mocap(session: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -206,17 +206,56 @@ def _video_from_mocap(session: Path) -> tuple[np.ndarray, np.ndarray]:
 
 def _encode_video(src: Path, dst: Path) -> None:
     """Re-encode the syncd .avi to h264, keeping every frame and the 60 fps rate."""
-    subprocess.run([get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(src),
-                    "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart", "-an", str(dst)], check=True)
+    subprocess.run(
+        [
+            get_ffmpeg_exe(),
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(src),
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-an",
+            str(dst),
+        ],
+        check=True,
+    )
 
 
 def _encode_part(src: Path, dst: Path, start: int, end: int) -> None:
     """Re-encode frames ``[start, end)`` of the whole-trial mp4 (same codec settings)."""
-    subprocess.run([get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(src),
-                    "-vf", f"trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS",
-                    "-r", str(int(FPS)), "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart", "-an", str(dst)], check=True)
+    subprocess.run(
+        [
+            get_ffmpeg_exe(),
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(src),
+            "-vf",
+            f"trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS",
+            "-r",
+            str(int(FPS)),
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-an",
+            str(dst),
+        ],
+        check=True,
+    )
 
 
 def part_ranges(n_frames: int, max_frames: int = MAX_FRAMES) -> list[tuple[int, int]]:
@@ -242,8 +281,7 @@ def _frame_count(path: Path) -> int:
     return decoded
 
 
-def _resample_markers(times: np.ndarray, xyz: np.ndarray, n_frames: int,
-                      offset_s: float = 0.0) -> np.ndarray:
+def _resample_markers(times: np.ndarray, xyz: np.ndarray, n_frames: int, offset_s: float = 0.0) -> np.ndarray:
     """Markers at the video frames: linear interpolation of the 100 Hz TRC.
 
     Video frame ``i`` is mocap time ``i / FPS + offset_s`` (see ``sync_opencap.py``).
@@ -254,9 +292,9 @@ def _resample_markers(times: np.ndarray, xyz: np.ndarray, n_frames: int,
     return out.reshape(n_frames, *xyz.shape[1:]).astype(np.float32)
 
 
-def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
-                     trial: str, offset_s: float = 0.0,
-                     mass_kg: float = 0.0) -> tuple[np.ndarray, ...]:
+def _resample_forces(
+    columns: list[str], rows: np.ndarray, n_frames: int, trial: str, offset_s: float = 0.0, mass_kg: float = 0.0
+) -> tuple[np.ndarray, ...]:
     """Per-video-frame plate readings in :data:`~bvr_datasets._rigs.LIMBS` order (hands stay zero).
 
     The bins are centred on the frame timestamps ``i / FPS + offset_s`` and the WRENCH
@@ -269,7 +307,7 @@ def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
     cop = np.full((n_frames, 4, 3), np.nan, np.float32)
     torque = np.full((n_frames, 4, 3), np.nan, np.float32)
     captured = np.ones((n_frames, 4), bool)
-    captured[empty] = False                       # no plate sample belongs to this frame
+    captured[empty] = False  # no plate sample belongs to this frame
 
     loaded_any = np.zeros(len(rows), bool)
     for limb, side in ((2, "L"), (3, "R")):
@@ -298,7 +336,7 @@ def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
         if not loaded_any.any():
             raise SystemExit(f"{trial}: no plate sample is loaded — the landing is missing")
         first = int(np.floor((rows[np.argmax(loaded_any), 0] - offset_s) * FPS))
-        captured[:max(first, 0), 2:] = False
+        captured[: max(first, 0), 2:] = False
     if trial.startswith("static"):
         # Standing still on both feet, yet a plate reads nothing: that foot is standing
         # off the plates (subject9), or both feet share one plate and the file reports
@@ -314,27 +352,24 @@ def _resample_forces(columns: list[str], rows: np.ndarray, n_frames: int,
 
 def _project(points: np.ndarray, cam: dict, R: np.ndarray, t: np.ndarray) -> np.ndarray:
     """Mocap points (M, 3) -> pixels (M, 2) through mocap -> video -> camera -> K."""
-    uv, _ = cv2.projectPoints((points @ R.T + t).reshape(-1, 1, 3),
-                              cv2.Rodrigues(cam["R"])[0], cam["t"].reshape(3, 1),
-                              cam["K"], cam["dist"])
+    uv, _ = cv2.projectPoints(
+        (points @ R.T + t).reshape(-1, 1, 3), cv2.Rodrigues(cam["R"])[0], cam["t"].reshape(3, 1), cam["K"], cam["dist"]
+    )
     return uv.reshape(-1, 2)
 
 
-def _overlay(video: Path, out_path: Path, markers: np.ndarray, cam: dict,
-             R: np.ndarray, t: np.ndarray) -> float:
+def _overlay(video: Path, out_path: Path, markers: np.ndarray, cam: dict, R: np.ndarray, t: np.ndarray) -> float:
     """Draw the projected markers on the first frames; return the fraction of all
     (frame, marker) projections that land inside the image."""
     reader = read_frames(str(video), pix_fmt="bgr24")
     width, height = next(reader)["size"]
-    writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"),
-                             FPS, (width, height))
+    writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (width, height))
     inside = []
     for i, raw in enumerate(reader):
         if i >= len(markers):
             break
         uv = _project(markers[i], cam, R, t)
-        inside.append(((uv[:, 0] >= 0) & (uv[:, 0] < width)
-                       & (uv[:, 1] >= 0) & (uv[:, 1] < height)).mean())
+        inside.append(((uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= 0) & (uv[:, 1] < height)).mean())
         if i < OVERLAY_FRAMES:
             frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3).copy()
             for u, v in uv:
@@ -375,18 +410,49 @@ def _import_clip(subject: int, trial: str, camera: str, *, resample_only: bool =
         offset_s = _sync_offset_s(DST / f"subject{subject}_{tag}_{camera.lower()}")
         markers_all = _resample_markers(times, xyz, n_total, offset_s)
         force_all, cop_all, torque_all, captured_all = _resample_forces(
-            columns, rows, n_total, trial, offset_s, meta_src["mass_kg"])
-        _write_clip(subject, trial, tag, camera, session, whole, (start, end), meta_src, names,
-                    markers_all[start:end], force_all[start:end], cop_all[start:end],
-                    torque_all[start:end], captured_all[start:end], whole_trial=len(ranges) == 1,
-                    offset_s=offset_s, resample_only=resample_only)
+            columns, rows, n_total, trial, offset_s, meta_src["mass_kg"]
+        )
+        _write_clip(
+            subject,
+            trial,
+            tag,
+            camera,
+            session,
+            whole,
+            (start, end),
+            meta_src,
+            names,
+            markers_all[start:end],
+            force_all[start:end],
+            cop_all[start:end],
+            torque_all[start:end],
+            captured_all[start:end],
+            whole_trial=len(ranges) == 1,
+            offset_s=offset_s,
+            resample_only=resample_only,
+        )
 
 
-def _write_clip(subject: int, trial: str, tag: str, camera: str, session: Path, whole: Path,
-                frames: tuple[int, int], meta_src: dict, names: list[str], markers: np.ndarray,
-                force: np.ndarray, cop: np.ndarray, torque: np.ndarray,
-                captured: np.ndarray, *, whole_trial: bool, offset_s: float = 0.0,
-                resample_only: bool = False) -> None:
+def _write_clip(
+    subject: int,
+    trial: str,
+    tag: str,
+    camera: str,
+    session: Path,
+    whole: Path,
+    frames: tuple[int, int],
+    meta_src: dict,
+    names: list[str],
+    markers: np.ndarray,
+    force: np.ndarray,
+    cop: np.ndarray,
+    torque: np.ndarray,
+    captured: np.ndarray,
+    *,
+    whole_trial: bool,
+    offset_s: float = 0.0,
+    resample_only: bool = False,
+) -> None:
     """Write one clip folder for trial frames ``[start, end)`` (the whole trial, or a part).
 
     ``resample_only`` rewrites the plate and marker arrays (and the sync fields of
@@ -410,34 +476,55 @@ def _write_clip(subject: int, trial: str, tag: str, camera: str, session: Path, 
     if n_frames != end - start:
         raise RuntimeError(f"{name}: video has {n_frames} frames, expected {end - start}")
 
-    note = ("the chair is not instrumented — the seat reaction is missing from the "
-            "plates while the subject is seated" if trial.startswith("STS") else "")
-    np.savez(clip_dir / "forces.npz",
-             force=force, cop=cop, free_torque=torque, captured=captured,
-             fps=np.float32(FPS), mocap_fps=np.float32(MOCAP_FPS),
-             force_fps=np.float32(FORCE_FPS), limbs=np.array(LIMBS),
-             n_frames=np.int64(n_frames), frame="opensim_ground_y_up",
-             source=f"opencap/subject{subject}/{trial}",
-             mocap_offset_s=np.float32(offset_s),
-             mass_kg=np.float32(meta_src["mass_kg"]),
-             height_m=np.float32(meta_src["height_m"]), note=note)
-    np.savez(clip_dir / "markers.npz", markers=markers, names=np.array(names),
-             fps=np.float32(FPS), mocap_offset_s=np.float32(offset_s))
+    note = (
+        "the chair is not instrumented — the seat reaction is missing from the plates while the subject is seated"
+        if trial.startswith("STS")
+        else ""
+    )
+    np.savez(
+        clip_dir / "forces.npz",
+        force=force,
+        cop=cop,
+        free_torque=torque,
+        captured=captured,
+        fps=np.float32(FPS),
+        mocap_fps=np.float32(MOCAP_FPS),
+        force_fps=np.float32(FORCE_FPS),
+        limbs=np.array(LIMBS),
+        n_frames=np.int64(n_frames),
+        frame="opensim_ground_y_up",
+        source=f"opencap/subject{subject}/{trial}",
+        mocap_offset_s=np.float32(offset_s),
+        mass_kg=np.float32(meta_src["mass_kg"]),
+        height_m=np.float32(meta_src["height_m"]),
+        note=note,
+    )
+    np.savez(
+        clip_dir / "markers.npz",
+        markers=markers,
+        names=np.array(names),
+        fps=np.float32(FPS),
+        mocap_offset_s=np.float32(offset_s),
+    )
 
     sync_fields = {
         "mocap_offset_s": offset_s,
-        "sync_note": ("row i of forces.npz / markers.npz is mocap time i / fps + "
-                      "mocap_offset_s, the offset measured by bvr_datasets/opencap/sync_opencap.py "
-                      "(sync.json); the shipped 'synced' videos are off by up to 0.7 s on "
-                      "the walking trials"),
+        "sync_note": (
+            "row i of forces.npz / markers.npz is mocap time i / fps + "
+            "mocap_offset_s, the offset measured by bvr_datasets/opencap/sync_opencap.py "
+            "(sync.json); the shipped 'synced' videos are off by up to 0.7 s on "
+            "the walking trials"
+        ),
     }
     if resample_only:
         meta = json.loads((clip_dir / "meta.json").read_text())
         meta.update(sync_fields)
         (clip_dir / "meta.json").write_text(json.dumps(meta, indent=2))
         feet = captured[:, 2:]
-        print(f"  {name}: resampled at {offset_s * FPS:+.2f} frames, foot-frames captured "
-              f"{feet.mean():.2f}, peak |F| {np.linalg.norm(force, axis=2).max():.0f} N")
+        print(
+            f"  {name}: resampled at {offset_s * FPS:+.2f} frames, foot-frames captured "
+            f"{feet.mean():.2f}, peak |F| {np.linalg.norm(force, axis=2).max():.0f} N"
+        )
         return
 
     cam = _camera(session, camera)
@@ -446,68 +533,100 @@ def _write_clip(subject: int, trial: str, tag: str, camera: str, session: Path, 
     t_cm = cam["R"] @ t_vm + cam["t"]
     in_image = _overlay(video, clip_dir / "marker_overlay.mp4", markers, cam, R_vm, t_vm)
 
-    (clip_dir / "meta.json").write_text(json.dumps({
-        **sync_fields,
-        "subject": f"subject{subject}", "trial": trial,
-        "session": session.name, "camera": camera,
-        "n_frames": n_frames, "fps": FPS, "width": 720, "height": 1280,
-        "frame_offset": start,
-        "part_note": ("frame i of this clip is frame frame_offset + i of the trial; long "
-                      "trials are imported in parts (see MAX_FRAMES)" if start or tag != trial
-                      else ""),
-        "mass_kg": meta_src["mass_kg"], "height_m": meta_src["height_m"],
-        "sex": meta_src["sex"],
-        "K": cam["K"].tolist(), "dist": cam["dist"].tolist(),
-        "R_cam_from_video": cam["R"].tolist(), "t_cam_from_video": cam["t"].tolist(),
-        "R_video_from_mocap": R_vm.tolist(), "t_video_from_mocap": t_vm.tolist(),
-        "R_cam_from_mocap": R_cm.tolist(), "t_cam_from_mocap": t_cm.tolist(),
-        "reprojection_check": {"markers_in_image_frac": round(in_image, 4),
-                               "overlay": "marker_overlay.mp4"},
-        "reprojection_note":
-            "Verified by projecting the TRC markers onto the syncd video (all five "
-            "cameras, both sessions): x_cam = R_cam_from_video @ x_video + "
-            "t_cam_from_video (pickle 'translation' is mm), x_video = "
-            "R_video_from_mocap @ x_mocap + t_video_from_mocap with "
-            "t_video_from_mocap = -R_video_from_mocap @ "
-            "position_fromMocapOrigin_toVideoOrigin, and K + the 5-term OpenCV "
-            "distortion applied to the 720x1280 portrait frame as stored (no "
-            "rotation; the pickle's imageSize [1280, 720] is (H, W)). Video frame i "
-            "is mocap time i/60 s. R_video_from_mocap is NOT the yaml's rotation — "
-            "see R_VIDEO_FROM_MOCAP in bvr_datasets/opencap/import_opencap.py. The dataset's own "
-            "translation leaves a residual in-floor-plane offset of ~0.15-0.3 m; "
-            "it is kept as shipped so the force comparison stays fit-free.",
-    }, indent=2))
+    (clip_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                **sync_fields,
+                "subject": f"subject{subject}",
+                "trial": trial,
+                "session": session.name,
+                "camera": camera,
+                "n_frames": n_frames,
+                "fps": FPS,
+                "width": 720,
+                "height": 1280,
+                "frame_offset": start,
+                "part_note": (
+                    "frame i of this clip is frame frame_offset + i of the trial; long "
+                    "trials are imported in parts (see MAX_FRAMES)"
+                    if start or tag != trial
+                    else ""
+                ),
+                "mass_kg": meta_src["mass_kg"],
+                "height_m": meta_src["height_m"],
+                "sex": meta_src["sex"],
+                "K": cam["K"].tolist(),
+                "dist": cam["dist"].tolist(),
+                "R_cam_from_video": cam["R"].tolist(),
+                "t_cam_from_video": cam["t"].tolist(),
+                "R_video_from_mocap": R_vm.tolist(),
+                "t_video_from_mocap": t_vm.tolist(),
+                "R_cam_from_mocap": R_cm.tolist(),
+                "t_cam_from_mocap": t_cm.tolist(),
+                "reprojection_check": {"markers_in_image_frac": round(in_image, 4), "overlay": "marker_overlay.mp4"},
+                "reprojection_note": "Verified by projecting the TRC markers onto the syncd video (all five "
+                "cameras, both sessions): x_cam = R_cam_from_video @ x_video + "
+                "t_cam_from_video (pickle 'translation' is mm), x_video = "
+                "R_video_from_mocap @ x_mocap + t_video_from_mocap with "
+                "t_video_from_mocap = -R_video_from_mocap @ "
+                "position_fromMocapOrigin_toVideoOrigin, and K + the 5-term OpenCV "
+                "distortion applied to the 720x1280 portrait frame as stored (no "
+                "rotation; the pickle's imageSize [1280, 720] is (H, W)). Video frame i "
+                "is mocap time i/60 s. R_video_from_mocap is NOT the yaml's rotation — "
+                "see R_VIDEO_FROM_MOCAP in bvr_datasets/opencap/import_opencap.py. The dataset's own "
+                "translation leaves a residual in-floor-plane offset of ~0.15-0.3 m; "
+                "it is kept as shipped so the force comparison stays fit-free.",
+            },
+            indent=2,
+        )
+    )
 
     feet = captured[:, 2:]
-    print(f"  {name}: {n_frames} frames, foot-frames captured {feet.mean():.2f} "
-          f"(both feet {feet.all(axis=1).mean():.2f}), "
-          f"peak |F| {np.linalg.norm(force, axis=2).max():.0f} N, "
-          f"markers in image {in_image:.3f}")
+    print(
+        f"  {name}: {n_frames} frames, foot-frames captured {feet.mean():.2f} "
+        f"(both feet {feet.all(axis=1).mean():.2f}), "
+        f"peak |F| {np.linalg.norm(force, axis=2).max():.0f} N, "
+        f"markers in image {in_image:.3f}"
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--subjects", default=",".join(str(s) for s in SUBJECTS),
-                        help="comma-separated subject numbers")
-    parser.add_argument("--trials", default=",".join(TRIALS),
-                        help="comma-separated trial names, or 'all' for every trial the subject "
-                             "has a synced video and a force file for")
+    parser.add_argument(
+        "--subjects", default=",".join(str(s) for s in SUBJECTS), help="comma-separated subject numbers"
+    )
+    parser.add_argument(
+        "--trials",
+        default=",".join(TRIALS),
+        help="comma-separated trial names, or 'all' for every trial the subject "
+        "has a synced video and a force file for",
+    )
     parser.add_argument("--camera", default=CAMERA, help="camera folder name")
-    parser.add_argument("--skip-existing", action="store_true",
-                        help="leave clips that already have forces.npz alone")
-    parser.add_argument("--resample-only", action="store_true",
-                        help="rewrite forces.npz / markers.npz of already imported clips at the "
-                             "offsets in their sync.json (bvr_datasets/opencap/sync_opencap.py); no video work")
+    parser.add_argument("--skip-existing", action="store_true", help="leave clips that already have forces.npz alone")
+    parser.add_argument(
+        "--resample-only",
+        action="store_true",
+        help="rewrite forces.npz / markers.npz of already imported clips at the "
+        "offsets in their sync.json (bvr_datasets/opencap/sync_opencap.py); no video work",
+    )
     args = parser.parse_args()
 
     subjects = [int(s) for s in args.subjects.split(",") if s.strip()]
-    plan = [(subject, trial) for subject in subjects
-            for trial in (subject_trials(subject, args.camera) if args.trials == "all"
-                          else [t.strip() for t in args.trials.split(",") if t.strip()])]
+    plan = [
+        (subject, trial)
+        for subject in subjects
+        for trial in (
+            subject_trials(subject, args.camera)
+            if args.trials == "all"
+            else [t.strip() for t in args.trials.split(",") if t.strip()]
+        )
+    ]
     if args.skip_existing:
-        plan = [(s, t) for s, t in plan
-                if not any((DST / f"subject{s}_{t}{p}_{args.camera.lower()}" / "forces.npz").exists()
-                           for p in ("", "p1"))]
+        plan = [
+            (s, t)
+            for s, t in plan
+            if not any((DST / f"subject{s}_{t}{p}_{args.camera.lower()}" / "forces.npz").exists() for p in ("", "p1"))
+        ]
 
     print(f"[import_opencap] {len(plan)} clip(s) → {DST}")
     for subject, trial in plan:

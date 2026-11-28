@@ -81,9 +81,9 @@ def smear_weight(smear: float) -> float:
 
 @torch.no_grad()
 def padded_frame_weights(
-    cloud: torch.Tensor,            # (T, M, 3) padded per-frame points
-    valid: torch.Tensor,            # (T, M) bool — real (vs padding) points
-    origins: torch.Tensor | None = None,   # (T, 3) camera positions; None = origin
+    cloud: torch.Tensor,  # (T, M, 3) padded per-frame points
+    valid: torch.Tensor,  # (T, M) bool — real (vs padding) points
+    origins: torch.Tensor | None = None,  # (T, 3) camera positions; None = origin
 ) -> torch.Tensor:
     """Per-frame smear weights ``(T,)`` for a padded cloud, on ``cloud``'s device."""
     pts = cloud.detach().cpu().numpy()
@@ -91,6 +91,5 @@ def padded_frame_weights(
     org = None if origins is None else origins.detach().cpu().numpy()
     weights = np.ones(pts.shape[0], dtype=np.float32)
     for t in range(pts.shape[0]):
-        weights[t] = smear_weight(alongray_smear(
-            pts[t][ok[t]], None if org is None else org[t]))
+        weights[t] = smear_weight(alongray_smear(pts[t][ok[t]], None if org is None else org[t]))
     return torch.as_tensor(weights, device=cloud.device, dtype=cloud.dtype)

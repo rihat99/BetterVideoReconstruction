@@ -14,6 +14,7 @@ side that carried the load is the side whose orientation explains the motion.
 Where the solve explained nothing (a rope holds the climber, the trajectory is broken) it is
 ``mute``: its silence is not evidence, and a press counts without it.
 """
+
 from __future__ import annotations
 
 import math
@@ -29,14 +30,26 @@ from bvr.contacts import detector
 class Labels(NamedTuple):
     """One person's labels; bool, all ``(T, F)``."""
 
-    contact: np.ndarray       # the readout
-    geometric: np.ndarray     # the geometric witness alone
-    loaded: np.ndarray        # the force witness alone
+    contact: np.ndarray  # the readout
+    geometric: np.ndarray  # the geometric witness alone
+    loaded: np.ndarray  # the force witness alone
 
 
-def read(signals: detector.Signals, drift: torch.Tensor, points: torch.Tensor, load: np.ndarray, far: np.ndarray,
-         mute: np.ndarray, tracked: np.ndarray, *, names: Sequence[str], fps: float, contacts: dict, gate: dict,
-         force: dict) -> Labels:
+def read(
+    signals: detector.Signals,
+    drift: torch.Tensor,
+    points: torch.Tensor,
+    load: np.ndarray,
+    far: np.ndarray,
+    mute: np.ndarray,
+    tracked: np.ndarray,
+    *,
+    names: Sequence[str],
+    fps: float,
+    contacts: dict,
+    gate: dict,
+    force: dict,
+) -> Labels:
     """Label one person's contact frames from both witnesses.
 
     :param signals: the contact frames against the scene, as the detector reads them.
@@ -56,14 +69,30 @@ def read(signals: detector.Signals, drift: torch.Tensor, points: torch.Tensor, l
     heels = [column for column, name in enumerate(names) if name.startswith("heel")]
 
     found = detector.detect(
-        signals, drift, names=names, close_thresh_m=contacts["close_thresh_m"],
-        exit_thresh_m=contacts["exit_thresh_m"], min_frames=raw, still_m=gate["still_m"],
-        still_override_m=gate["still_override_m"], max_dist_m=contacts["max_dist_m"],
-        conf_thresh=contacts["conf_thresh"], confirmed=(load >= force["confirm_bw"]) | mute[:, None])
+        signals,
+        drift,
+        names=names,
+        close_thresh_m=contacts["close_thresh_m"],
+        exit_thresh_m=contacts["exit_thresh_m"],
+        min_frames=raw,
+        still_m=gate["still_m"],
+        still_override_m=gate["still_override_m"],
+        max_dist_m=contacts["max_dist_m"],
+        conf_thresh=contacts["conf_thresh"],
+        confirmed=(load >= force["confirm_bw"]) | mute[:, None],
+    )
     # The merge fills one column at a time, so it could put a toe back where the other side of the foot won.
-    geometric = detector.merge_spans(
-        found.contact, points.cpu().numpy(), found.guarded, merge_dist_m=contacts["merge_dist_m"],
-        max_gap_frames=round(contacts["merge_max_gap_s"] * fps), gap_sdf_m=contacts["merge_sdf_m"]) & ~found.suppressed
+    geometric = (
+        detector.merge_spans(
+            found.contact,
+            points.cpu().numpy(),
+            found.guarded,
+            merge_dist_m=contacts["merge_dist_m"],
+            max_gap_frames=round(contacts["merge_max_gap_s"] * fps),
+            gap_sdf_m=contacts["merge_sdf_m"],
+        )
+        & ~found.suppressed
+    )
     # A knee rides near the wall, still, for most of a climb without touching: neither witness labels one.
     geometric[:, knees] = False
 
@@ -89,8 +118,9 @@ def read(signals: detector.Signals, drift: torch.Tensor, points: torch.Tensor, l
     return Labels(one_toe_side(contact, load, names, raw, pressed), geometric & seen, loaded)
 
 
-def one_toe_side(labels: np.ndarray, load: np.ndarray, names: Sequence[str], min_frames: int,
-                 keep: np.ndarray | None = None) -> np.ndarray:
+def one_toe_side(
+    labels: np.ndarray, load: np.ndarray, names: Sequence[str], min_frames: int, keep: np.ndarray | None = None
+) -> np.ndarray:
     """Give each foot one side of its toes per contact: the side the solved force loaded.
 
     A contact of a foot is one unbroken run of frames with any of its toe or heel frames labelled. Over the run

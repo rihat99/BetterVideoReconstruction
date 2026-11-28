@@ -18,6 +18,7 @@ The drift is the caller's measurement, because which motion is honest depends on
 to be the motion of a body that no contact term has acted on, or the optimiser's own damping would
 vote for its labels.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -36,19 +37,19 @@ _UNDERSIDE, _TOP = ("ball_inner", "ball_outer", "big_toe", "heel"), ("toe_above"
 class Signals(NamedTuple):
     """Each contact frame against its nearest scene point, for every frame of a clip; all ``(T, F)``."""
 
-    signed: torch.Tensor      # offset along the point's normal (m), negative behind the surface
-    nearest: torch.Tensor     # distance to the point (m)
+    signed: torch.Tensor  # offset along the point's normal (m), negative behind the surface
+    nearest: torch.Tensor  # distance to the point (m)
     confidence: torch.Tensor  # the point's confidence
-    facing: torch.Tensor      # how squarely the skin faces the surface: 1 straight into it, -1 away from it
+    facing: torch.Tensor  # how squarely the skin faces the surface: 1 straight into it, -1 away from it
 
 
 class Detection(NamedTuple):
     """The labels of one person and what they were cut from; numpy, all ``(T, F)``."""
 
-    contact: np.ndarray       # bool: the label
-    guarded: np.ndarray       # the signed distance where it can be trusted, infinite elsewhere (m)
-    suppressed: np.ndarray    # bool: ruled out because the other side of the foot's toes touches
-    pressed: np.ndarray       # bool: pressing into the surface, which outranks stillness and span length
+    contact: np.ndarray  # bool: the label
+    guarded: np.ndarray  # the signed distance where it can be trusted, infinite elsewhere (m)
+    suppressed: np.ndarray  # bool: ruled out because the other side of the foot's toes touches
+    pressed: np.ndarray  # bool: pressing into the surface, which outranks stillness and span length
 
 
 @torch.no_grad()
@@ -89,9 +90,20 @@ def drift(points: torch.Tensor, tracked: torch.Tensor, *, fps: float, window_s: 
     return covered.masked_fill(~(tracked & tracked[first] & tracked[last])[:, None], torch.nan)
 
 
-def detect(signals: Signals, drift: torch.Tensor, *, names: Sequence[str], close_thresh_m: float,
-           exit_thresh_m: float, min_frames: int, still_m: float, still_override_m: float, max_dist_m: float,
-           conf_thresh: float, confirmed: np.ndarray | None = None) -> Detection:
+def detect(
+    signals: Signals,
+    drift: torch.Tensor,
+    *,
+    names: Sequence[str],
+    close_thresh_m: float,
+    exit_thresh_m: float,
+    min_frames: int,
+    still_m: float,
+    still_override_m: float,
+    max_dist_m: float,
+    conf_thresh: float,
+    confirmed: np.ndarray | None = None,
+) -> Detection:
     """Label one person's contact frames: near the scene and still.
 
     :param drift: ``(T, F)`` metres, measured before any contact term acted on the body.
@@ -122,12 +134,15 @@ def detect(signals: Signals, drift: torch.Tensor, *, names: Sequence[str], close
 def toe_sides(names: Sequence[str]) -> list[tuple[list[int], list[int]]]:
     """Per foot, the columns of its underside frames and of the top of its toes, found by name."""
     column = {name: index for index, name in enumerate(names)}
-    return [([column[f"{stem}_{side}"] for stem in _UNDERSIDE], [column[f"{stem}_{side}"] for stem in _TOP])
-            for side in ("left", "right")]
+    return [
+        ([column[f"{stem}_{side}"] for stem in _UNDERSIDE], [column[f"{stem}_{side}"] for stem in _TOP])
+        for side in ("left", "right")
+    ]
 
 
-def _one_toe_side(gated: np.ndarray, facing: np.ndarray, sides: list[tuple[list[int], list[int]]],
-                  exit_thresh_m: float) -> tuple[np.ndarray, np.ndarray]:
+def _one_toe_side(
+    gated: np.ndarray, facing: np.ndarray, sides: list[tuple[list[int], list[int]]], exit_thresh_m: float
+) -> tuple[np.ndarray, np.ndarray]:
     """Keep one side of each foot's toes per frame; return the gated distance and what was ruled out.
 
     The underside and the top of the toes sit centimetres apart through the foot, so distance, confidence and
@@ -139,8 +154,9 @@ def _one_toe_side(gated: np.ndarray, facing: np.ndarray, sides: list[tuple[list[
     for under, top in sides:
         on_under, on_top = gated[:, under] < exit_thresh_m, gated[:, top] < exit_thresh_m
         both = on_under.any(axis=1) & on_top.any(axis=1)
-        under_wins = (np.where(on_under, facing[:, under], -np.inf).max(axis=1)
-                      >= np.where(on_top, facing[:, top], -np.inf).max(axis=1))
+        under_wins = np.where(on_under, facing[:, under], -np.inf).max(axis=1) >= np.where(
+            on_top, facing[:, top], -np.inf
+        ).max(axis=1)
         for columns, candidates, lost in ((top, on_top, both & under_wins), (under, on_under, both & ~under_wins)):
             ruled_out = candidates & lost[:, None]
             gated[:, columns] = np.where(ruled_out, np.inf, gated[:, columns])
@@ -194,8 +210,15 @@ def close_gaps(labels: np.ndarray, min_frames: int) -> np.ndarray:
     return labels
 
 
-def merge_spans(contact: np.ndarray, points: np.ndarray, guarded: np.ndarray, *, merge_dist_m: float,
-                max_gap_frames: int, gap_sdf_m: float) -> np.ndarray:
+def merge_spans(
+    contact: np.ndarray,
+    points: np.ndarray,
+    guarded: np.ndarray,
+    *,
+    merge_dist_m: float,
+    max_gap_frames: int,
+    gap_sdf_m: float,
+) -> np.ndarray:
     """``contact (T, F)`` with a short gap between two spans filled where the contact frame never left.
 
     A gap of at most ``max_gap_frames`` is detection flicker if the frame ends within ``merge_dist_m`` of where
@@ -206,8 +229,10 @@ def merge_spans(contact: np.ndarray, points: np.ndarray, guarded: np.ndarray, *,
     for column in range(contact.shape[1]):
         for (_, stop), (start, _) in pairwise(runs(contact[:, column])):
             last = stop - 1
-            if (start - last <= max_gap_frames
-                    and np.linalg.norm(points[start, column] - points[last, column]) <= merge_dist_m
-                    and guarded[last:start + 1, column].max() < gap_sdf_m):
+            if (
+                start - last <= max_gap_frames
+                and np.linalg.norm(points[start, column] - points[last, column]) <= merge_dist_m
+                and guarded[last : start + 1, column].max() < gap_sdf_m
+            ):
                 merged[stop:start, column] = True
     return merged

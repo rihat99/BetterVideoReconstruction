@@ -12,6 +12,7 @@ sample points inside its pixel bounding box, a barycentric test keeps the ones i
 actually covers, and one ``scatter_reduce`` keeps the nearest depth per pixel.
 No gradients — this is a measurement, never something to optimize through.
 """
+
 from __future__ import annotations
 
 import torch
@@ -31,9 +32,16 @@ MAX_SPAN_DIAG = 4.0
 MAX_SAMPLES = 8_000_000
 
 
-def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tensor,
-                 *, height: int, width: int, near: float = NEAR_M,
-                 max_samples: int = MAX_SAMPLES) -> tuple[torch.Tensor, torch.Tensor, int]:
+def instance_map(
+    verts_px: torch.Tensor,
+    depth: torch.Tensor,
+    faces: torch.Tensor,
+    *,
+    height: int,
+    width: int,
+    near: float = NEAR_M,
+    max_samples: int = MAX_SAMPLES,
+) -> tuple[torch.Tensor, torch.Tensor, int]:
     """Rasterise ``P`` instances of one mesh topology into an instance map.
 
     :param verts_px: ``(P, V, 2)`` projected pixel coordinates, one row per instance.
@@ -52,28 +60,33 @@ def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tenso
     P = verts_px.shape[0]
     zbuf = torch.full((P * height * width,), float("inf"), dtype=torch.float32, device=device)
     if P == 0:
-        return (torch.zeros((height, width), dtype=torch.uint8, device=device),
-                zbuf.view(P, height, width), 0)
+        return (torch.zeros((height, width), dtype=torch.uint8, device=device), zbuf.view(P, height, width), 0)
 
-    corner = verts_px[:, faces]                       # (P, T, 3, 2)
-    zcorner = depth[:, faces]                         # (P, T, 3)
+    corner = verts_px[:, faces]  # (P, T, 3, 2)
+    zcorner = depth[:, faces]  # (P, T, 3)
     corner = corner.reshape(-1, 3, 2)
     zcorner = zcorner.reshape(-1, 3)
     owner = torch.arange(P, device=device).repeat_interleave(faces.shape[0])
 
-    lo = corner.amin(dim=1)                           # (M, 2) continuous bbox
+    lo = corner.amin(dim=1)  # (M, 2) continuous bbox
     hi = corner.amax(dim=1)
     span = (hi - lo).amax(dim=1)
     x0 = lo[:, 0].ceil().clamp_(0, width - 1).long()
     x1 = hi[:, 0].floor().clamp_(0, width - 1).long()
     y0 = lo[:, 1].ceil().clamp_(0, height - 1).long()
     y1 = hi[:, 1].floor().clamp_(0, height - 1).long()
-    diag = float((height ** 2 + width ** 2) ** 0.5)
+    diag = float((height**2 + width**2) ** 0.5)
     sliver = span > MAX_SPAN_DIAG * diag
-    live = ((zcorner > near).all(dim=1) & ~sliver
-            & (x1 >= x0) & (y1 >= y0)
-            & (hi[:, 0] >= 0) & (lo[:, 0] <= width - 1)
-            & (hi[:, 1] >= 0) & (lo[:, 1] <= height - 1))
+    live = (
+        (zcorner > near).all(dim=1)
+        & ~sliver
+        & (x1 >= x0)
+        & (y1 >= y0)
+        & (hi[:, 0] >= 0)
+        & (lo[:, 0] <= width - 1)
+        & (hi[:, 1] >= 0)
+        & (lo[:, 1] <= height - 1)
+    )
     dropped = int((sliver & (zcorner > near).all(dim=1)).sum())
 
     keep = torch.nonzero(live, as_tuple=True)[0]
@@ -85,14 +98,12 @@ def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tenso
         # Nothing survives when every body is out of shot — 5.3% of BEDLAM2's
         # person-frames are, because the renderer gives crowd members ground truth
         # whether or not the camera can see them. An empty image is the right answer.
-        return (torch.zeros((height, width), dtype=torch.uint8, device=device),
-                zbuf.view(P, height, width), dropped)
+        return (torch.zeros((height, width), dtype=torch.uint8, device=device), zbuf.view(P, height, width), dropped)
 
     # Triangles are chunked so the flattened candidate list stays bounded: a body
     # whose feet graze the lens can otherwise ask for billions of samples at once.
     edge = torch.cumsum(count, 0)
-    chunk_at = torch.searchsorted(edge, torch.arange(0, int(edge[-1]) + max_samples,
-                                                     max_samples, device=device))
+    chunk_at = torch.searchsorted(edge, torch.arange(0, int(edge[-1]) + max_samples, max_samples, device=device))
     bounds = torch.unique(torch.cat([chunk_at, torch.tensor([len(count)], device=device)]))
     start = 0
     for stop in bounds.tolist():
@@ -114,8 +125,7 @@ def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tenso
         e1 = (c[:, 0] - b[:, 0]) * (py - b[:, 1]) - (c[:, 1] - b[:, 1]) * (px - b[:, 0])
         e2 = (a[:, 0] - c[:, 0]) * (py - c[:, 1]) - (a[:, 1] - c[:, 1]) * (px - c[:, 0])
         area = e0 + e1 + e2
-        inside = (((e0 >= 0) & (e1 >= 0) & (e2 >= 0))
-                  | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))) & (area != 0)
+        inside = (((e0 >= 0) & (e1 >= 0) & (e2 >= 0)) | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))) & (area != 0)
         if not bool(inside.any()):
             continue
 
@@ -129,6 +139,7 @@ def instance_map(verts_px: torch.Tensor, depth: torch.Tensor, faces: torch.Tenso
 
     stack = zbuf.view(P, height, width)
     best, who = stack.min(dim=0)
-    ids = torch.where(torch.isfinite(best), (who + 1).to(torch.uint8),
-                      torch.zeros((), dtype=torch.uint8, device=device))
+    ids = torch.where(
+        torch.isfinite(best), (who + 1).to(torch.uint8), torch.zeros((), dtype=torch.uint8, device=device)
+    )
     return ids, stack, dropped

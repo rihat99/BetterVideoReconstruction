@@ -1,11 +1,13 @@
 """Voxel-grid merging of point clouds + connected-component filtering."""
+
 from __future__ import annotations
 
 import torch
 
 
-def voxel_downsample(points: torch.Tensor, voxel_size: float, *, shift: float = 0.0,
-                     origin: torch.Tensor | None = None):
+def voxel_downsample(
+    points: torch.Tensor, voxel_size: float, *, shift: float = 0.0, origin: torch.Tensor | None = None
+):
     """Collapse ``points`` ``(N, 3)`` sharing a ``voxel_size`` cell to their centroid.
 
     Returns ``(centroids (M, 3), inverse (N,), counts (M,), coords (M, 3))`` —
@@ -58,9 +60,7 @@ def large_component_mask(coords: torch.Tensor, min_voxels: int) -> torch.Tensor:
     lin_sorted = lin[order]
 
     # 13 forward neighbour offsets (half of 26-connectivity → each edge once).
-    offsets = [(dx, dy, dz)
-               for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
-               if (dx, dy, dz) > (0, 0, 0)]
+    offsets = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1) if (dx, dy, dz) > (0, 0, 0)]
     rows, cols = [], []
     for dx, dy, dz in offsets:
         neigh = lin + (dx * dims[1] + dy) * dims[2] + dz

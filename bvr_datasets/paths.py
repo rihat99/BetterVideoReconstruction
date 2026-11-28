@@ -1,4 +1,5 @@
 """Where each dataset lives: a folder of the data root (``bvr.paths.data_root``), read when this module is imported."""
+
 from bvr.paths import data_root
 
 #: The BEDLAM2 download, and our copy of it in the ClimbingVideos layout.

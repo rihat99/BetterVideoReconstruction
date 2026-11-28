@@ -8,6 +8,7 @@ through a headless Chromium instead of serving it.
     uv run python scripts/view_3d.py --source ../data/examples/data --save-dir ../data/examples/out
     uv run python scripts/view_3d.py --source ../data/examples/data/boulder_1.mp4 --save-dir <run> --upstream <root>
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,8 +28,9 @@ def main() -> None:
     parser.add_argument("--record", type=Path, help="write the first clip to this video or still and exit")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
-    clips = [clip for clip in paths.clips(args.source, args.save_dir, args.upstream)
-             if clip.find(paths.TRANSFORM).exists()]
+    clips = [
+        clip for clip in paths.clips(args.source, args.save_dir, args.upstream) if clip.find(paths.TRANSFORM).exists()
+    ]
     if not clips:
         raise SystemExit(f"no clip of {args.source} under {args.save_dir} has {paths.TRANSFORM} (the scale step)")
     app.serve(clips, config.load(args.config), record=args.record)

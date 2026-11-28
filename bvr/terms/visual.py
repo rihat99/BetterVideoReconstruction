@@ -10,11 +10,13 @@ by every frame of the clip, tracked or not. ``cameras`` is the pair ``(extrinsic
 The two reprojection terms are robust: a squared pixel error ``r2`` costs ``r2 / (c^2 + r2)``, which
 grows like a square near 0 and levels off at 1, so a wrong detection cannot drag the pose.
 """
+
 from __future__ import annotations
 
 import better_human as bh
 import numpy as np
 import torch
+from better_human.core import vertex_normals
 from better_robot import optim
 from scipy.signal import savgol_filter
 from scipy.sparse import csr_matrix
@@ -24,21 +26,47 @@ from bvr import camera
 from bvr.body import BODY_JOINTS
 from bvr.camera import Cameras
 from bvr.geometry.depth_smear import padded_frame_weights
-from bvr.geometry.normals import vertex_normals
 from bvr.terms import Term
 
 # Sapiens keypoints (Goliath-308 indices) and the body points they name.
 KEYPOINT_JOINTS = {
-    "left_shoulder": 5, "right_shoulder": 6, "left_elbow": 7, "right_elbow": 8, "left_wrist": 62, "right_wrist": 41,
-    "left_hip": 9, "right_hip": 10, "left_knee": 11, "right_knee": 12, "left_ankle": 13, "right_ankle": 14,
+    "left_shoulder": 5,
+    "right_shoulder": 6,
+    "left_elbow": 7,
+    "right_elbow": 8,
+    "left_wrist": 62,
+    "right_wrist": 41,
+    "left_hip": 9,
+    "right_hip": 10,
+    "left_knee": 11,
+    "right_knee": 12,
+    "left_ankle": 13,
+    "right_ankle": 14,
 }
 KEYPOINT_LANDMARKS = {
-    "nose": 0, "leye": 1, "reye": 2, "lear": 3, "rear": 4,
-    "LBigToe": 15, "LSmallToe": 16, "LHeel": 17, "RBigToe": 18, "RSmallToe": 19, "RHeel": 20,
+    "nose": 0,
+    "leye": 1,
+    "reye": 2,
+    "lear": 3,
+    "rear": 4,
+    "LBigToe": 15,
+    "LSmallToe": 16,
+    "LHeel": 17,
+    "RBigToe": 18,
+    "RSmallToe": 19,
+    "RHeel": 20,
 }
 KEYPOINT_FINGERTIPS = {
-    "lthumb": 42, "lindex": 46, "lmiddle": 50, "lring": 54, "lpinky": 58,
-    "rthumb": 21, "rindex": 25, "rmiddle": 29, "rring": 33, "rpinky": 37,
+    "lthumb": 42,
+    "lindex": 46,
+    "lmiddle": 50,
+    "lring": 54,
+    "lpinky": 58,
+    "rthumb": 21,
+    "rindex": 25,
+    "rmiddle": 29,
+    "rring": 33,
+    "rpinky": 37,
 }
 
 # The limbs whose depth points a uniform sample starves; a joint belongs to at most one of them.
@@ -47,9 +75,19 @@ _FOOT = ("ankle", "foot")
 _LIMBS = (("left", _HAND), ("right", _HAND), ("left", _FOOT), ("right", _FOOT))
 
 
-def keypoint_reprojection(human: bh.HumanModel, keypoints: torch.Tensor, scores: torch.Tensor, tracked: torch.Tensor,
-                          cameras: Cameras, fps: float, *, score_thresh: float, include_hands: bool,
-                          gm_scale_px: float, smooth_window_s: float) -> Term:
+def keypoint_reprojection(
+    human: bh.HumanModel,
+    keypoints: torch.Tensor,
+    scores: torch.Tensor,
+    tracked: torch.Tensor,
+    cameras: Cameras,
+    fps: float,
+    *,
+    score_thresh: float,
+    include_hands: bool,
+    gm_scale_px: float,
+    smooth_window_s: float,
+) -> Term:
     """Term: Sapiens keypoints against the joints and landmarks they name, ``sum s g / sum s`` with ``s`` the score.
 
     ``keypoints (P, T, 308, 2)`` are pixels and ``scores (P, T, 308)`` their detection scores; a score under
@@ -69,11 +107,19 @@ def keypoint_reprojection(human: bh.HumanModel, keypoints: torch.Tensor, scores:
         points = torch.cat((body.joint_translations[..., joints, :], body.points(vertices)), dim=-2)
         error = (camera.project(points, *cameras) - target).square().sum(dim=-1)
         return (weight * _saturating(error, gm_scale_px)).sum(dim=(1, 2)) / weight.sum(dim=(1, 2)).clamp_min(1.0)
+
     return loss
 
 
-def start_reprojection(start: bh.HumanState, tracked: torch.Tensor, cameras: Cameras, fps: float, *,
-                       gm_scale_px: float, smooth_window_s: float) -> Term:
+def start_reprojection(
+    start: bh.HumanState,
+    tracked: torch.Tensor,
+    cameras: Cameras,
+    fps: float,
+    *,
+    gm_scale_px: float,
+    smooth_window_s: float,
+) -> Term:
     """Term: the 22 body joints against where the start pose projects them, a mean over tracked frames.
 
     The start pose reprojects well, so this holds the body on the image while the depth terms move it along the
@@ -87,12 +133,23 @@ def start_reprojection(start: bh.HumanState, tracked: torch.Tensor, cameras: Cam
         pixels = camera.project(body.joint_translations[..., :BODY_JOINTS, :], *cameras)
         cost = _saturating((pixels - target).square().sum(dim=-1), gm_scale_px)
         return (cost * counted).sum(dim=(1, 2)) / counted.sum(dim=(1, 2)).clamp_min(1)
+
     return loss
 
 
-def chamfer(human: bh.HumanModel, cloud: torch.Tensor, counted: torch.Tensor, cameras: Cameras, *, sat_m: float,
-            vertex_subsample: int, emphasis_lo: float, emphasis_hi: float, emphasis_radius: float,
-            chunk: int) -> Term:
+def chamfer(
+    human: bh.HumanModel,
+    cloud: torch.Tensor,
+    counted: torch.Tensor,
+    cameras: Cameras,
+    *,
+    sat_m: float,
+    vertex_subsample: int,
+    emphasis_lo: float,
+    emphasis_hi: float,
+    emphasis_radius: float,
+    chunk: int,
+) -> Term:
     """Term: the body's visible surface against a person's depth points, both ways, in metres.
 
     Per frame: the weighted mean over visible sampled vertices of the distance to the nearest point of
@@ -109,7 +166,8 @@ def chamfer(human: bh.HumanModel, cloud: torch.Tensor, counted: torch.Tensor, ca
     emphasis = vertex_emphasis(human, low=emphasis_lo, high=emphasis_hi, radius=emphasis_radius)[sample]
     people, frames = counted.shape[:2]
     frame_weight = padded_frame_weights(
-        cloud.flatten(0, 1), counted.flatten(0, 1), camera.centers(extrinsics).repeat(people, 1))
+        cloud.flatten(0, 1), counted.flatten(0, 1), camera.centers(extrinsics).repeat(people, 1)
+    )
     points, real = cloud.flatten(0, 1), counted.flatten(0, 1)
 
     @torch.no_grad()
@@ -122,18 +180,21 @@ def chamfer(human: bh.HumanModel, cloud: torch.Tensor, counted: torch.Tensor, ca
         vertices, facing = body.points(sample).flatten(0, 1), visible(body)
         rows = []
         for start in range(0, people * frames, chunk):
-            v, p = vertices[start:start + chunk], points[start:start + chunk]
-            seen, there = facing[start:start + chunk], real[start:start + chunk]
+            v, p = vertices[start : start + chunk], points[start : start + chunk]
+            seen, there = facing[start : start + chunk], real[start : start + chunk]
             with torch.no_grad():  # a hidden vertex or a padded point is nobody's nearest, and its own match is unused
                 distance = torch.cdist(v, p).masked_fill_(~seen[:, :, None], torch.inf)
                 distance.masked_fill_(~there[:, None, :], torch.inf)
                 to_cloud, to_body = distance.min(dim=2).indices, distance.min(dim=1).indices
             outward = _saturated((v - _take(p, to_cloud)).norm(dim=-1), sat_m) * seen * emphasis
             inward = _saturated((p - _take(v, to_body)).norm(dim=-1), sat_m) * there
-            rows.append(outward.sum(dim=1) / (seen * emphasis).sum(dim=1).clamp_min(1e-6)
-                        + inward.sum(dim=1) / there.sum(dim=1).clamp_min(1))
+            rows.append(
+                outward.sum(dim=1) / (seen * emphasis).sum(dim=1).clamp_min(1e-6)
+                + inward.sum(dim=1) / there.sum(dim=1).clamp_min(1)
+            )
         weight = (frame_weight * (facing.any(dim=1) & real.any(dim=1))).view(people, frames)
         return (torch.cat(rows).view(people, frames) * weight).sum(dim=1) / weight.sum(dim=1).clamp_min(1e-6)
+
     return loss
 
 
@@ -144,23 +205,37 @@ def pose_prior(start: torch.Tensor) -> Term:
     ``start (P, T, 211)`` is the start trajectory. The 30 fingers add nothing: where they are fitted, the start
     hand pose is what is no longer trusted. The root is :func:`orientation_prior`'s.
     """
+
     def loss(pose: torch.Tensor) -> torch.Tensor:
         aligned = (_joint_quaternions(pose) * _joint_quaternions(start)).sum(dim=-1)
-        return (1.0 - aligned[..., :BODY_JOINTS - 1].square()).sum(dim=(1, 2)) / aligned[0].numel()
+        return (1.0 - aligned[..., : BODY_JOINTS - 1].square()).sum(dim=(1, 2)) / aligned[0].numel()
+
     return loss
 
 
 def orientation_prior(start: torch.Tensor) -> Term:
     """Term: the root near its start orientation, the mean of ``1 - <q, q_start>^2`` over every frame of the clip,
     tracked or not."""
+
     def loss(pose: torch.Tensor) -> torch.Tensor:
         return (1.0 - (pose[..., 3:7] * start[..., 3:7]).sum(dim=-1).square()).mean(dim=1)
+
     return loss
 
 
-def human_points(human: bh.HumanModel, points: np.ndarray, confidence: np.ndarray, frame_ids: np.ndarray,
-                 start_pixels: torch.Tensor, tracked: np.ndarray, cameras: Cameras, *, conf_drop_q: float,
-                 max_points: int, limb_quota: int) -> tuple[np.ndarray, np.ndarray]:
+def human_points(
+    human: bh.HumanModel,
+    points: np.ndarray,
+    confidence: np.ndarray,
+    frame_ids: np.ndarray,
+    start_pixels: torch.Tensor,
+    tracked: np.ndarray,
+    cameras: Cameras,
+    *,
+    conf_drop_q: float,
+    max_points: int,
+    limb_quota: int,
+) -> tuple[np.ndarray, np.ndarray]:
     """One person's depth points per frame, hands and feet kept: ``(T, M, 3)`` and the mask ``(T, M)`` of real points.
 
     ``points (n, 3)`` are the person's fused world points, ``confidence (n,)`` their depth confidence and
@@ -191,7 +266,7 @@ def human_points(human: bh.HumanModel, points: np.ndarray, confidence: np.ndarra
         chosen = [_strided(np.flatnonzero(keep & (limb == group)), limb_quota) for group in range(1, len(_LIMBS) + 1)]
         rest = _strided(np.flatnonzero(keep & (limb == 0)), max(0, max_points - sum(map(len, chosen))))
         kept = np.sort(np.concatenate((*chosen, rest)))
-        cloud[frame, :len(kept)], counted[frame, :len(kept)] = points[span][kept], True
+        cloud[frame, : len(kept)], counted[frame, : len(kept)] = points[span][kept], True
     return cloud, counted
 
 
@@ -227,7 +302,8 @@ def smooth(tracks: torch.Tensor, counted: torch.Tensor, *, window_s: float, fps:
             width = min(window, (last - first - 1) | 1)
             if width > order:
                 values[person, first:last, point] = savgol_filter(
-                    values[person, first:last, point], width, order, axis=0, mode="interp")
+                    values[person, first:last, point], width, order, axis=0, mode="interp"
+                )
     return torch.as_tensor(values, device=tracks.device)
 
 

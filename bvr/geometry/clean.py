@@ -2,6 +2,7 @@
 
 Uses the ``utils3d`` edge filter to drop flying boundary pixels from VGGT depth.
 """
+
 from __future__ import annotations
 
 import numpy as np

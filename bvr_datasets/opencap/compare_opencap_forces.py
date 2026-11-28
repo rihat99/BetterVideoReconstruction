@@ -114,9 +114,11 @@ def limb_forces(kindyn: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, 
     forces = np.asarray(kindyn["contact_forces_world"][0], float)
     wrench = np.asarray(kindyn["base_wrench"][0], float)
     body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * GRAVITY
-    return (np.stack([forces[:, m].sum(1) for m in members], 1),
-            np.linalg.norm(wrench[:, :3], axis=-1) / body_weight,
-            np.linalg.norm(wrench[:, 3:], axis=-1))
+    return (
+        np.stack([forces[:, m].sum(1) for m in members], 1),
+        np.linalg.norm(wrench[:, :3], axis=-1) / body_weight,
+        np.linalg.norm(wrench[:, 3:], axis=-1),
+    )
 
 
 def clip_series(clip: Path) -> dict[str, np.ndarray]:
@@ -133,11 +135,13 @@ def clip_series(clip: Path) -> dict[str, np.ndarray]:
     """
     sensor = np.load(clip / SENSOR_FORCES, allow_pickle=True)
     kindyn = files.load_npz(clip / paths.KINDYN_1, "bvr-kindyn")
-    plates_all = np.asarray(sensor["reaction_world"], float)            # (N, 4, 3) our world
+    plates_all = np.asarray(sensor["reaction_world"], float)  # (N, 4, 3) our world
     ours_all, linear, angular = limb_forces(kindyn)
     if len(ours_all) != len(plates_all):
-        print(f"  {clip.name}: the plates cover {len(plates_all)} frames and the body "
-              f"{len(ours_all)} — comparing the first {min(len(plates_all), len(ours_all))}")
+        print(
+            f"  {clip.name}: the plates cover {len(plates_all)} frames and the body "
+            f"{len(ours_all)} — comparing the first {min(len(plates_all), len(ours_all))}"
+        )
     n = min(len(plates_all), len(ours_all))
     valid = np.asarray(kindyn["valid_mask"][0], bool)[:n]
     rotation = np.asarray(sensor["R_world_from_mocap"], float)
@@ -150,7 +154,8 @@ def clip_series(clip: Path) -> dict[str, np.ndarray]:
     mass_ours = float(np.asarray(kindyn["total_mass"], float)[0])
     mass_gt = float(np.asarray(sensor["mass_kg"], float))
     return {
-        "plates": plates @ rotation, "ours": ours @ rotation,
+        "plates": plates @ rotation,
+        "ours": ours @ rotation,
         "ours_mass_scaled": ours @ rotation * (mass_gt / max(mass_ours, 1e-6)),
         # hands are a measured zero in every one of these trials, so our hand force is
         # phantom support by construction — no plate column needed to score it
@@ -161,7 +166,8 @@ def clip_series(clip: Path) -> dict[str, np.ndarray]:
         "foot_joint": np.asarray(kindyn["joints_world"][0], float)[:n, feet_joints],
         "captured": np.asarray(sensor["captured"], bool)[:n, FEET] & valid[:, None],
         "fps": float(np.asarray(sensor["video_fps"], float)),
-        "mass_ours": mass_ours, "mass_gt": mass_gt,
+        "mass_ours": mass_ours,
+        "mass_gt": mass_gt,
         "gravity_check_deg": float(np.asarray(sensor["gravity_check_deg"], float)),
         "gravity_source": str(sensor["gravity_source"]) if "gravity_source" in sensor else "?",
     }
@@ -176,10 +182,10 @@ def best_lag(ours: np.ndarray, plates: np.ndarray) -> tuple[float, float]:
     """
     scores = {}
     for lag in range(-MAX_LAG, MAX_LAG + 1):
-        if abs(lag) >= len(ours):                 # no overlap left to correlate
+        if abs(lag) >= len(ours):  # no overlap left to correlate
             continue
-        left = ours[max(lag, 0):len(ours) + min(lag, 0)]
-        right = plates[max(-lag, 0):len(plates) - max(lag, 0)]
+        left = ours[max(lag, 0) : len(ours) + min(lag, 0)]
+        right = plates[max(-lag, 0) : len(plates) - max(lag, 0)]
         pair = np.isfinite(left) & np.isfinite(right)
         if pair.sum() > 2 and left[pair].std() > 0 and right[pair].std() > 0:
             scores[lag] = float(np.corrcoef(left[pair], right[pair])[0, 1])
@@ -211,10 +217,10 @@ def metrics(series: dict[str, np.ndarray]) -> dict[str, float]:
     """Every scalar of the table for one clip (or one pooled stack of clips)."""
     plates, ours, hands = series["plates"], series["ours"], series["hands"]
     measured, solved = np.linalg.norm(plates, axis=-1), np.linalg.norm(ours, axis=-1)
-    both = (measured > CONTACT_N) & (solved > CONTACT_N)             # NaN compares False
+    both = (measured > CONTACT_N) & (solved > CONTACT_N)  # NaN compares False
     cos = (plates * ours).sum(-1)[both] / (measured[both] * solved[both])
     pair = np.isfinite(measured) & np.isfinite(solved)
-    full = np.isfinite(measured).all(1)                              # both feet measured
+    full = np.isfinite(measured).all(1)  # both feet measured
     # A share is only defined where there is a measured total to share out; below that,
     # normalising zero would score any estimate at a flat 50 pp.
     split = full & (np.linalg.norm(np.nan_to_num(plates).sum(1), axis=-1) > CONTACT_N)
@@ -223,31 +229,28 @@ def metrics(series: dict[str, np.ndarray]) -> dict[str, float]:
     # unloaded. Scored on the plate's own vertical reading, not on |F|.
     quiet = series["captured"] & (np.nan_to_num(plates[..., 1]) < LOADED_N)
     hand_size = np.linalg.norm(hands, axis=-1)
-    lag, lag_corr = best_lag(np.nan_to_num(ours[..., 1], nan=np.nan).sum(1),
-                             plates[..., 1].sum(1))
+    lag, lag_corr = best_lag(np.nan_to_num(ours[..., 1], nan=np.nan).sum(1), plates[..., 1].sum(1))
     return {
         "frames": float(np.isfinite(measured).any(1).sum()),
         "|F| MAE [N]": float(np.nanmean(np.abs(solved - measured))),
         "Fx MAE [N]": float(np.nanmean(np.abs(ours[..., 0] - plates[..., 0]))),
         "Fy(up) MAE [N]": float(np.nanmean(np.abs(ours[..., 1] - plates[..., 1]))),
         "Fz MAE [N]": float(np.nanmean(np.abs(ours[..., 2] - plates[..., 2]))),
-        "Fy mass-sc [N]": float(np.nanmean(np.abs(
-            series["ours_mass_scaled"][..., 1] - plates[..., 1]))),
-        "corr |F|": (float(np.corrcoef(solved[pair], measured[pair])[0, 1])
-                     if pair.sum() > 2 else np.nan),
-        "angle [deg]": (float(np.degrees(np.arccos(np.clip(cos, -1, 1))).mean())
-                        if cos.size else np.nan),
-        "total err [N]": float(np.nanmean(np.linalg.norm(
-            ours[full].sum(1) - plates[full].sum(1), axis=-1))),
-        "share err [pp]": (float(100 * np.nanmean(np.abs(share(solved[split])
-                                                         - share(measured[split]))))
-                           if split.any() else np.nan),
+        "Fy mass-sc [N]": float(np.nanmean(np.abs(series["ours_mass_scaled"][..., 1] - plates[..., 1]))),
+        "corr |F|": (float(np.corrcoef(solved[pair], measured[pair])[0, 1]) if pair.sum() > 2 else np.nan),
+        "angle [deg]": (float(np.degrees(np.arccos(np.clip(cos, -1, 1))).mean()) if cos.size else np.nan),
+        "total err [N]": float(np.nanmean(np.linalg.norm(ours[full].sum(1) - plates[full].sum(1), axis=-1))),
+        "share err [pp]": (
+            float(100 * np.nanmean(np.abs(share(solved[split]) - share(measured[split])))) if split.any() else np.nan
+        ),
         "phantom [N]": float(np.nanmean(ours[..., 1][quiet])) if quiet.any() else np.nan,
         "hand |F| [N]": float(np.nanmean(hand_size)),
         "hand max [N]": float(np.nanmax(hand_size)) if np.isfinite(hand_size).any() else np.nan,
-        "cop gap [m]": float(np.nanmedian(np.where(
-            measured > CONTACT_N,
-            np.linalg.norm(series["cop"] - series["foot_joint"], axis=-1), np.nan))),
+        "cop gap [m]": float(
+            np.nanmedian(
+                np.where(measured > CONTACT_N, np.linalg.norm(series["cop"] - series["foot_joint"], axis=-1), np.nan)
+            )
+        ),
         "lin resid [BW]": float(np.nanmedian(series["linear"])),
         "ang resid [N·m]": float(np.nanmedian(series["angular"])),
         "mass ours/gt": series["mass_ours"] / max(series["mass_gt"], 1e-6),
@@ -258,8 +261,17 @@ def metrics(series: dict[str, np.ndarray]) -> dict[str, float]:
 
 
 #: Metrics that mean something for ONE foot — the rest describe the pair or the body.
-FOOT_KEYS = ["frames", "|F| MAE [N]", "Fx MAE [N]", "Fy(up) MAE [N]", "Fz MAE [N]",
-             "corr |F|", "angle [deg]", "phantom [N]", "cop gap [m]"]
+FOOT_KEYS = [
+    "frames",
+    "|F| MAE [N]",
+    "Fx MAE [N]",
+    "Fy(up) MAE [N]",
+    "Fz MAE [N]",
+    "corr |F|",
+    "angle [deg]",
+    "phantom [N]",
+    "cop gap [m]",
+]
 
 #: Quantities that are per-clip by nature and cannot be formed by concatenating clips:
 #: a mass ratio is per subject, and a lag or an onset needs one unbroken time axis.
@@ -269,20 +281,24 @@ PER_CLIP_ONLY = ["mass ours/gt", "onset Δ [fr]", "lag [fr]", "lag corr"]
 def per_foot(series: dict[str, np.ndarray]) -> dict[str, dict[str, float]]:
     """The single-foot metrics of :data:`FOOT_KEYS`, computed on each foot alone."""
     columns = ("plates", "ours", "ours_mass_scaled", "cop", "foot_joint", "captured")
-    return {LIMBS[limb]: {k: v for k, v in
-                          metrics({**series,
-                                   **{c: series[c][:, i:i + 1] for c in columns}}).items()
-                          if k in FOOT_KEYS}
-            for i, limb in enumerate(FEET)}
+    return {
+        LIMBS[limb]: {
+            k: v
+            for k, v in metrics({**series, **{c: series[c][:, i : i + 1] for c in columns}}).items()
+            if k in FOOT_KEYS
+        }
+        for i, limb in enumerate(FEET)
+    }
 
 
 def plot(clip: str, series: dict[str, np.ndarray], path: Path) -> None:
     """Ours vs the plates, per foot: force size and the three ground components over time."""
     plates, ours = series["plates"], series["ours"]
     time = np.arange(len(plates)) / series["fps"]
-    panels = [("|F|", np.linalg.norm(plates, axis=-1), np.linalg.norm(ours, axis=-1)),
-              *((f"F{a}", plates[..., k], ours[..., k])
-                for k, a in enumerate(("x", "y (up)", "z")))]
+    panels = [
+        ("|F|", np.linalg.norm(plates, axis=-1), np.linalg.norm(ours, axis=-1)),
+        *((f"F{a}", plates[..., k], ours[..., k]) for k, a in enumerate(("x", "y (up)", "z"))),
+    ]
     fig, axes = plt.subplots(2, 4, figsize=(15.0, 5.4), sharex=True)
     for row, limb in enumerate(FEET):
         for col, (label, measured, solved) in enumerate(panels):
@@ -320,8 +336,7 @@ def cell(key: str, value: float) -> str:
 def table(rows: dict[str, dict[str, float]]) -> list[str]:
     """Markdown rendering of ``{row name: metrics}``, one column per metric."""
     keys = list(next(iter(rows.values())))
-    out = ["| clip | " + " | ".join(k.replace("|", "\\|") for k in keys) + " |",
-           "|" + "---|" * (len(keys) + 1)]
+    out = ["| clip | " + " | ".join(k.replace("|", "\\|") for k in keys) + " |", "|" + "---|" * (len(keys) + 1)]
     for name, values in rows.items():
         out.append(f"| {name} | " + " | ".join(cell(k, values[k]) for k in keys) + " |")
     return out
@@ -332,8 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root")
     args = ap.parse_args(argv)
 
-    clips = [c for c in sorted(args.save_dir.iterdir()) if c.is_dir() and not c.name.startswith("_")
-             and (c / SENSOR_FORCES).exists() and (c / paths.KINDYN_1).exists()]
+    clips = [
+        c
+        for c in sorted(args.save_dir.iterdir())
+        if c.is_dir() and not c.name.startswith("_") and (c / SENSOR_FORCES).exists() and (c / paths.KINDYN_1).exists()
+    ]
     if not clips:
         print(f"[compare_opencap] no clip under {args.save_dir} has both {SENSOR_FORCES} and {paths.KINDYN_1}")
         return 1
@@ -346,45 +364,55 @@ def main(argv: list[str] | None = None) -> int:
         pooled.append(series)
         rows[clip.name] = metrics(series)
         plot(clip.name, series, compare_dir / f"{clip.name}.png")
-        print(f"\n{clip.name}  ({len(series['plates'])} frames, "
-              f"mass {series['mass_ours']:.1f} kg ours vs {series['mass_gt']:.1f} kg dataset, "
-              f"gravity check {series['gravity_check_deg']:.1f} deg vs "
-              f"{series['gravity_source']}, "
-              f"{int((~series['captured']).sum())} unseen foot-frames)")
+        print(
+            f"\n{clip.name}  ({len(series['plates'])} frames, "
+            f"mass {series['mass_ours']:.1f} kg ours vs {series['mass_gt']:.1f} kg dataset, "
+            f"gravity check {series['gravity_check_deg']:.1f} deg vs "
+            f"{series['gravity_source']}, "
+            f"{int((~series['captured']).sum())} unseen foot-frames)"
+        )
         for name, values in {"both feet": rows[clip.name], **per_foot(series)}.items():
             print(f"  {name:12s}" + "".join(f" {k}={v:.3f}" for k, v in values.items()))
 
-    stacked = {key: np.concatenate([s[key] for s in pooled]) for key in
-               ("plates", "ours", "ours_mass_scaled", "hands", "linear", "angular",
-                "cop", "foot_joint", "captured")}
+    stacked = {
+        key: np.concatenate([s[key] for s in pooled])
+        for key in ("plates", "ours", "ours_mass_scaled", "hands", "linear", "angular", "cop", "foot_joint", "captured")
+    }
     rows["POOLED"] = metrics({**stacked, "mass_ours": 1.0, "mass_gt": 1.0})
-    for key in PER_CLIP_ONLY:                 # see the constant: not formable by pooling
+    for key in PER_CLIP_ONLY:  # see the constant: not formable by pooling
         rows["POOLED"][key] = np.nan
-    rows["MEAN OF CLIPS"] = {k: float(np.nanmean([rows[c.name][k] for c in clips]))
-                             if np.isfinite([rows[c.name][k] for c in clips]).any() else np.nan
-                             for k in rows["POOLED"]}
+    rows["MEAN OF CLIPS"] = {
+        k: float(np.nanmean([rows[c.name][k] for c in clips]))
+        if np.isfinite([rows[c.name][k] for c in clips]).any()
+        else np.nan
+        for k in rows["POOLED"]
+    }
     for name in ("POOLED", "MEAN OF CLIPS"):
         print(f"\n{name}" + "".join(f" {k}={v:.3f}" for k, v in rows[name].items()))
 
-    lines = [f"# OpenCap LabValidation — solved foot forces vs the plates "
-             f"({len(clips)} clips, run `{args.save_dir}`)", "",
-             *table(rows), "",
-             f"Both feet pooled, vectors in the OpenSim ground frame (y up), over the frames "
-             f"the plates saw and the reconstruction called valid. Angle over frames where "
-             f"both read above {CONTACT_N:.0f} N; `share err` over frames where the plate "
-             f"total does. `phantom` is our own vertical force on a foot the plates were "
-             f"watching and found unloaded, and `hand |F|`/`hand max` are our hand forces, "
-             f"whose ground truth is zero in all four trials — both are support we invented. "
-             f"`cop gap` is the plate COP to our foot joint, which prices the calibration's "
-             f"translation (nothing else here can see it). `Fy mass-sc` is the vertical MAE "
-             f"after scaling our forces by `mass_gt / mass_ours` — a sensitivity check on the "
-             f"body mass, not a rerun of the dynamics. **`onset Δ` is the synchronisation "
-             f"evidence** — frames between the plates' first loaded frame and ours, counted "
-             f"from the first frame the plates were watching, and blank where the clip starts "
-             f"already loaded. `lag` is a whole-clip solver-timing diagnostic, NOT a sync "
-             f"check: `n/r` means its optimum sat on the ±{MAX_LAG} scan boundary and resolved "
-             f"nothing. POOLED pools frames, so the long trials dominate; MEAN OF CLIPS "
-             f"weights every clip equally.", ""]
+    lines = [
+        f"# OpenCap LabValidation — solved foot forces vs the plates ({len(clips)} clips, run `{args.save_dir}`)",
+        "",
+        *table(rows),
+        "",
+        f"Both feet pooled, vectors in the OpenSim ground frame (y up), over the frames "
+        f"the plates saw and the reconstruction called valid. Angle over frames where "
+        f"both read above {CONTACT_N:.0f} N; `share err` over frames where the plate "
+        f"total does. `phantom` is our own vertical force on a foot the plates were "
+        f"watching and found unloaded, and `hand |F|`/`hand max` are our hand forces, "
+        f"whose ground truth is zero in all four trials — both are support we invented. "
+        f"`cop gap` is the plate COP to our foot joint, which prices the calibration's "
+        f"translation (nothing else here can see it). `Fy mass-sc` is the vertical MAE "
+        f"after scaling our forces by `mass_gt / mass_ours` — a sensitivity check on the "
+        f"body mass, not a rerun of the dynamics. **`onset Δ` is the synchronisation "
+        f"evidence** — frames between the plates' first loaded frame and ours, counted "
+        f"from the first frame the plates were watching, and blank where the clip starts "
+        f"already loaded. `lag` is a whole-clip solver-timing diagnostic, NOT a sync "
+        f"check: `n/r` means its optimum sat on the ±{MAX_LAG} scan boundary and resolved "
+        f"nothing. POOLED pools frames, so the long trials dominate; MEAN OF CLIPS "
+        f"weights every clip equally.",
+        "",
+    ]
     (compare_dir / "summary.md").write_text("\n".join(lines))
     print(f"\n[compare_opencap] -> {compare_dir}/summary.md  and {len(clips)} PNG(s)")
     return 0

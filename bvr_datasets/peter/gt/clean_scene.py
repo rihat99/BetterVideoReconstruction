@@ -20,6 +20,7 @@ Writes ``scene_clean.npz`` (same keys as ``scene.npz``, subset of rows) and
 
     uv run python bvr_datasets/peter/gt/clean_scene.py --save-dir <root> [--sets 00 16 ...]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -31,11 +32,11 @@ from scipy.spatial import cKDTree
 from bvr.geometry.clean import clean_depth
 from bvr_datasets.peter.gt.reconstruct_vggt import SETS, VIEW_NAMES, write_ply
 
-CONF_QUANTILE = 0.4    # per view, the least confident 40 % goes
-EDGE_RTOL = 0.04       # depth-edge relative tolerance (fuse stage default)
-KNN = 20               # neighbours for the isolated-point test
-STD_RATIO = 1.0        # mean neighbour distance > median + STD_RATIO * std -> isolated
-SIDE_VIEW = 2          # index of cam_3 in view_names
+CONF_QUANTILE = 0.4  # per view, the least confident 40 % goes
+EDGE_RTOL = 0.04  # depth-edge relative tolerance (fuse stage default)
+KNN = 20  # neighbours for the isolated-point test
+STD_RATIO = 1.0  # mean neighbour distance > median + STD_RATIO * std -> isolated
+SIDE_VIEW = 2  # index of cam_3 in view_names
 
 
 def pixel_masks(set_dir: Path, scene: np.lib.npyio.NpzFile) -> np.ndarray:
@@ -51,8 +52,10 @@ def pixel_masks(set_dir: Path, scene: np.lib.npyio.NpzFile) -> np.ndarray:
         keep = clean_depth(depth, edge_rtol=EDGE_RTOL)
         keep &= conf >= np.quantile(conf[valid], CONF_QUANTILE)
         n_edge = int((valid & ~clean_depth(depth, edge_rtol=EDGE_RTOL)).sum())
-        print(f"  {name:9s} {n_view:7d} px: {n_edge:6d} on depth edges, "
-              f"{int((valid & ~keep).sum()) - n_edge:6d} more below the confidence quantile")
+        print(
+            f"  {name:9s} {n_view:7d} px: {n_edge:6d} on depth edges, "
+            f"{int((valid & ~keep).sum()) - n_edge:6d} more below the confidence quantile"
+        )
         keep_rows.append(keep[valid])
     return np.concatenate(keep_rows)
 

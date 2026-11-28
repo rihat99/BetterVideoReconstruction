@@ -12,6 +12,7 @@ person, ``(P,)``: a mean over that person's counted rows.
 
 One more term exists because of the stride: :func:`neighbour` holds the frames between the strides together.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -50,7 +51,7 @@ class Time:
 
     def difference(self, values: torch.Tensor) -> torch.Tensor:
         """The change of ``values (P, T, ...)`` per reference step, ``(P, T - h, ...)``: frame ``t + h`` less ``t``."""
-        return (values[:, self.stride:] - values[:, :-self.stride]) * self.rate
+        return (values[:, self.stride :] - values[:, : -self.stride]) * self.rate
 
     def rows(self, tracked: torch.Tensor, order: int) -> torch.Tensor:
         """The rows of a derivative of ``order`` that count, ``(P, T - order h, ...)`` bool.
@@ -67,15 +68,19 @@ def velocity(model: Model, time: Time) -> Callable[[torch.Tensor], torch.Tensor]
     Row ``t`` is ``difference(pose[t], pose[t + h])``: the root's twist in its own frame (linear, angular), then
     three rotation coordinates per joint. ``Time.difference`` of it is the acceleration, and so on.
     """
+
     def value(pose: torch.Tensor) -> torch.Tensor:
-        return kinematics.difference(model, pose[:, :-time.stride], pose[:, time.stride:]) * time.rate
+        return kinematics.difference(model, pose[:, : -time.stride], pose[:, time.stride :]) * time.rate
+
     return value
 
 
 def mean_square(rows: torch.Tensor, columns: slice) -> Term:
     """Term: the mean square of ``columns`` of a derivative ``(P, R, C)`` over the rows that count, ``rows (P, R)``."""
+
     def loss(derivative: torch.Tensor) -> torch.Tensor:
         return _mean(derivative[..., columns].square(), rows)
+
     return loss
 
 
@@ -97,6 +102,7 @@ def neighbour(model: Model, time: Time, tracked: torch.Tensor, columns: slice) -
     def loss(pose: torch.Tensor) -> torch.Tensor:
         step = kinematics.difference(model, pose[:, :-1], pose[:, 1:])[..., columns]
         return _mean((rate * (step[:, 1:] - step[:, :-1])).square(), rows)
+
     return loss
 
 
@@ -110,8 +116,9 @@ def radial_velocity(time: Time, centers: torch.Tensor, tracked: torch.Tensor) ->
 
     def loss(body: bh.HumanState) -> torch.Tensor:
         joints = body.joint_translations
-        ray = torch.nn.functional.normalize(joints[:, :-time.stride] - centers[:-time.stride, None], dim=-1).detach()
+        ray = torch.nn.functional.normalize(joints[:, : -time.stride] - centers[: -time.stride, None], dim=-1).detach()
         return _mean(((time.difference(joints) * ray).sum(dim=-1)).square(), rows)
+
     return loss
 
 
@@ -131,6 +138,7 @@ def contact_velocity(time: Time, *, angular_weight: float) -> Term:
         turned = 1.0 - (frames[:, stride:, :, 3:] * frames[:, :-stride, :, 3:]).sum(dim=-1).square()
         cost = moved + angular_weight * time.rate**2 * turned
         return (cost * held).sum(dim=(1, 2)) / held.sum(dim=(1, 2)).clamp_min(1)
+
     return loss
 
 

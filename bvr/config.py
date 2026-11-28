@@ -12,6 +12,7 @@ A table named ``weights`` is the one place where a delta may add a key: a term t
 table does not name is off in that stage, and a name that is no term of the stage raises when
 its problem is built.
 """
+
 from __future__ import annotations
 
 import difflib

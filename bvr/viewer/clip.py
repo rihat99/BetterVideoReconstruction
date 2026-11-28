@@ -7,6 +7,7 @@ returns the old contact frame name ``head`` as ``head_top``. :func:`read` takes 
 cameras and gravity, and leaves the human depth points (310 MB on boulder_1) to a reader called when
 they are first shown; :func:`read_bodies` takes the people of one body source, when it is chosen.
 """
+
 from __future__ import annotations
 
 import logging
@@ -39,19 +40,19 @@ class ClipData:
     """The parts of a clip that do not depend on the body source. ``T`` frames, world units in metres."""
 
     name: str
-    fps: float                       #: playback rate of one frame
-    extrinsics: np.ndarray           #: (T, 4, 4) world to camera (x right, y down, z forward)
-    intrinsics: np.ndarray           #: (T, 3, 3) camera to pixels of the video frame
-    size: tuple[int, int]            #: video frame (width, height) in pixels
-    scene: tuple[np.ndarray, np.ndarray] | None         #: points (N, 3), colours (N, 3) uint8; None without the file
-    spacing: float | None            #: the scene's sample spacing (fuse's voxel) in metres; None where not recorded
+    fps: float  #: playback rate of one frame
+    extrinsics: np.ndarray  #: (T, 4, 4) world to camera (x right, y down, z forward)
+    intrinsics: np.ndarray  #: (T, 3, 3) camera to pixels of the video frame
+    size: tuple[int, int]  #: video frame (width, height) in pixels
+    scene: tuple[np.ndarray, np.ndarray] | None  #: points (N, 3), colours (N, 3) uint8; None without the file
+    spacing: float | None  #: the scene's sample spacing (fuse's voxel) in metres; None where not recorded
     #: reads the human depth points per frame: points (N_t, 3), colours (N_t, 3) uint8; None without the file
     human: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]] | None
-    gravity: np.ndarray | None       #: (3,) unit vector down, in the world
-    gravity_source: str              #: "geocalib", "ground" or "fallback_down"
+    gravity: np.ndarray | None  #: (3,) unit vector down, in the world
+    gravity_source: str  #: "geocalib", "ground" or "fallback_down"
     ground: tuple[np.ndarray, np.ndarray, float] | None  #: the fitted floor: centroid (3,), up normal (3,), extent
-    sources: tuple[str, ...]         #: the body sources the clip holds, a subset of SOURCES in its order
-    written: tuple[str, ...]         #: those of them that the clip's own tree holds, not the upstream run's
+    sources: tuple[str, ...]  #: the body sources the clip holds, a subset of SOURCES in its order
+    written: tuple[str, ...]  #: those of them that the clip's own tree holds, not the upstream run's
     video: VideoFrames
 
 
@@ -59,13 +60,13 @@ class ClipData:
 class Bodies:
     """The people of one body source. ``P`` people, ``T`` frames, ``F`` contact frames."""
 
-    q: np.ndarray                    #: (P, T, 211) world poses; an untracked frame holds the nearest tracked one
-    betas: np.ndarray                #: (P, 10)
-    tracked: np.ndarray              #: (P, T) bool
-    object_ids: np.ndarray           #: (P,)
-    contact: np.ndarray | None       #: (P, T, F) bool, in the order of the body's contact frames
-    forces: np.ndarray | None        #: (P, T, F, 3) world contact forces in newtons
-    torques: np.ndarray | None       #: (P, T, 159) generalised forces; the first six are the root's residual wrench
+    q: np.ndarray  #: (P, T, 211) world poses; an untracked frame holds the nearest tracked one
+    betas: np.ndarray  #: (P, 10)
+    tracked: np.ndarray  #: (P, T) bool
+    object_ids: np.ndarray  #: (P,)
+    contact: np.ndarray | None  #: (P, T, F) bool, in the order of the body's contact frames
+    forces: np.ndarray | None  #: (P, T, F, 3) world contact forces in newtons
+    torques: np.ndarray | None  #: (P, T, 159) generalised forces; the first six are the root's residual wrench
 
 
 def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> ClipData:
@@ -92,13 +93,21 @@ def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> Clip
             ground = stored["ground_centroid"], stored["ground_normal"], float(stored["ground_extent"])
 
     return ClipData(
-        name=clip.name, fps=float(transform["fps"]), extrinsics=transform["extrinsics"],
+        name=clip.name,
+        fps=float(transform["fps"]),
+        extrinsics=transform["extrinsics"],
         intrinsics=transform["intrinsics_px_orig"],
         size=(int(transform["image_width"]), int(transform["image_height"])),
-        scene=scene, spacing=spacing, human=human, gravity=gravity, gravity_source=source,
-        ground=ground, sources=tuple(name for name, (file, _, _) in SOURCES.items() if clip.find(file).exists()),
+        scene=scene,
+        spacing=spacing,
+        human=human,
+        gravity=gravity,
+        gravity_source=source,
+        ground=ground,
+        sources=tuple(name for name, (file, _, _) in SOURCES.items() if clip.find(file).exists()),
         written=tuple(name for name, (file, _, _) in SOURCES.items() if clip.path(file).exists()),
-        video=VideoFrames(clip.video, frames))
+        video=VideoFrames(clip.video, frames),
+    )
 
 
 def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics: np.ndarray) -> Bodies:
@@ -113,7 +122,7 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
     tracked = stored["valid_mask"].astype(bool)
     if "q" in stored:
         q, betas = stored["q"], stored["betas"]
-    else:   # classic parameters per frame, in the camera
+    else:  # classic parameters per frame, in the camera
         with torch.no_grad():
             betas, q = (part.numpy() for part in body.from_classic(human, stored, tracked, torch.as_tensor(extrinsics)))
 
@@ -121,16 +130,24 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
     contact = forces = None
     if labelled is not None and labelled.exists():
         labels_file = stored if labelled == path else files.load_npz(labelled, "bvr-contacts")
-        if (list(labels_file["contact_frame_names"]) == list(human.contact_frames.names)
-                and np.array_equal(labels_file["object_ids"], stored["object_ids"])):
+        if list(labels_file["contact_frame_names"]) == list(human.contact_frames.names) and np.array_equal(
+            labels_file["object_ids"], stored["object_ids"]
+        ):
             # A contacts file holds its witness's forces as frame_force; kindyn_1 its solved ones as frame_forces.
             contact = labels_file["frame_contact"].astype(bool)
             forces = labels_file["frame_forces" if labelled == path else "frame_force"]
         else:
             log.warning("%s: other people or contact frames than its body; drawn without labels", labelled)
     # A stored untracked frame may hold zero quaternions, which pose to NaN.
-    return Bodies(q=body.held(np.asarray(q, np.float32), tracked), betas=np.asarray(betas, np.float32), tracked=tracked,
-                  object_ids=stored["object_ids"], contact=contact, forces=forces, torques=stored.get("joint_torques"))
+    return Bodies(
+        q=body.held(np.asarray(q, np.float32), tracked),
+        betas=np.asarray(betas, np.float32),
+        tracked=tracked,
+        object_ids=stored["object_ids"],
+        contact=contact,
+        forces=forces,
+        torques=stored.get("joint_torques"),
+    )
 
 
 def _human_points(path: Path, frames: int, cap: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
@@ -143,7 +160,7 @@ def _human_points(path: Path, frames: int, cap: int) -> tuple[list[np.ndarray], 
         group = (frame * (person.max(initial=0) + 1) + person)[order]
         order = order[np.argsort(group, kind="stable")]
         group = np.sort(group, kind="stable")
-        rank = np.arange(len(group)) - np.searchsorted(group, group)    # place of each point in its group
+        rank = np.arange(len(group)) - np.searchsorted(group, group)  # place of each point in its group
         order = order[rank < cap]
     order = order[np.argsort(frame[order], kind="stable")]
     cuts = np.cumsum(np.bincount(frame[order], minlength=frames))[:-1]
@@ -161,7 +178,7 @@ class VideoFrames:
     def __init__(self, video: Path, frames: int, *, max_side: int = 480) -> None:
         self.video, self.frames, self.max_side = video, frames, max_side
         self._capture: cv2.VideoCapture | None = None
-        self._next = 0                                       # video frame the next read returns
+        self._next = 0  # video frame the next read returns
         self._kept: dict[int, np.ndarray] = {}
 
     def __call__(self, step: int) -> np.ndarray:

@@ -1,4 +1,4 @@
-"""Surface normals: of an unstructured point cloud, and of a mesh's vertices.
+"""Surface normals of an unstructured point cloud.
 
 The fused scene cloud (``geometry/scene.npz``) is points without a surface, yet the scene terms need
 normals to *sign* a distance: a point behind the local surface, on the far side of the outward normal,
@@ -18,7 +18,7 @@ from scipy.spatial import cKDTree
 
 
 def estimate_point_normals(
-    points: torch.Tensor,          # (M, 3) world points
+    points: torch.Tensor,  # (M, 3) world points
     camera_centers: torch.Tensor,  # (T, 3) world camera centers
     *,
     k: int,
@@ -32,28 +32,28 @@ def estimate_point_normals(
     penetration loss read "behind the surface" as a negative signed distance.
     """
     dev = points.device
-    pts = np.ascontiguousarray(points.detach().cpu().numpy(), dtype=np.float64)   # (M, 3)
+    pts = np.ascontiguousarray(points.detach().cpu().numpy(), dtype=np.float64)  # (M, 3)
     if pts.shape[0] == 0:
         return torch.zeros((0, 3), dtype=torch.float32, device=dev)
     cams = np.ascontiguousarray(camera_centers.detach().cpu().numpy(), dtype=np.float64)
     kk = min(int(k), pts.shape[0])
 
-    _, idx = cKDTree(pts).query(pts, k=kk)               # (M, kk) — includes self
-    idx = idx.reshape(pts.shape[0], kk)                  # k=1 queries drop the axis
-    nb = pts[idx]                                        # (M, kk, 3)
+    _, idx = cKDTree(pts).query(pts, k=kk)  # (M, kk) — includes self
+    idx = idx.reshape(pts.shape[0], kk)  # k=1 queries drop the axis
+    nb = pts[idx]  # (M, kk, 3)
     X = nb - nb.mean(axis=1, keepdims=True)
-    cov = np.einsum("mki,mkj->mij", X, X) / kk           # (M, 3, 3)
-    n = np.linalg.eigh(cov)[1][..., 0]                   # smallest-eigenvalue axis (M, 3)
+    cov = np.einsum("mki,mkj->mij", X, X) / kk  # (M, 3, 3)
+    n = np.linalg.eigh(cov)[1][..., 0]  # smallest-eigenvalue axis (M, 3)
 
-    _, cami = cKDTree(cams).query(pts, k=1)              # nearest camera per point
-    flip = ((cams[cami] - pts) * n).sum(axis=-1) < 0     # normal points away from camera
+    _, cami = cKDTree(cams).query(pts, k=1)  # nearest camera per point
+    flip = ((cams[cami] - pts) * n).sum(axis=-1) < 0  # normal points away from camera
     n[flip] *= -1.0
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-8)
     return torch.as_tensor(n, dtype=torch.float32, device=dev)
 
 
 def load_scene_cloud(
-    sc: dict,                      # loaded geometry/scene.npz arrays
+    sc: dict,  # loaded geometry/scene.npz arrays
     *,
     conf_drop_q: float,
     device,
@@ -71,11 +71,3 @@ def load_scene_cloud(
         keep = conf >= torch.quantile(conf, conf_drop_q)
         pts, conf, normals = pts[keep], conf[keep], normals[keep]
     return pts, normals, conf
-
-
-def vertex_normals(vertices: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
-    """Unit normals ``(..., V, 3)`` of mesh vertices ``(..., V, 3)``: the area-weighted mean of their faces' normals."""
-    a, b, c = (vertices[..., faces[:, corner], :] for corner in range(3))
-    normals = torch.zeros_like(vertices).index_add_(
-        -2, faces.reshape(-1), torch.linalg.cross(b - a, c - a).repeat_interleave(3, dim=-2))
-    return torch.nn.functional.normalize(normals, dim=-1)
