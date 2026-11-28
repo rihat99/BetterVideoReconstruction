@@ -268,9 +268,9 @@ def _step_mot(step_s: float, seconds: float = 2.0):
 
 def test_resampling_honours_the_measured_time_offset() -> None:
     """Video frame i is mocap time ``i / 60 + offset``: the plate step moves accordingly."""
-    from bvr_datasets.opencap.import_opencap import FPS, LIMBS, _resample_forces, _resample_markers
+    from bvr_datasets.opencap.import_opencap import FPS, _resample_forces, _resample_markers
     columns, rows = _step_mot(step_s=1.0)
-    right = LIMBS.index("right_foot")
+    right = _rigs.LIMBS.index("right_foot")
     force, *_ = _resample_forces(columns, rows, 90, "walking1")
     assert np.argmax(force[:, right, 1] > LOADED_N) == 60
     force, *_ = _resample_forces(columns, rows, 90, "walking1", offset_s=0.5)

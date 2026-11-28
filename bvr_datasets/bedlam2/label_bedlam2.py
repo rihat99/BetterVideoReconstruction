@@ -82,6 +82,7 @@ import numpy as np
 
 from bvr import config as configuration
 from bvr.paths import REPO_ROOT
+from bvr.terms.dynamics import GRAVITY
 from bvr_datasets.bedlam2.contacts import save_contacts, scene_contacts
 from bvr_datasets.bedlam2.forces import save_forces, scene_forces
 from bvr_datasets.bedlam2.masks import save_boxes, scene_masks
@@ -124,7 +125,7 @@ def _forces_worker(scene_id: str) -> tuple[str, str, float, float]:
         # The root force the solve leaves unexplained, RMS over the frames that count, in body weights.
         residual = np.linalg.norm(fields["base_wrench"][..., :3], axis=-1)    # (P, N), zero where not counted
         counted = residual > 0
-        rms = np.sqrt((residual ** 2).sum(1) / np.maximum(counted.sum(1), 1)) / (fields["total_mass"] * 9.81)
+        rms = np.sqrt((residual ** 2).sum(1) / np.maximum(counted.sum(1), 1)) / (fields["total_mass"] * GRAVITY)
         return scene_id, "", float(rms.mean()), float(fields["total_mass"].mean())
     except Exception as exc:
         return scene_id, f"{type(exc).__name__}: {exc}", 0.0, 0.0

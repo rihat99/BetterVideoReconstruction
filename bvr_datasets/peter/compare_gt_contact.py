@@ -47,6 +47,7 @@ from pathlib import Path
 import numpy as np
 
 from bvr import files, paths
+from bvr.terms.dynamics import GRAVITY
 from bvr_datasets._rigs import LIMBS, SENSOR_FORCES, limb_members, limb_of_frame
 
 #: A board above this is loaded — the same rule the climb_wall_2 comparison uses.
@@ -61,7 +62,7 @@ def limb_forces(kindyn_path: Path, num_frames: int) -> tuple[np.ndarray, np.ndar
     kindyn = files.load_npz(kindyn_path, "bvr-kindyn")
     members = limb_members([str(x) for x in kindyn["joint_names"]])
     forces = np.asarray(kindyn["contact_forces_world"][0], float)[:num_frames]
-    body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * 9.81
+    body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * GRAVITY
     residual = np.linalg.norm(
         np.asarray(kindyn["base_wrench"][0], float)[:num_frames, :3], axis=-1) / body_weight
     return np.stack([forces[:, m].sum(1) for m in members], 1), residual

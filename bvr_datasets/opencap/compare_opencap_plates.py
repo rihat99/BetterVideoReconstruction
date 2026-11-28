@@ -77,8 +77,8 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, filtfilt
 
-
 from bvr import files, paths
+from bvr.terms.dynamics import GRAVITY
 from bvr_datasets._rigs import LIMBS
 from bvr_datasets.opencap.export_opencap_mot import frame_positions
 from bvr_datasets.opencap.paths import LABVALIDATION
@@ -109,8 +109,6 @@ FOOT_FRAMES = {"left_foot": ("heel_left", "big_toe_left"),
 #: Mocap hip-joint-centre markers against our hip joints: the same anatomical point on
 #: both sides, used for the per-clip translation alignment.
 HIP_PAIRS = (("left_hip", "L_HJC"), ("right_hip", "R_HJC"))
-
-GRAVITY = 9.81
 
 
 def trial_type(clip: str) -> str:

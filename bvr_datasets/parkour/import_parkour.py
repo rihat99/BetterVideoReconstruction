@@ -53,15 +53,14 @@ from pathlib import Path
 
 import numpy as np
 
-
+from bvr_datasets._rigs import LIMBS
 from bvr_datasets.parkour.paths import PARKOUR
 
 SRC = PARKOUR
 DST = SRC / "processed"
 
-# Parkour stores (l_ankle, r_ankle, l_fingers, r_fingers); we keep the peter
+# Parkour stores (l_ankle, r_ankle, l_fingers, r_fingers); we keep the LIMBS
 # column order so every forces.npz in this repo reads the same way.
-LIMBS = ("left_hand", "right_hand", "left_foot", "right_foot")
 PARKOUR_TO_LIMBS = [2, 3, 0, 1]
 CONTACT_THRESHOLD_N = 50.0
 FPS = 25.0

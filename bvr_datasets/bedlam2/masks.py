@@ -189,6 +189,3 @@ def save_boxes(path: Path, fields: dict) -> None:
     """Write ``gt/bboxes.npz`` — one file per sequence, every person in it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **fields)
-
-
-__all__ = ["MAX_OUT_OF_FRAME", "out_of_frame_ratio", "save_boxes", "scene_masks"]

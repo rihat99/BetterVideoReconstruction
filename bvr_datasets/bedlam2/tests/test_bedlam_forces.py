@@ -7,12 +7,19 @@ else, and a body without a label must carry nothing, its weight left unexplained
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from bvr import body, config
 from bvr_datasets.bedlam2.forces import scene_forces
 
 _SOLES = ("heel_left", "heel_right", "ball_inner_left", "ball_outer_left",
           "ball_inner_right", "ball_outer_right", "big_toe_left", "big_toe_right")
+
+
+@pytest.fixture(scope="module")
+def human():
+    """The pipeline's body on the CPU, loaded once for both solves."""
+    return body.load("cpu")
 
 
 def _solve(directory, human, soles: bool, frames: int = 8) -> dict:
@@ -31,8 +38,7 @@ def _solve(directory, human, soles: bool, frames: int = 8) -> dict:
     return scene_forces(directory, human=human, config=config.load(), edge_weight=3000.0, edge_speed_m_s=0.8)
 
 
-def test_a_standing_body_carries_its_weight_on_its_feet(tmp_path):
-    human = body.load("cpu")
+def test_a_standing_body_carries_its_weight_on_its_feet(tmp_path, human):
     out = _solve(tmp_path, human, soles=True)
 
     weight = float(out["total_mass"][0]) * 9.81
@@ -43,8 +49,7 @@ def test_a_standing_body_carries_its_weight_on_its_feet(tmp_path):
     assert not out["frame_forces"][~out["frame_contact"]].any()    # only labelled frames push
 
 
-def test_without_contact_there_is_no_force_and_the_body_is_unsupported(tmp_path):
-    human = body.load("cpu")
+def test_without_contact_there_is_no_force_and_the_body_is_unsupported(tmp_path, human):
     out = _solve(tmp_path, human, soles=False)
 
     weight = float(out["total_mass"][0]) * 9.81

@@ -81,6 +81,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np
 
 from bvr import files, paths
+from bvr.terms.dynamics import GRAVITY
 from bvr_datasets._rigs import LIMBS, SENSOR_FORCES, limb_members
 from bvr_datasets.opencap.plates import LOADED_N
 
@@ -112,7 +113,7 @@ def limb_forces(kindyn: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, 
     members = limb_members([str(x) for x in kindyn["joint_names"]])
     forces = np.asarray(kindyn["contact_forces_world"][0], float)
     wrench = np.asarray(kindyn["base_wrench"][0], float)
-    body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * 9.81
+    body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * GRAVITY
     return (np.stack([forces[:, m].sum(1) for m in members], 1),
             np.linalg.norm(wrench[:, :3], axis=-1) / body_weight,
             np.linalg.norm(wrench[:, 3:], axis=-1))
