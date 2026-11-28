@@ -111,18 +111,10 @@ def save(clip: paths.Clip, start: dict[str, np.ndarray], identity: bh.Identity, 
     the clip's gravity ``down (3,)``; ``edges`` and ``held`` the pyramids and labels the forces were solved with.
     """
     human, tracked = identity.human, torch.as_tensor(start["valid_mask"].astype(bool), device=q.device)
-    state = objective.posed(identity, q)
-    velocity = motion.velocity(human.model, time)(state.q)
-    weight = dynamics.weight(identity)
-    forces = dynamics.cone_forces(activation, edges, weight)
-    # Where the stencil reads an untracked frame, inverse dynamics differences a pose that was never fitted.
-    stencil = dynamics.stencil_rows(time, tracked)
-    torques = dynamics.torques(state, velocity, time.difference(velocity), forces, time=time) * stencil[..., None]
+    state, weight = objective.posed(identity, q), dynamics.weight(identity)
     counted = dynamics.counted_rows(time, tracked, held)
-    root = torques[..., :6] * counted[..., None]
-    # One size per joint: the root's six rows, then three rows for each of the other joints.
-    sizes = torch.cat((torques[..., :6].norm(dim=-1, keepdim=True),
-                       torques[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)), dim=-1) * counted[..., None]
+    forces, torques, root, sizes = dynamics.readout(state, activation, edges, time=time, tracked=tracked,
+                                                    counted=counted)
     parents = torch.as_tensor(np.array(human.contact_frames.parent_joints), device=q.device)
     joints = len(human.spec.joint_names)
     trust = confidence.force_confidence(root.cpu().numpy(), forces.cpu().numpy(), counted.cpu().numpy(),

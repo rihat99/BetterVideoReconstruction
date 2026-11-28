@@ -159,6 +159,22 @@ def balance(state: bh.HumanState, time: motion.Time) -> tuple[torch.Tensor, torc
     return free, jacobians
 
 
+@torch.no_grad()
+def readout(state: bh.HumanState, activation: torch.Tensor, edges: torch.Tensor, *, time: motion.Time,
+            tracked: torch.Tensor, counted: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """``(forces, torques, root, sizes)`` of a solved ``activation``, as the force files store them: world forces
+    ``(P, T, F, 3)`` (N), inverse dynamics ``(P, T, nv)``, zero where the stencil reads a frame that is not
+    ``tracked (P, T)``, the root residual ``(P, T, 6)`` and one torque size per joint ``(P, T, J)``, both zero
+    outside ``counted (P, T)``."""
+    forces = cone_forces(activation, edges, weight(state.identity))
+    velocity = motion.velocity(state.identity.human.model, time)(state.q)
+    generalised = torques(state, velocity, time.difference(velocity), forces, time=time)
+    generalised = generalised * stencil_rows(time, tracked)[..., None]
+    sizes = torch.cat((generalised[..., :6].norm(dim=-1, keepdim=True),
+                       generalised[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)), dim=-1)
+    return forces, generalised, generalised[..., :6] * counted[..., None], sizes * counted[..., None]
+
+
 def register(problem: optim.Problem, identity: bh.Identity, *, edges: torch.Tensor, held: torch.Tensor,
              tracked: torch.Tensor, time: motion.Time, multipliers: dict[str, float],
              fixed: bh.HumanState | None = None) -> None:
