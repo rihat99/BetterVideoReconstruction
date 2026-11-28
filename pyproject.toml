@@ -50,8 +50,7 @@ dependencies = [
     "huggingface_hub",
     # VGGT-Omega (multi-view camera + geometry), submodule, backs estimate_camera_vggt.
     "vggt-omega",
-    # utils3d — depth-map edge filter used by bvr/geometry/clean.py (previously
-    # pulled transitively via MoGe; pinned directly now that MoGe is gone).
+    # utils3d — depth-map edge filter used by bvr/geometry/clean.py.
     "utils3d @ git+https://github.com/EasternJournalist/utils3d.git@3fab839f0be9931dac7c8488eb0e1600c236e183",
     # GeoCalib (cvg, ECCV'24) — single-image camera + gravity calibration, submodule.
     # Backs estimate_gravity.py: the camera moves/tilts so gravity can't come
@@ -78,8 +77,17 @@ build-backend = "setuptools.build_meta"
 include = ["bvr*", "bvr_datasets*"]
 
 [tool.pytest.ini_options]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
 testpaths = ["tests"]
 pythonpath = ["."]
+xfail_strict = true
+empty_parameter_set_mark = "fail_at_collect"
+filterwarnings = [
+    "error",
+    # anyio 4.13's pytest plugin (anyio comes with httpx, through huggingface-hub) imports pytest's renamed CallSpec2
+    # when pytest loads it; no code here uses either.
+    "ignore:_pytest.python.CallSpec2 has been renamed to CallSpec:pytest.PytestRemovedIn10Warning",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu129"

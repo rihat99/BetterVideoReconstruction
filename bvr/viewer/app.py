@@ -1,6 +1,6 @@
 """The viewer of a run: a BetterRobot ``Viewer`` that shows the clips of a run one at a time.
 
-The sidebar holds, in the order of the viewer before the rebuild, the clip (a pager over the run's clips), the
+The sidebar holds, in this order, the clip (a pager over the run's clips), the
 Timeline (a Play/Pause button, step, speed), the Images (the video, in step with the timeline), the body source
 (converter, pre-fit, the two kinematic fits and the dynamics fit, each when the clip holds it, whether a dynamics
 body's joint torque sizes the joint spheres instead of colouring them, and whether the contact forces are drawn per
@@ -31,10 +31,13 @@ log = logging.getLogger(__name__)
 
 
 class App:
-    """The clips of a run in one viewer; ``settings`` is the config's ``[viewer]`` table."""
+    """The clips of a run in one viewer, drawn as the loaded ``config``'s ``[viewer]`` table says; the scene leaves
+    out the share of least confident points the contact steps leave out, ``[contacts].conf_drop_q``."""
 
-    def __init__(self, clips: list[paths.Clip], settings: dict) -> None:
+    def __init__(self, clips: list[paths.Clip], config: dict) -> None:
+        settings = config["viewer"]
         self.clips, self.settings = {clip.name: clip for clip in clips}, settings
+        self.conf_drop_q = config["contacts"]["conf_drop_q"]
         self.human = body.load("cpu")
         theme = replace(LIGHT, up=settings["up"], hues=layers.HUES, accent=layers.ACCENT)
         self.viewer = Viewer(host="0.0.0.0", port=settings["port"], theme=theme, ground=False)
@@ -73,7 +76,8 @@ class App:
         with self.viewer.lock:
             self._remove(self.viewer.tags)
             self.info.content = f"loading **{clip.name}** …"
-            data = clips_module.read(clip, human_max_points=self.settings["human_max_points"])
+            data = clips_module.read(clip, human_max_points=self.settings["human_max_points"],
+                                     conf_drop_q=self.conf_drop_q)
             source = self.source if self.source in data.sources else (data.written or data.sources or (None,))[-1]
             bodies = self._bodies(clip, data, source)
             self.data, self.source = data, source
@@ -181,9 +185,10 @@ def opening_azimuth(data: clips_module.ClipData, bodies: list[layers.Placed], up
     return math.atan2(float(away @ np.cross(up, side)), float(away @ side))
 
 
-def serve(clips: list[paths.Clip], settings: dict, *, record: Path | None = None) -> None:
-    """Serve ``clips`` until interrupted, or write the first one to ``record`` and return."""
-    app = App(clips, settings)
+def serve(clips: list[paths.Clip], config: dict, *, record: Path | None = None) -> None:
+    """Serve ``clips`` as the loaded ``config`` says until interrupted, or write the first one to ``record`` and
+    return."""
+    app = App(clips, config)
     if record is not None:
         log.info("wrote %s", app.record(record))
         return

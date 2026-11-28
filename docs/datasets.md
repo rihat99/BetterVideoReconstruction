@@ -32,11 +32,12 @@ uv run python scripts/compare_runs.py <root a> <root b> [--clips a,b] [--annotat
 It reads `kinematic_1`, `contacts_1`, `kinematic_2`, `contacts_2` and `kindyn_1` of every clip present in both roots
 and prints, per clip and pooled: body-joint distance in mm, root orientation, each side's root acceleration, label
 agreement and F1 between the two, each side's F1 against the annotations, and for `kindyn_1` the force difference
-in body weights, support, root residual and force confidence. It reads the files with numpy and the poses with the
-SMPL-X model file, so it compares runs of any two versions of the code; contact frames are matched by name (`head`
-read as `head_top`). Support and root residual are each side's own, over the frames where its inverse dynamics count
-by today's rule (stencil tracked, person labelled): a person without contact labels has none. One clip takes about
-8 s on the CPU.
+in body weights, support, root residual and force confidence. It reads the files through `bvr.files.load_npz`, which
+reads trees of every version (an old tree's `head` as `head_top`), and poses both sides with the pipeline's body
+(`bvr.body`), so it compares runs of any two versions of the code; contact frames are matched by name. Support and
+root residual are each side's own, over the frames where its inverse dynamics count by today's rule (stencil tracked,
+person labelled): a person without contact labels has none. The 13 example clips take about 10 s on the CPU, most of
+it loading torch and the body.
 
 ## The force rigs
 
@@ -87,6 +88,6 @@ untouched) or into the corpus's feature tree. Both write the files PACT's loader
 uv run pytest bvr_datasets -q
 ```
 
-36 tests on the CPU in about 10 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
+38 tests on the CPU in about 10 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
 raw trials of LabValidation and fail where the data root does not hold them, as a test of a body fails without the
 body models: nothing skips.

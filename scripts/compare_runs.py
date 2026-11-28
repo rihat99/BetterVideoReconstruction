@@ -1,15 +1,14 @@
 """Compare two BVR run roots clip by clip and pooled: pose, root, contacts, forces, confidence.
 
     uv run python scripts/compare_runs.py <root_a> <root_b> [--clips a,b] [--dir-a human_optim]
-        [--dir-b human_optim] [--annotations <dir of <clip>.npz>] [--model <SMPLX_NEUTRAL.npz>] [--json out.json]
+        [--dir-b human_optim] [--annotations <dir of <clip>.npz>] [--json out.json]
 
 Reads ``<root>/<clip>/<dir>/{kinematic_1,contacts_1,kinematic_2,contacts_2,kindyn_1}.npz`` on both
-sides (default: every clip present in both roots), so it compares a run of today's code with a run
-of any earlier code. It reads the files with numpy, not through ``bvr.files``, and joint positions come
-from a small SMPL-X forward kinematics read straight from the model file
-(``$BETTERHUMAN_MODELS_DIR/smplx/SMPLX_NEUTRAL.npz``), checked against ``kindyn_1.npz``'s
+sides (default: every clip present in both roots) through ``bvr.files.load_npz``, which reads trees of
+any version, so it compares a run of today's code with a run of any earlier code. Joint positions come
+from posing each side with the pipeline's body (``bvr.body``), checked against ``kindyn_1.npz``'s
 ``joints_world``. People are matched by ``object_ids``,
-contact frames by name (``head`` read as ``head_top``), frames over ``valid_mask`` on both sides.
+contact frames by name, frames over ``valid_mask`` on both sides.
 
 Per body file: body-joint (22) position error in mm, all 52 joints, pelvis mm, root orientation
 degrees, and each side's mean root acceleration (m/s^2, over neighbouring frames at every frame rate: a
@@ -18,7 +17,7 @@ Per contact labelling (``frame_contact`` of contacts_1, contacts_2, kindyn_1): c
 F1 between the two label sets, and each side's F1 against the manual annotations where they
 exist (scored by ``bvr_datasets/examples/score_frame_contacts.py``: hands, feet/ankles, knees; pooled
 TP/FP/FN).
-kindyn_1 forces in body weights (each side divided by its own ``total_mass * 9.81``): per-frame
+kindyn_1 forces in body weights (each side divided by its own ``total_mass * dynamics.GRAVITY``): per-frame
 force vector error on entries loaded on either side, total support |sum f| per frame, root
 residual |base_wrench[:3]|, and force confidence. Support and residual are each side's own, over the frames where
 its inverse dynamics count by today's rule (``bvr.terms.dynamics.counted_rows`` of its ``valid_mask`` and labels);
@@ -28,68 +27,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 
+import better_human as bh
 import numpy as np
 import torch
+from better_robot.lie import so3
 
-from bvr import paths
+from bvr import body, files, paths
 from bvr.terms import dynamics, motion
 from bvr_datasets.examples import score_frame_contacts
 
-GRAVITY = 9.81                      # bvr kindyn's gravity magnitude
+#: The files compared, with their format.
+FORMATS = {"kinematic_1": "bvr-kinematics", "contacts_1": "bvr-contacts", "kinematic_2": "bvr-kinematics",
+           "contacts_2": "bvr-contacts", "kindyn_1": "bvr-kindyn"}
 BODY_FILES = ("kinematic_1", "kinematic_2", "kindyn_1")
 LABEL_FILES = ("contacts_1", "contacts_2", "kindyn_1")
-SMPLX_52 = [*range(22), *range(25, 55)]      # SMPL-X joints without jaw and eyes = BVR's 52
-FRAME_ALIASES = {"head": "head_top"}         # contact frame renamed in BetterHuman dev
-
-
-class Skeleton:
-    """SMPL-X rest joints from betas, and forward kinematics of BVR's ``q (..., 211)``."""
-
-    def __init__(self, model_path: Path):
-        with np.load(model_path) as model:
-            regressor = model["J_regressor"][SMPLX_52].astype(np.float64)              # (52, V)
-            self.rest = regressor @ model["v_template"].astype(np.float64)             # (52, 3)
-            self.shape = np.einsum("jv,vck->jck", regressor, model["shapedirs"][:, :, :10])  # (52,3,10)
-
-    def joints(self, q: np.ndarray, betas: np.ndarray, parents: np.ndarray) -> np.ndarray:
-        """World joint positions ``(P, N, 52, 3)`` of ``q (P, N, 211)`` with ``betas (P, 10)``.
-
-        ``q`` = pelvis position, root quaternion, then 51 parent-local quaternions, all
-        quaternions scalar-last (BetterRobot's layout).
-        """
-        rest = self.rest[None] + np.einsum("jck,pk->pjc", self.shape, betas.astype(np.float64))  # (P,52,3)
-        quats = np.concatenate([q[..., 3:7], q[..., 7:]], axis=-1).reshape(*q.shape[:2], 52, 4)
-        rot = _quat_to_matrix(quats.astype(np.float64))                                # (P,N,52,3,3)
-        world_r = np.empty_like(rot)
-        world_p = np.empty((*q.shape[:2], 52, 3))
-        world_r[:, :, 0], world_p[:, :, 0] = rot[:, :, 0], q[..., :3]
-        for j in range(1, 52):
-            parent = int(parents[j])
-            offset = rest[:, j] - rest[:, parent]                                      # (P, 3)
-            world_r[:, :, j] = world_r[:, :, parent] @ rot[:, :, j]
-            world_p[:, :, j] = world_p[:, :, parent] + np.einsum("pnab,pb->pna", world_r[:, :, parent], offset)
-        return world_p
-
-
-def _quat_to_matrix(q: np.ndarray) -> np.ndarray:
-    q = q / np.linalg.norm(q, axis=-1, keepdims=True).clip(1e-12)
-    x, y, z, w = np.moveaxis(q, -1, 0)
-    return np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
-                     2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
-                     2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1
-                    ).reshape(*q.shape[:-1], 3, 3)
-
-
-def _quat_angle_deg(qa: np.ndarray, qb: np.ndarray) -> np.ndarray:
-    """Rotation angle between quaternions ``(..., 4)``, sign-invariant, degrees."""
-    qa = qa / np.linalg.norm(qa, axis=-1, keepdims=True).clip(1e-12)
-    qb = qb / np.linalg.norm(qb, axis=-1, keepdims=True).clip(1e-12)
-    sign = np.where((qa * qb).sum(-1, keepdims=True) < 0, -1.0, 1.0)
-    return np.degrees(4.0 * np.arctan2(np.linalg.norm(qa - sign * qb, axis=-1),
-                                       np.linalg.norm(qa + sign * qb, axis=-1)))
 
 
 def _stats(x: np.ndarray) -> dict:
@@ -105,21 +58,10 @@ def _f1(tp: int, fp: int, fn: int) -> float | None:
     return None if tp + fp + fn == 0 else 2 * tp / (2 * tp + fp + fn)
 
 
-def _load(path: Path) -> dict | None:
-    if not path.exists():
-        return None
-    with np.load(path) as z:
-        return {k: z[k] for k in z.files}
-
-
 def _people(a: dict, b: dict) -> tuple[list[int], list[int]]:
     ids_a, ids_b = [int(o) for o in a["object_ids"]], [int(o) for o in b["object_ids"]]
     common = [o for o in ids_a if o in ids_b]
     return [ids_a.index(o) for o in common], [ids_b.index(o) for o in common]
-
-
-def _frame_names(d: dict, key: str = "contact_frame_names") -> list[str]:
-    return [FRAME_ALIASES.get(str(n), str(n)) for n in d[key]]
 
 
 def _root_acc(joints: np.ndarray, valid: np.ndarray, fps: float) -> np.ndarray:
@@ -130,7 +72,14 @@ def _root_acc(joints: np.ndarray, valid: np.ndarray, fps: float) -> np.ndarray:
     return acc[ok]
 
 
-def compare_body(a: dict, b: dict, skeleton: Skeleton) -> tuple[dict, dict]:
+def _joints(human: bh.HumanModel, d: dict, people: list[int]) -> np.ndarray:
+    """World joint positions ``(P', N, 52, 3)``, float64, of the ``people`` of a body file."""
+    with torch.no_grad():
+        state = body.bake(human, torch.as_tensor(d["betas"][people])).forward(torch.as_tensor(d["q"][people]))
+    return state.joint_translations.double().numpy()
+
+
+def compare_body(a: dict, b: dict, human: bh.HumanModel) -> tuple[dict, dict]:
     """Pose differences of one body file; returns (record, raw arrays for pooling)."""
     ia, ib = _people(a, b)
     if a["q"].shape[1] != b["q"].shape[1]:
@@ -139,10 +88,10 @@ def compare_body(a: dict, b: dict, skeleton: Skeleton) -> tuple[dict, dict]:
     if names_a != names_b:
         return {"error": "joint names differ"}, {}
     valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)          # (P', N)
-    ja = skeleton.joints(a["q"][ia], a["betas"][ia], a["parents"])
-    jb = skeleton.joints(b["q"][ib], b["betas"][ib], b["parents"])
+    ja, jb = _joints(human, a, ia), _joints(human, b, ib)
     err = np.linalg.norm(ja - jb, axis=-1)[valid] * 1e3                                    # (M, 52) mm
-    root = _quat_angle_deg(a["q"][ia][..., 3:7].astype(np.float64), b["q"][ib][..., 3:7].astype(np.float64))[valid]
+    qa, qb = (torch.as_tensor(d["q"][people][..., 3:7], dtype=torch.float64) for d, people in ((a, ia), (b, ib)))
+    root = torch.rad2deg(so3.log(so3.compose(so3.inverse(qa), qb)).norm(dim=-1)).numpy()[valid]
     raw = {"body_mm": err[:, :22], "all_mm": err, "pelvis_mm": err[:, 0], "root_deg": root,
            "acc_a": _root_acc(ja, valid, float(a["fps"])), "acc_b": _root_acc(jb, valid, float(b["fps"]))}
     record = {"people": len(ia), "frames": int(valid.sum()), "fps_a": float(a["fps"]), "fps_b": float(b["fps"]),
@@ -157,7 +106,7 @@ def compare_labels(a: dict, b: dict, annotation: dict | None) -> tuple[dict, dic
     ia, ib = _people(a, b)
     if a["frame_contact"].shape[1] != b["frame_contact"].shape[1]:
         return {"error": "frame count differs"}, {}
-    names_a, names_b = _frame_names(a), _frame_names(b)
+    names_a, names_b = ([str(name) for name in d["contact_frame_names"]] for d in (a, b))
     common = [n for n in names_a if n in names_b]
     ca, cb = [names_a.index(n) for n in common], [names_b.index(n) for n in common]
     valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)
@@ -189,13 +138,13 @@ def _counted(d: dict) -> np.ndarray:
 
 def compare_forces(a: dict, b: dict) -> tuple[dict, dict]:
     ia, ib = _people(a, b)
-    names_a, names_b = _frame_names(a), _frame_names(b)
+    names_a, names_b = ([str(name) for name in d["contact_frame_names"]] for d in (a, b))
     common = [n for n in names_a if n in names_b]
     ca, cb = [names_a.index(n) for n in common], [names_b.index(n) for n in common]
     valid = a["valid_mask"][ia].astype(bool) & b["valid_mask"][ib].astype(bool)
     counted_a, counted_b = _counted(a)[ia][valid], _counted(b)[ib][valid]               # (M,)
-    bw_a = (a["total_mass"][ia].astype(np.float64) * GRAVITY)[:, None, None, None]
-    bw_b = (b["total_mass"][ib].astype(np.float64) * GRAVITY)[:, None, None, None]
+    bw_a = (a["total_mass"][ia].astype(np.float64) * dynamics.GRAVITY)[:, None, None, None]
+    bw_b = (b["total_mass"][ib].astype(np.float64) * dynamics.GRAVITY)[:, None, None, None]
     fa = (a["frame_forces"][ia][:, :, ca] / bw_a)[valid]                               # (M, F, 3) in BW
     fb = (b["frame_forces"][ib][:, :, cb] / bw_b)[valid]
     loaded = (np.linalg.norm(fa, axis=-1) > 1e-6) | (np.linalg.norm(fb, axis=-1) > 1e-6)
@@ -241,7 +190,6 @@ def main() -> None:
     parser.add_argument("--dir-a", default="human_optim")
     parser.add_argument("--dir-b", default="human_optim")
     parser.add_argument("--annotations", type=Path, help="default: <data root>/examples/data")
-    parser.add_argument("--model", type=Path, help="default: $BETTERHUMAN_MODELS_DIR/smplx/SMPLX_NEUTRAL.npz")
     parser.add_argument("--json", type=Path, default=None)
     args = parser.parse_args()
 
@@ -250,25 +198,26 @@ def main() -> None:
     else:
         clips = sorted(p.name for p in args.root_a.iterdir()
                        if (p / args.dir_a).is_dir() and (args.root_b / p.name / args.dir_b).is_dir())
-    skeleton = Skeleton(args.model or Path(os.environ["BETTERHUMAN_MODELS_DIR"]) / "smplx" / "SMPLX_NEUTRAL.npz")
+    human = body.load("cpu")
     report: dict = {"root_a": str(args.root_a), "root_b": str(args.root_b), "dir_a": args.dir_a,
                     "dir_b": args.dir_b, "clips": {}, "pooled": {}}
     raws: dict[str, list[dict]] = {}
     annotations = args.annotations or paths.data_root() / "examples" / "data"
     for clip in clips:
         ann_path = annotations / f"{clip}.npz"
-        annotation = _load(ann_path)
-        files = {name: (_load(args.root_a / clip / args.dir_a / f"{name}.npz"),
-                        _load(args.root_b / clip / args.dir_b / f"{name}.npz"))
-                 for name in ("kinematic_1", "contacts_1", "kinematic_2", "contacts_2", "kindyn_1")}
+        annotation = dict(np.load(ann_path)) if ann_path.exists() else None
+        loaded = {name: [files.load_npz(path, format) if path.exists() else None
+                         for path in (args.root_a / clip / args.dir_a / f"{name}.npz",
+                                      args.root_b / clip / args.dir_b / f"{name}.npz")]
+                  for name, format in FORMATS.items()}
         out: dict = {}
-        for name, (a, b) in files.items():
+        for name, (a, b) in loaded.items():
             if a is None or b is None:
                 out[name] = {"missing": [s for s, d in (("a", a), ("b", b)) if d is None]}
                 continue
             out[name] = {}
             if name in BODY_FILES:
-                out[name]["pose"], raw = compare_body(a, b, skeleton)
+                out[name]["pose"], raw = compare_body(a, b, human)
                 raws.setdefault(f"{name}.pose", []).append(raw)
             if name in LABEL_FILES:
                 out[name]["labels"], raw = compare_labels(a, b, annotation)

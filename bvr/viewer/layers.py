@@ -44,10 +44,10 @@ HIDDEN = ("human_points", "contact_frames")
 #: How the contact forces are drawn: summed at the joint their contact frames hang on, or one per contact frame.
 FORCE_DISPLAYS = ("per joint", "per contact frame")
 
-#: The people's colours in order: the light blue, then the salmon, green, lilac and gold of the viewer before the rebuild.
+#: The people's colours in order: light blue, salmon, green, lilac and gold.
 HUES = tuple((red / 255, green / 255, blue / 255) for red, green, blue in
              ((166, 189, 219), (242, 153, 102), (153, 217, 140), (204, 166, 224), (242, 217, 115)))
-ACCENT = (31 / 255, 58 / 255, 104 / 255)  # the sidebar's navy (#1f3a68), as before the rebuild
+ACCENT = (31 / 255, 58 / 255, 104 / 255)  # the sidebar's navy (#1f3a68)
 BODY_OPACITY = 0.7                       # see-through, so the skeleton and the contact frames show
 FORCE_SCALE, TORQUE_SCALE = 1.5e-3, 4.8e-3   # metres per newton and per newton-metre
 FRAME_RADIUS, NORMAL_LENGTH = 0.012, 0.06
@@ -122,8 +122,8 @@ def body_layers(bodies: Bodies, human: bh.HumanModel, theme: Theme, *, opacity: 
     hung = [human.model.frame_parent_joint_ids[frame] - 1 for frame in human.contact_frames.frame_ids]
     forces, per_joint = bodies.forces, force_display == FORCE_DISPLAYS[0]
     if forces is not None and per_joint:
-        # Per joint, as the viewer before the rebuild drew them: each frame's force summed at the joint it hangs on,
-        # a finger's at its wrist, so a gripping hand gets one arrow.
+        # Per joint: each frame's force summed at the joint it hangs on, a finger's at its wrist, so a gripping hand
+        # gets one arrow.
         summed_at = []
         for joint in hung:
             while any(finger in human.spec.joint_names[joint] for finger in FINGERS):

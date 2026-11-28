@@ -32,8 +32,6 @@ SOURCES = {
     "kinematics_2": (paths.KINEMATIC_2, "bvr-kinematics", paths.CONTACTS_2),
     "kindyn_1": (paths.KINDYN_1, "bvr-kindyn", paths.KINDYN_1),
 }
-#: Share of the least confident scene points left out: the share the contact stages leave out of their cloud.
-SCENE_CONFIDENCE_DROP = 0.1
 
 
 @dataclass(frozen=True)
@@ -70,8 +68,9 @@ class Bodies:
     torques: np.ndarray | None       #: (P, T, 159) generalised forces; the first six are the root's residual wrench
 
 
-def read(clip: paths.Clip, *, human_max_points: int) -> ClipData:
-    """Read ``clip``; ``human_max_points`` caps the depth points per frame and person (0 keeps all)."""
+def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> ClipData:
+    """Read ``clip``; ``human_max_points`` caps the depth points per frame and person (0 keeps all), and the least
+    confident ``conf_drop_q`` of the scene's points are left out."""
     transform = files.load_npz(clip.find(paths.TRANSFORM), "bvr-transform")
     frames = len(transform["extrinsics"])
 
@@ -79,7 +78,7 @@ def read(clip: paths.Clip, *, human_max_points: int) -> ClipData:
     scene = human = spacing = None
     if clip.find(paths.SCENE).exists():
         stored = files.load_npz(clip.find(paths.SCENE), "bvr-scene")
-        kept = stored["confidence"] >= np.quantile(stored["confidence"], SCENE_CONFIDENCE_DROP)
+        kept = stored["confidence"] >= np.quantile(stored["confidence"], conf_drop_q)
         scene = stored["points"][kept], stored["colors"][kept]
         spacing = float(stored["voxel_size"]) if "voxel_size" in stored else None
     if clip.find(paths.HUMAN).exists():

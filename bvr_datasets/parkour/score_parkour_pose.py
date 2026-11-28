@@ -34,7 +34,7 @@ import numpy as np
 import torch
 
 from bvr import body, files, paths
-from bvr_datasets.parkour.paths import PARKOUR
+from bvr_datasets.paths import PARKOUR
 
 #: Each Parkour joint and the SMPL-X joint standing in for it. ``toes`` is the
 #: ball of the foot (SMPL-X calls it ``*_foot``); ``fingers`` is the middle
