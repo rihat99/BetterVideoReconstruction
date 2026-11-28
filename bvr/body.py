@@ -6,7 +6,8 @@ A body is three BetterHuman objects: the ``HumanModel`` (:func:`load`, once per 
 person and frame, the root pose in the world (translation, quaternion) and 51 joint quaternions.
 A contact frame is a named point of the skin whose z axis is the outward normal there; contacts
 are detected, labelled and loaded on these frames. This module adds what BetterHuman leaves to
-the pipeline: the contact frames of a state, the step from a camera to the world, and the body file.
+the pipeline: the contact frames of a state, the step from a camera to the world, a converter's
+classic fields as a trajectory in the world, and the body file.
 """
 from __future__ import annotations
 
