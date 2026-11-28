@@ -1,6 +1,6 @@
 """The viewer of a run: a BetterRobot ``Viewer`` that shows the clips of a run one at a time.
 
-The sidebar holds, in the order of the viewer before the rebuild, the clip (a pager over the run's clips), the
+The sidebar holds, in this order, the clip (a pager over the run's clips), the
 Timeline (a Play/Pause button, step, speed), the Images (the video, in step with the timeline), the body source
 (converter, pre-fit, the two kinematic fits and the dynamics fit, each when the clip holds it, whether a dynamics
 body's joint torque sizes the joint spheres instead of colouring them, and whether the contact forces are drawn per
