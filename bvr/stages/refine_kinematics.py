@@ -54,8 +54,7 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     evidence = fit.Evidence(clip, human, config, start)
     options, tracked = config["stages"]["kinematics_1"], start["valid_mask"].astype(bool)
     betas, q = body.from_classic(human, start, tracked, evidence.cameras[0])
-    # Baked before the fit: the same bake on the GPU after it returned root offsets 3 mm off, inputs unchanged, on the
-    # two-person example 3DAgLpPXVCs_0132 (cause not found; repeating the bake's operations there gave the right ones).
+    # Either bake order is right: BetterHuman's bake avoids torch 2.13's out-of-bounds CUDA index_add_ (pytorch#203889).
     identity = body.bake(human, betas)
     q = smooth_fingers(q, tracked, options["finger_smooth_s"] * evidence.time.fps)
     drift = torch.full((*tracked.shape, len(human.contact_frames.names)), torch.nan, device=q.device)
