@@ -54,6 +54,9 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     evidence = fit.Evidence(clip, human, config, start)
     options, tracked = config["stages"]["kinematics_1"], start["valid_mask"].astype(bool)
     betas, q = body.from_classic(human, start, tracked, evidence.cameras[0])
+    # Baked before the fit: the same bake on the GPU after it returned root offsets 3 mm off, inputs unchanged, on the
+    # two-person example 3DAgLpPXVCs_0132 (cause not found; repeating the bake's operations there gave the right ones).
+    identity = body.bake(human, betas)
     q = smooth_fingers(q, tracked, options["finger_smooth_s"] * evidence.time.fps)
     drift = torch.full((*tracked.shape, len(human.contact_frames.names)), torch.nan, device=q.device)
     labels = torch.zeros_like(drift, dtype=torch.bool)
@@ -77,7 +80,7 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         ], x=placed.x)
         q[evidence.people] = objective.posed(fitted, result.x["q"]).q
 
-    body.save(clip.path(paths.KINEMATIC_1), "bvr-kinematics", body.bake(human, betas), q, **evidence.header(start),
+    body.save(clip.path(paths.KINEMATIC_1), "bvr-kinematics", identity, q, **evidence.header(start),
               drift_pre=drift.cpu().numpy(), auto_labels=np.where(labels.cpu().numpy(), 1, -1).astype(np.int8))
 
 
