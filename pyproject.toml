@@ -77,8 +77,17 @@ build-backend = "setuptools.build_meta"
 include = ["bvr*", "bvr_datasets*"]
 
 [tool.pytest.ini_options]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
 testpaths = ["tests"]
 pythonpath = ["."]
+xfail_strict = true
+empty_parameter_set_mark = "fail_at_collect"
+filterwarnings = [
+    "error",
+    # anyio 4.13's pytest plugin (anyio comes with httpx, through huggingface-hub) imports pytest's renamed CallSpec2
+    # when pytest loads it; no code here uses either.
+    "ignore:_pytest.python.CallSpec2 has been renamed to CallSpec:pytest.PytestRemovedIn10Warning",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu129"
