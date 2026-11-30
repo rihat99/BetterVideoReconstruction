@@ -10,12 +10,14 @@ shape. A climber's shape is the mean over the trials given, written to ``<run>/_
         --config bvr_datasets/peter/gt/gt.toml --clips a_00_01_part3,a_16_01_part2,a_32_01_part3
 
 ``--source``, ``--save-dir`` and ``--upstream`` are those of ``fit_multiview``, which then reads the shapes.
+The measurements of climber ``a`` are below; those of any other climber are private and are read from ``LOCAL``.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import tomllib
 from pathlib import Path
 
 import better_human as bh
@@ -31,8 +33,10 @@ from bvr_datasets.peter.gt.fit_multiview import Trial, placed
 
 log = logging.getLogger(__name__)
 
-#: The two climbers, by the first letter of a trial's name: height (m) and mass (kg), as measured.
-CLIMBERS = {"a": (1.80, 72.5), "b": (1.60, 48.0)}
+#: The public climber, by the first letter of a trial's name: height (m) and mass (kg), as measured.
+CLIMBERS = {"a": (1.80, 72.5)}
+#: The other climbers' measurements, private: a file git ignores, one table per climber (see :func:`measured`).
+LOCAL = Path(__file__).with_name("climbers.local.toml")
 #: What a squared metre of height and a squared kilogram of mass cost (1 cm costs 10, 1 kg costs 1), and a squared
 #: unit of distance from the converter's shape.
 WEIGHTS = {"shape_height": 1e5, "shape_mass": 1.0, "shape_prior": 0.1}
@@ -49,10 +53,23 @@ def mass(identity: bh.Identity) -> torch.Tensor:
     return dynamics.weight(identity) / dynamics.GRAVITY
 
 
-def fitted(trial: Trial) -> torch.Tensor:
-    """The shape ``(10,)`` of the trial's climber."""
+def measured(climber: str) -> tuple[float, float]:
+    """The height (m) and mass (kg) of ``climber``: from ``CLIMBERS``, else from the table ``[<climber>]`` of
+    ``LOCAL`` with exactly the keys ``height_m`` and ``mass_kg``. Raises ``LookupError`` naming the file without it."""
+    if climber in CLIMBERS:
+        return CLIMBERS[climber]
+    table = tomllib.loads(LOCAL.read_text()).get(climber) if LOCAL.exists() else None
+    if table is None or set(table) != {"height_m", "mass_kg"}:
+        raise LookupError(
+            f"climber {climber!r} has no measured height and mass: write them to {LOCAL} (git ignores it) as\n"
+            f"[{climber}]\nheight_m = <metres>\nmass_kg = <kilograms>"
+        )
+    return float(table["height_m"]), float(table["mass_kg"])
+
+
+def fitted(trial: Trial, tall: float, heavy: float) -> torch.Tensor:
+    """The shape ``(10,)`` of the trial's climber, of height ``tall`` (m) and mass ``heavy`` (kg)."""
     human, config = trial.human, trial.config
-    tall, heavy = CLIMBERS[trial.clip.name[0]]
     seen = torch.stack([view.tracked.sum() for view in trial.views])
     converted = torch.stack([view.estimate.identity.values["betas"][0, 0] for view in trial.views])
     converted = (converted * seen[:, None]).sum(dim=0, keepdim=True) / seen.sum()
@@ -103,10 +120,11 @@ def main() -> None:
     }
     if kept := [str(file) for file in files.values() if file.exists()]:
         parser.error(f"{', '.join(kept)} exist; a shape is fitted once (move the file away to fit it again)")
+    measures = {climber: measured(climber) for climber in files}
     shapes: dict[str, dict[str, torch.Tensor]] = {climber: {} for climber in files}
     for name in names:
         log.info("shape: %s", name)
-        shapes[name[0]][name] = fitted(Trial(clips[name], human, config))
+        shapes[name[0]][name] = fitted(Trial(clips[name], human, config), *measures[name[0]])
     for climber, trials in shapes.items():
         betas = torch.stack(list(trials.values())).mean(dim=0)
         identity = body.bake(human, betas[None])

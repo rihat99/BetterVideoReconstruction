@@ -78,7 +78,7 @@ confidence is low there.
 
 ## Output
 
-`human_optim/kindyn_1.npz`, format `bvr-kindyn`: a body file ([README](../README.md)) with `drift_pre` and
+`human_optim/kindyn_1.npz`, format `bvr-kindyn`: a body file ([the output tree](pipeline.md#the-output-tree)) with `drift_pre` and
 `auto_labels` passed on, and
 
 | key | holds |

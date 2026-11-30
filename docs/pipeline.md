@@ -26,13 +26,55 @@ The default chain, `[run].steps`, ends at `kinematics_1`; `--steps` runs any of 
 `sam3`, `vggt`, `sapiens`, `sam3d` and `gravity` each import their own third-party model, and only they do; code
 that needs VGGT on images other than a clip's frames calls `estimate_camera_vggt.model`. `fuse` and `scale` are in
 [`fusion.md`](fusion.md) and [`scale.md`](scale.md), the two kinematic steps in [`fitting.md`](fitting.md), the
-contact steps in [`contacts.md`](contacts.md), `kindyn_1` in [`forces.md`](forces.md). The README lists the files;
-the docstring of each stage module lists every array it writes.
+contact steps in [`contacts.md`](contacts.md), `kindyn_1` in [`forces.md`](forces.md). The output tree below lists
+the files; the docstring of each stage module lists every array it writes.
 
 Every step is multi-person: from `sapiens` on, arrays are `(P, N, ...)` with `object_ids (P,)`, the SAM 3 objects,
 and `valid_mask (P, N)`. The body is BetterHuman's neutral SMPL-X with 10 shape coefficients
 and 35 contact frames (`bvr.body`): named points of the skin whose z axis is the outward normal there. A person
 without a tracked frame or without keypoints is written to the body files as they came, not fitted.
+
+## The output tree
+
+Frame `k` of every file is the `k`-th decoded frame of the video. People are stacked first, frames second,
+`(P, N, ...)`, with `object_ids (P,)` and `valid_mask (P, N)` (the frames a person is tracked on). Lengths are in
+metres, forces in newtons, rotations as quaternions `[qx, qy, qz, qw]`. Every npz names its `format` and
+`format_version` (`bvr.files.FORMATS`), and the docstring of the stage module that writes it lists every array.
+
+```text
+<save-dir>/<clip>/
+  sam3/bboxes.npz           bboxes_per_obj (P, N, 4) in pixels, object_ids, labels, the video size
+  sam3/<id>/frame_*.png     each person's mask per frame; mask_overlay.mp4 beside them
+  vggt/camera.npz           a camera per frame: extrinsics, intrinsics, up to scale
+  vggt/depth/frame_*.npz    depth and its confidence per frame
+  sapiens/pose.npz          keypoints (P, N, 308, 2) in pixels (Goliath-308), keypoint_scores; overlay/pose.mp4
+  sam3d/params.npz          the MHR body per person and frame: mhr_model_params (204), shape_params (45), pred_cam_t
+  sam3d/overlay.mp4         the fitted bodies over the video
+  sam3d/smplx_params.npz    SMPL-X fitted to each MHR body: betas (10), poses, transl in the camera frame, fit_error
+  geometry/fused/           the point clouds up to scale (transform.npz, scene.npz, human.npz)
+  geometry/transform.npz    metric cameras: extrinsics (T, 4, 4) camera from world, intrinsics_px_orig, fps
+  geometry/scene.npz        the static scene: points (M, 3), colors, confidence, normals
+  geometry/human.npz        each person's depth points per frame: points, frame_id, obj_id
+  geometry/scale.npz        the metric factor, its per-frame readings, smear_median
+  geometry/prefit.npz       the bodies the scale step seated on their depth (SMPL-X, camera frame)
+  geocalib/gravity.npz      gravity_world (3,), source (geocalib, ground or fallback_down), the floor plane
+  human_optim/kinematic_1.npz   body file: q (P, N, 211) in the world, the classic SMPL-X fields, drift_pre
+  human_optim/contacts_1.npz    frame_contact (P, N, 35), each witness's labels, label confidence, quality_flag
+  human_optim/kinematic_2.npz   body file: the bodies seated on the contacts of contacts_1
+  human_optim/contacts_2.npz    as contacts_1, read on kinematic_2
+  human_optim/kindyn_1.npz      body file with frame_forces (P, N, 35, 3), joint_torques, base_wrench,
+                                total_mass, gravity_world, force_confidence (P, N)
+  manifests/<step>.json     written last: status, config, code, environment, inputs and outputs with checksums
+  logs/<step>.log           the step's debug log
+<save-dir>/_trash/          what a rerun replaced, per clip and step; nothing is deleted
+<save-dir>/_runs/           the uncommitted diff of the code that ran, once per code state
+```
+
+A body file holds `q (P, N, 211)`: per person and frame the root pose `[tx, ty, tz, qx, qy, qz, qw]` in the world
+and 51 joint quaternions, which BetterHuman poses; beside it the same bodies as the classic SMPL-X fields (`betas`,
+`global_orient`, `body_pose`, `left_hand_pose`, `right_hand_pose`, `transl`), `joint_names`, `parents` and
+`contact_frame_names`. `bvr.files.load_npz` also reads trees written before the files carried a `format`, which call
+the contact frame `head_top` by the name `head`.
 
 ## How a run works
 
@@ -70,6 +112,7 @@ without a tracked frame or without keypoints is written to the body files as the
   ```
 
 - `--shard i/n` takes every n-th clip from the i-th, so n runs on n GPUs fill one root.
+- `--dry-run` logs the command of each step and runs nothing.
 - A step alone is `python -m bvr.stages.<module> --source <videos> --save-dir <root>` with the same `--config`,
   `--upstream` and `--skip-existing`, `--clips a,b` for some clips, and `--step` for the two modules that serve two
   steps (`refine_kinematics`, `estimate_contacts`).

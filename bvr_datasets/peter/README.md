@@ -1,8 +1,9 @@
-# peter — the climbing force rigs
+# peter: the climbing force rigs
 
 The "peter" demonstrator rigs, where contact is **measured**, not estimated: `campus_board` (a single-axis plate per limb),
 `climb_wall_2` and `climb_wall_3` (an inclined wall with a 3-axis force board under each limb's hold, ~99 Hz; climb_wall_3 is
 the 2026-09 session: two climbers, wall at 0 / 16 / 32 deg), two or three synchronized static cameras. See `board_contacts.md`.
+climb_wall_3 is the ForceWall benchmark of PACT, which publishes the trials of climber `a`.
 
 - **Where:** `<data root>/peter/<rig>/<clip>/{cam_left,cam_right,cam_3}.mp4` + `forces.npz` (`bvr_datasets/paths.py: PETER`); the stored
   single-view runs in `peter/out_<rig>_single/<clip>/`, the climb_wall_3 ground truth in `peter/climb_wall_3_gt/`.
@@ -29,7 +30,9 @@ the 2026-09 session: two climbers, wall at 0 / 16 / 32 deg), two or three synchr
   three cameras, the boards' contact labels and the wall's plane, and pulls each limb's solved force to its board; it reads
   the trees as the upstream and writes `<run>/<trial>/human_optim/`. `gt/shape.py` first fits one shape per climber to
   their measured height and mass, from the trials given (three of each, one per wall angle); a run without shapes of its own
-  reads the upstream's `_shapes/`.
+  reads the upstream's `_shapes/`. Climber `a`'s measurements are in `gt/shape.py`. Climber `b`'s are private: they are
+  read from `gt/climbers.local.toml`, which git ignores (a table `[b]` with `height_m` and `mass_kg`), and without it
+  the script stops before any fit and names the file.
   ```bash
   T=<data root>/peter/climb_wall_3_gt/human
   mkdir -p <videos> && for c in $T/[ab]_*/; do ln -s "${c}views/cam_left/video.mp4" "<videos>/$(basename $c).mp4"; done
