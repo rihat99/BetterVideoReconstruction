@@ -9,9 +9,9 @@ under `$BVR_DATA_ROOT`, and the commands. Run every command from the repository 
 | `examples/` | the short annotated climbing clips, `examples/data/<clip>.mp4` with a manual contact annotation `<clip>.npz` | scores a run's contact labels against the annotations |
 | `bedlam2/` | BEDLAM2 synthetic renders with exact SMPL-X ground truth | imports the scenes; labels masks, floor contacts and frozen-pose forces from the ground truth (PACT's BEDLAM2 labels) |
 | `climbingvideos/` | the ClimbingVideos scene corpus PACT trains on | runs any steps of the chain over the corpus; fits `[contact_confidence]`; assigns the train and test split |
-| `peter/` | the climbing force rigs, a force board under each limb's hold | the recipe of the static-camera rigs; reads measured contacts from the boards; scores estimated against measured; the three-camera ground truth of climb_wall_3 |
-| `parkour/` | LAAS Parkour: floor plates and an instrumented bar | imports the clips and forces; scores pose (Procrustes MPJPE) and forces, through the peter recipe |
-| `opencap/` | OpenCap LabValidation: two floor force plates, motion capture | imports and synchronises the trials; scores ground reaction forces against the plates, through the peter recipe |
+| `peter/` | the climbing force rigs, a force board under each limb's hold; `climb_wall_3` is PACT's ForceWall benchmark | the recipe of the static-camera rigs; reads measured contacts from the boards; scores estimated against measured; the three-camera ground truth of climb_wall_3 |
+| `parkour/` | LAAS Parkour: floor plates and an instrumented bar | imports the clips and forces; scores pose (Procrustes MPJPE) and forces, through the force-rig recipe |
+| `opencap/` | OpenCap LabValidation: two floor force plates, motion capture | imports and synchronises the trials; scores ground reaction forces against the plates, through the force-rig recipe |
 
 ## Scoring contacts on the example clips
 
@@ -41,13 +41,13 @@ it loading torch and the body.
 
 ## The force rigs
 
-The peter rigs, Parkour and OpenCap share one recipe: a static camera, one person, a body whose contact frames are
-on the hands and feet only. `scripts/pipeline.py` runs the model steps with `bvr_datasets/peter/configs/peter.toml`
-(OpenCap: `bvr_datasets/opencap/configs/opencap.toml`), and `python -m bvr_datasets.peter.chain` runs the human steps
-on that body. With `--measured` the chain reads the contact labels from the force sensors instead and writes them to a
-second run root beside the first (`bvr_datasets/peter/board_contacts.md`). These datasets keep one folder per clip,
-and a run names a clip by its video, so a run reads a folder of links `<clip>.mp4`; each README has the one-line loop
-that makes it.
+The climbing rigs of `peter/`, Parkour and OpenCap share one recipe: a static camera, one person, a body whose
+contact frames are on the hands and feet only. `scripts/pipeline.py` runs the model steps with
+`bvr_datasets/peter/configs/peter.toml` (OpenCap: `bvr_datasets/opencap/configs/opencap.toml`), and
+`python -m bvr_datasets.peter.chain` runs the human steps on that body. With `--measured` the chain reads the contact
+labels from the force sensors instead and writes them to a second run root beside the first
+(`bvr_datasets/peter/board_contacts.md`). These datasets keep one folder per clip, and a run names a clip by its
+video, so a run reads a folder of links `<clip>.mp4`; each README has the one-line loop that makes it.
 
 ## The ground truth of climb_wall_3
 
@@ -57,7 +57,9 @@ solvers as the pipeline and these differences: the keypoints and the SAM 3D Body
 one camera's stood, each camera weighing by how well its keypoints agree; the contact labels are the boards';
 nothing of the body may be behind the wall's plane; and in `kindyn_1` each limb's summed force is pulled to what its
 board measured. The climber's shape is frozen, one per climber: `python -m bvr_datasets.peter.gt.shape` fits it to
-their measured height and mass and the three cameras. The weights are the delta `bvr_datasets/peter/gt/gt.toml`.
+their measured height and mass and the three cameras. Climber `a`'s measurements are in the code. Climber `b`'s are
+private and come from `bvr_datasets/peter/gt/climbers.local.toml`, a file git ignores. The weights are the delta
+`bvr_datasets/peter/gt/gt.toml`.
 
 The run reads prepared trees (`peter/climb_wall_3_gt/human/<trial>/`: the calibrated cameras, each camera's model
 outputs, the wall's cloud and plane, gravity, the boards' forces) as its upstream and writes

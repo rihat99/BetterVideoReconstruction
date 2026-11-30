@@ -144,6 +144,8 @@ Never skip, xfail, loosen a tolerance or delete an assertion to get green; repor
   drawn: fresh keypoints that differ by 0.01 px moved `cam_3` by 0.8 and 2 degrees on two trials. The stored trees
   hold `cameras.npz` keys the port does not write, and nothing reads: a lag measurement that was printed, never
   applied (`frame_offset_measured`, `frame_offset_curves_px`, `frame_offset_lags`), and `cam3_pnp_px` (printed now).
+  Climber `b`'s height and mass are private: `gt/shape.py` reads them from `gt/climbers.local.toml`, which git
+  ignores, so a fresh clone or worktree lacks it and a `b_*` shape fit stops until the file is copied in.
 - BetterRobot and BetterHuman are git revisions pinned in `[tool.uv.sources]`; BetterHuman pins BetterRobot too, and
   uv refuses two different sources for it. To move a pin, move BetterHuman's first, then both here, in a commit of
   its own.

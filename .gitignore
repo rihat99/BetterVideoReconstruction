@@ -230,6 +230,8 @@ temp/
 /out_2/
 /peter/
 /scratch/
+# Private measurements of the climb_wall_3 climbers other than `a` (bvr_datasets/peter/gt/shape.py reads it).
+/bvr_datasets/peter/gt/climbers.local.toml
 
 # Large model files / outputs
 *.ckpt
