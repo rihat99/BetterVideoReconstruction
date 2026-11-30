@@ -258,6 +258,30 @@ def test_part_ranges_split_long_trials_evenly():
     assert all(b - a <= 900 for a, b in parts)
 
 
+def test_sync_offset_table_is_well_formed_and_a_missing_clip_raises(tmp_path: Path) -> None:
+    """Each entry is a clip name with an offset the joint scan can return; a clip with neither an entry
+    nor a ``sync.json`` of its own stops the import instead of reading the plates at offset 0."""
+    import re
+    import tomllib
+
+    from bvr_datasets.opencap.import_opencap import FPS, SYNC_OFFSETS, _sync_offset_s
+    from bvr_datasets.opencap.sync_opencap import MAX_SHIFT
+
+    offsets = tomllib.loads(SYNC_OFFSETS.read_text())
+    assert offsets
+    for clip, frames in offsets.items():
+        assert re.fullmatch(r"subject\d+_[A-Za-z]+\d+(p\d+)?_cam\d", clip), clip
+        assert isinstance(frames, float) and -MAX_SHIFT <= frames <= MAX_SHIFT, (clip, frames)
+
+    clip = tmp_path / "subject2_walking1_cam1"
+    assert _sync_offset_s(clip) == offsets[clip.name] / FPS
+    clip.mkdir()
+    (clip / "sync.json").write_text(json.dumps({"mocap_offset_frames": 3.0}))
+    assert _sync_offset_s(clip) == 3.0 / FPS, "a clip's own measurement wins over the table"
+    with pytest.raises(LookupError, match="sync_opencap.py"):
+        _sync_offset_s(tmp_path / "subject2_walking1_cam9")
+
+
 def _step_mot(step_s: float, seconds: float = 2.0):
     """A 2000 Hz plate file whose right plate loads to 700 N at ``step_s``."""
     from bvr_datasets.opencap.import_opencap import FORCE_FPS
