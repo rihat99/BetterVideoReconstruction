@@ -92,6 +92,7 @@ import pickle
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import cv2
@@ -121,6 +122,8 @@ OVERLAY_FRAMES = 120  # frames of marker_overlay.mp4 (covers the drop-jump landi
 #: tracked frame, so a subsampled camera track is not an option. 8 of the 153 Cam1 trials
 #: (the STSweakLegs ones and subject5's squats1, up to 1312 frames) are split.
 MAX_FRAMES = 900
+#: Each Cam1 clip's measured video-to-mocap offset in frames; its header says how it was measured.
+SYNC_OFFSETS = Path(__file__).with_name("sync_offsets.toml")
 
 
 # Mocap (OpenSim ground, Y up) -> the world the camera extrinsics live in.
@@ -380,11 +383,20 @@ def _overlay(video: Path, out_path: Path, markers: np.ndarray, cam: dict, R: np.
 
 
 def _sync_offset_s(clip_dir: Path) -> float:
-    """The clip's measured video-to-mocap offset in seconds (``sync_opencap.py``), else 0."""
+    """The clip's measured video-to-mocap offset in seconds: its own ``sync.json`` (``sync_opencap.py``),
+    else its entry in :data:`SYNC_OFFSETS`."""
     sync = clip_dir / "sync.json"
-    if not sync.exists():
-        return 0.0
-    return float(json.loads(sync.read_text())["mocap_offset_frames"]) / FPS
+    if sync.exists():
+        return float(json.loads(sync.read_text())["mocap_offset_frames"]) / FPS
+    offsets = tomllib.loads(SYNC_OFFSETS.read_text())
+    if clip_dir.name not in offsets:
+        raise LookupError(
+            f"{clip_dir.name}: no video-to-mocap offset in {SYNC_OFFSETS} and no {sync}. Measure it with "
+            "bvr_datasets/opencap/sync_opencap.py --joints on a run of the clip, then rerun this import with "
+            '--resample-only. To import the clip for that run, first write {"mocap_offset_frames": 0.0} to '
+            "its sync.json: the plates are then read unsynchronised."
+        )
+    return float(offsets[clip_dir.name]) / FPS
 
 
 def _import_clip(subject: int, trial: str, camera: str, *, resample_only: bool = False) -> None:
@@ -512,8 +524,8 @@ def _write_clip(
         "sync_note": (
             "row i of forces.npz / markers.npz is mocap time i / fps + "
             "mocap_offset_s, the offset measured by bvr_datasets/opencap/sync_opencap.py "
-            "(sync.json); the shipped 'synced' videos are off by up to 0.7 s on "
-            "the walking trials"
+            "(sync.json, else bvr_datasets/opencap/sync_offsets.toml); the shipped 'synced' "
+            "videos are off by up to 0.7 s on the walking trials"
         ),
     }
     if resample_only:
@@ -606,8 +618,8 @@ def main() -> int:
     parser.add_argument(
         "--resample-only",
         action="store_true",
-        help="rewrite forces.npz / markers.npz of already imported clips at the "
-        "offsets in their sync.json (bvr_datasets/opencap/sync_opencap.py); no video work",
+        help="rewrite forces.npz / markers.npz of already imported clips at their offsets "
+        "(sync.json from bvr_datasets/opencap/sync_opencap.py, else sync_offsets.toml); no video work",
     )
     args = parser.parse_args()
 

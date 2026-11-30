@@ -44,12 +44,14 @@ the script deinterlaces): 1.6 grey levels apart on average on the first frames o
 ### OpenCap LabValidation
 
 Subject 6 did not share videos, so the full set is `import_opencap.py --subjects 2,3,4,5,7,8,9,10,11 --trials all`:
-153 trials of camera `Cam1`, of which 8 are cut into parts, 161 clips in all. The import has two passes. The shipped
-"synced" videos are not synchronised with the markers and plates: in 87 of the 161 clips the measured offset exceeds
-half a frame, from -26 to +44 frames (0.73 s), and the walking trials hold the largest. The first pass resamples the
-plates and markers at offset 0. `sync_opencap.py --joints` then measures each clip's offset from a run of the
-force-rig recipe on the clips (GPU), and `import_opencap.py --resample-only` resamples at the measured offsets.
-`bvr_datasets/opencap/README.md` has the commands.
+153 trials of camera `Cam1`, of which 8 are cut into parts, 161 clips in all. The shipped "synced" videos are not
+synchronised with the markers and plates: in 87 of the 161 clips the measured offset exceeds half a frame, from -26
+to +44 frames (0.73 s), and the walking trials hold the largest. The importer therefore resamples the plates and
+markers at each clip's measured offset, which `bvr_datasets/opencap/sync_offsets.toml` holds for all 161 clips. Its
+header says how the offsets were measured and for which release of the dataset. A clip missing from the table, such
+as one of another camera, stops the import. `sync_opencap.py --joints` measures a clip's offset from a run of the
+force-rig recipe on it (GPU) and writes the clip's `sync.json`, which takes precedence over the table, and
+`import_opencap.py --resample-only` then resamples at that offset. `bvr_datasets/opencap/README.md` has the commands.
 
 ## Scoring contacts on the example clips
 
@@ -128,6 +130,6 @@ untouched) or into the corpus's feature tree. Both write the files PACT's loader
 uv run pytest bvr_datasets -q
 ```
 
-40 tests on the CPU in about 16 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
+41 tests on the CPU in about 16 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
 raw trials of LabValidation and fail where the data root does not hold them, as a test of a body fails without the
 body models: nothing skips.
