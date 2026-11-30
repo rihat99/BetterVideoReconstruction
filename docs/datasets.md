@@ -13,6 +13,44 @@ under `$BVR_DATA_ROOT`, and the commands. Run every command from the repository 
 | `parkour/` | LAAS Parkour: floor plates and an instrumented bar | imports the clips and forces; scores pose (Procrustes MPJPE) and forces, through the force-rig recipe |
 | `opencap/` | OpenCap LabValidation: two floor force plates, motion capture | imports and synchronises the trials; scores ground reaction forces against the plates, through the force-rig recipe |
 
+## The original data
+
+The importers read each dataset as its authors distribute it, placed under `$BVR_DATA_ROOT` as below, and write
+their own copy beside it. Nothing of these datasets is in the repository.
+
+| dataset | where to get it | where it goes |
+|---|---|---|
+| BEDLAM2 | [bedlam2.is.tuebingen.mpg.de](https://bedlam2.is.tuebingen.mpg.de/): sign in, accept the licence, then the download page | `BEDLAM2/` |
+| LAAS Parkour | [github.com/zongmianli/Parkour-dataset](https://github.com/zongmianli/Parkour-dataset) and the frames archive its README links | `Parkour-dataset/` |
+| OpenCap LabValidation | `LabValidation_withVideos.zip` from [simtk.org/projects/opencap](https://simtk.org/projects/opencap) | `LabValidation_withVideos/subject<N>/` |
+
+### BEDLAM2
+
+Its licence does not allow redistribution, so the labels PACT trains on are made here from your own download. The
+importer reads three things in `BEDLAM2/`. The first is `b2_imagedata_download/`, the folder in which you unzip
+`b2_imagedata_download.zip` and run its `b2_download.sh gt` (3.7 GB) and `b2_download.sh mp4` (159 GB), which write
+`<job>_gt_centersubframe_exr_meta_csv.tar.gz` and `<job>_mp4.tar` there. The second is
+`bedlam2_render_database-20250318/bedlam2.sqlite`, unzipped from `bedlam2_render_database-20250318.zip`. The third is
+`b2_motions_npz_training/motions_npz_training/*.npz`: make the folder `b2_motions_npz_training/` and extract
+`b2_motions_npz_training.tar` inside it. The importer reads the tars as they are; nothing else needs unpacking.
+
+### LAAS Parkour
+
+Clone the repository into `$BVR_DATA_ROOT`, then unzip `Parkour-dataset-frames.zip` (1.38 GB) in `$BVR_DATA_ROOT`: it
+unpacks into `Parkour-dataset/frames/`. The importer re-encodes the clips from these PNG frames. The repository's
+`lib/video_to_frames.sh` gives the same frame count from its mp4 files, but other pixels (the mp4 files are lossy and
+the script deinterlaces): 1.6 grey levels apart on average on the first frames of `kv01_PKFC`.
+
+### OpenCap LabValidation
+
+Subject 6 did not share videos, so the full set is `import_opencap.py --subjects 2,3,4,5,7,8,9,10,11 --trials all`:
+153 trials of camera `Cam1`, of which 8 are cut into parts, 161 clips in all. The import has two passes. The shipped
+"synced" videos are not synchronised with the markers and plates: in 87 of the 161 clips the measured offset exceeds
+half a frame, from -26 to +44 frames (0.73 s), and the walking trials hold the largest. The first pass resamples the
+plates and markers at offset 0. `sync_opencap.py --joints` then measures each clip's offset from a run of the
+force-rig recipe on the clips (GPU), and `import_opencap.py --resample-only` resamples at the measured offsets.
+`bvr_datasets/opencap/README.md` has the commands.
+
 ## Scoring contacts on the example clips
 
 ```bash
@@ -90,6 +128,6 @@ untouched) or into the corpus's feature tree. Both write the files PACT's loader
 uv run pytest bvr_datasets -q
 ```
 
-38 tests on the CPU in about 10 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
+40 tests on the CPU in about 16 s, with `BETTERHUMAN_MODELS_DIR` and the data root set. Four OpenCap plate tests read
 raw trials of LabValidation and fail where the data root does not hold them, as a test of a body fails without the
 body models: nothing skips.

@@ -4,7 +4,8 @@ The LAAS Parkour dataset (Li et al., CVPR 2019): 28 clips of four actions (kong 
 vault `sv`), one subject each, one static 720x576 camera. Truth: Vicon (16 joints) plus floor plates and an instrumented bar — one
 6D contact wrench per limb per frame.
 
-- **Where:** `<data root>/Parkour-dataset/` (the `zongmianli/Parkour-dataset` repo: `videos/`, `frames/`, `gt_motion_forces/`; `bvr_datasets/paths.py: PARKOUR`);
+- **Where:** `<data root>/Parkour-dataset/` (the `zongmianli/Parkour-dataset` repo: `videos/`, `frames/`, `gt_motion_forces/`; `bvr_datasets/paths.py: PARKOUR`;
+  where to get it, frames included: `docs/datasets.md`);
   imported `Parkour-dataset/processed/<clip>/{video.mp4, forces.npz, contacts.npz, joints_3d.npz}`; the stored runs in `processed/out/<clip>/`.
 - **Import:** `uv run python bvr_datasets/parkour/import_parkour.py [--clips …]` (bakes the 3-frame video/MoCap offset).
 - **Videos:** a run reads a folder of links `<clip>.mp4`:
