@@ -41,8 +41,8 @@ A later `uv sync` keeps that file.
 
 ## 3. Body models
 
-BetterHuman reads the licensed body models from `$BETTERHUMAN_MODELS_DIR`; set it (BetterHuman's README gives the
-layout). BVR needs:
+BetterHuman reads the licensed body models from `$BETTERHUMAN_MODELS_DIR`; set it (BetterHuman's `docs/install.md`
+gives the layout). BVR needs:
 
 - `smplx/SMPLX_NEUTRAL.npz`: every step loads the neutral body, so `[smplx].gender` stays `"neutral"`;
 - `MHR/converted/mhr_lod1.npz`, the MHR body the `smplx` step converts from. BetterHuman's converter
@@ -52,16 +52,20 @@ layout). BVR needs:
 ## 4. Model weights
 
 Each model step downloads its weights on first use into the Hugging Face cache (GeoCalib into torch's hub cache). The
-repositories marked gated need access: accept the licence on the model's page, then log in once with
-`uv run hf auth login`. A config key points a step at a local copy instead.
+repositories marked gated need access: request it on the model's page, where the authors approve each request by
+hand, then log in once with `uv run hf auth login`. A config key points a step at a local copy instead.
 
 | step | weights | local copy |
 |---|---|---|
-| `sam3` | `facebook/sam3` (`sam3.pt`), gated | `[sam3].checkpoint` |
+| `sam3` | `facebook/sam3` (`sam3.pt`), gated | `[sam3].checkpoint`, for the video tracker only: the grounding model always reads `facebook/sam3` through the cache |
 | `vggt` | `facebook/VGGT-Omega` (`vggt_omega_1b_512.pt`), gated | `[vggt].checkpoint`, a `.pt` file |
 | `sapiens` | `facebook/sapiens2-pose-5b` (`sapiens2_5b_pose.safetensors`, 19 GB) | `[sapiens].checkpoint_root`, holding `pose/sapiens2_5b_pose.safetensors` |
 | `sam3d` | `facebook/sam-3d-body-dinov3`, gated; its snapshot carries the TorchScript MHR body the step runs | `[sam3d].hf_repo` |
 | `gravity` | GeoCalib's `pinhole` or `distorted` weights from its GitHub release | `[gravity].weights` picks one |
+
+The `sam3d` step also fetches code: SAM 3D Body builds its DINOv3 backbone with `torch.hub.load`, which downloads the
+default branch of `facebookresearch/dinov3` from GitHub into torch's hub cache on first use. The backbone's weights
+come from the SAM 3D Body checkpoint.
 
 ## 5. Environment variables
 
@@ -87,5 +91,6 @@ what BVR wants.
 - `sam3` and `vggt-omega` pin `numpy<2`, BetterRobot needs `numpy>=2.0`; `[tool.uv] override-dependencies` forces
   `numpy>=2.0`, which all three run with.
 - `xtcocotools` needs numpy and cython at build time: `[tool.uv.extra-build-dependencies]`.
-- To follow new BetterRobot or BetterHuman commits, pull their checkouts and run `uv sync --managed-python`; it
-  re-locks if their dependencies changed.
+- To move to newer BetterRobot or BetterHuman commits, change their `rev` in `[tool.uv.sources]` and run
+  `uv sync --managed-python`, which updates `uv.lock`. BetterHuman pins BetterRobot too, and uv refuses two revisions
+  of one package, so BetterHuman's pin of BetterRobot must name the same revision.
