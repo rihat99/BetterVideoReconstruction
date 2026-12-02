@@ -1,5 +1,7 @@
-"""The gravity step: GeoCalib's up turned into the world, and the floor, which counts only when the camera that films
-it stands above it."""
+"""The gravity step: GeoCalib's up turned into the world, and the floor.
+
+The floor counts only when the camera that films it stands above it.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +22,8 @@ from bvr.stages.estimate_gravity import floor
 def test_geocalib_up_in_turned_cameras_is_the_world_down(
     tmp_path: Path, monkeypatch
 ) -> None:
-    # Four frames, each from a camera turned another way; GeoCalib reports the world's up in each camera's frame.
+    # Four frames, each from a camera turned another way; GeoCalib reports the world's
+    # up in each camera's frame.
     down = np.array([0.3, 0.9, -0.3]) / np.linalg.norm([0.3, 0.9, -0.3])
     extrinsics = np.tile(np.eye(4), (4, 1, 1))
     for k, extrinsic in enumerate(extrinsics):
@@ -29,7 +32,10 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
     ups = iter(extrinsics[:, :3, :3] @ -down)
 
     class GeoCalib:
-        """Stands in for the model: the next frame's up in its camera, and the fields the stage logs."""
+        """A stand-in for the model.
+
+        It returns the next frame's up in its camera, and the fields the stage logs.
+        """
 
         def __init__(self, weights: str) -> None:
             pass
@@ -46,6 +52,7 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
                 roll=torch.zeros(1),
                 pitch=torch.zeros(1),
             )
+
             return {
                 "gravity": gravity,
                 "up_confidence": torch.ones(1, 4, 4),
@@ -53,6 +60,8 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
             }
 
     monkeypatch.setitem(sys.modules, "geocalib", SimpleNamespace(GeoCalib=GeoCalib))
+
+    # A clip of four grey frames, its cameras and a scene.
     clip = Clip("one", tmp_path / "one.avi", tmp_path / "out" / "one")
     writer = cv2.VideoWriter(
         str(clip.video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (16, 16)
@@ -60,6 +69,7 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
     for _ in extrinsics:
         writer.write(np.full((16, 16, 3), 127, np.uint8))
     writer.release()
+
     files.save_npz(
         clip.path(paths.TRANSFORM),
         "bvr-transform",
@@ -71,6 +81,7 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
         "bvr-scene",
         points=np.random.default_rng(0).uniform(-1, 1, (200, 3)),
     )
+
     configured = config.load()
     process = estimate_gravity.load(
         run.Stage(
@@ -91,7 +102,8 @@ def test_geocalib_up_in_turned_cameras_is_the_world_down(
 
 def test_a_plane_over_the_filming_camera_is_no_floor() -> None:
     rng = np.random.default_rng(0)
-    down = np.array([0.0, 1.0, 0.0])  # the world's y points down, as the cameras'
+    # The world's y points down, as the cameras'.
+    down = np.array([0.0, 1.0, 0.0])
     ground = np.c_[
         rng.uniform(-3, 3, 1500), np.full(1500, 1.5), rng.uniform(2, 8, 1500)
     ]
@@ -101,17 +113,23 @@ def test_a_plane_over_the_filming_camera_is_no_floor() -> None:
     settings = config.load()["gravity"]
 
     def cameras(height: float) -> np.ndarray:
-        """World-to-camera ``(10, 4, 4)`` of a camera moving sideways ``height`` metres above the plane y = 1.5."""
+        """Return (10, 4, 4) world-to-camera matrices of a camera moving sideways.
+
+        The camera is `height` metres above the plane y = 1.5.
+        """
         extrinsics = np.tile(np.eye(4), (10, 1, 1))
         extrinsics[:, :3, 3] = -np.c_[
             np.linspace(-1, 1, 10), np.full(10, 1.5 - height), np.zeros(10)
         ]
         return extrinsics
 
+    # A camera above the plane keeps it as the floor.
     kept, reason, _ = floor(
         np.concatenate([ground, wall]), down, cameras(1.5), settings
     )
     assert reason == "" and np.allclose(kept, down, atol=0.01)
+
+    # A camera below it rejects it, though the plane itself fits.
     rejected, reason, plane = floor(
         np.concatenate([ground, wall]), down, cameras(-1.0), settings
     )
