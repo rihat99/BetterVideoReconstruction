@@ -177,7 +177,8 @@ def body_layers(
         if bodies.torques is None
         else np.linalg.norm(bodies.torques[..., 6:].reshape(*bodies.torques.shape[:2], -1, 3), axis=-1)
     )  # (P, T, 51) per joint
-    top = 1.0 if torques is None else float(np.percentile(torques[bodies.tracked], 95)) or 1.0
+    drawn = None if torques is None else torques[bodies.tracked]
+    top = 1.0 if drawn is None or np.isnan(drawn).all() else float(np.nanpercentile(drawn, 95)) or 1.0
     for person, object_id in enumerate(bodies.object_ids):
         tracked, q, hue, name = bodies.tracked[person], bodies.q[person], theme.hue(person), f"person_{object_id}"
         if not tracked.any():

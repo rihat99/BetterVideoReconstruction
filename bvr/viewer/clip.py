@@ -66,7 +66,9 @@ class Bodies:
     object_ids: np.ndarray  #: (P,)
     contact: np.ndarray | None  #: (P, T, F) bool, in the order of the body's contact frames
     forces: np.ndarray | None  #: (P, T, F, 3) world contact forces in newtons
-    torques: np.ndarray | None  #: (P, T, 159) generalised forces; the first six are the root's residual wrench
+    #: (P, T, 159) generalised forces, NaN where the inverse dynamics do not count; the first six are the root's
+    #: residual wrench (``base_wrench``), zero there
+    torques: np.ndarray | None
 
 
 def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> ClipData:
@@ -138,6 +140,12 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
             forces = labels_file["frame_forces" if labelled == path else "frame_force"]
         else:
             log.warning("%s: other people or contact frames than its body; drawn without labels", labelled)
+    torques = stored.get("joint_torques")
+    if torques is not None:
+        # Where the inverse dynamics do not count (force confidence 0: a stencil that reaches an untracked frame, a
+        # person without contact labels) no torque is drawn, and the root's rows are the residual the solve saw.
+        torques = np.where(stored["force_confidence"][..., None] > 0, torques, np.nan)
+        torques[..., :6] = stored["base_wrench"]
     # A stored untracked frame may hold zero quaternions, which pose to NaN.
     return Bodies(
         q=body.held(np.asarray(q, np.float32), tracked),
@@ -146,7 +154,7 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
         object_ids=stored["object_ids"],
         contact=contact,
         forces=forces,
-        torques=stored.get("joint_torques"),
+        torques=torques,
     )
 
 
