@@ -270,15 +270,14 @@ def compare_forces(a: dict, b: dict) -> tuple[dict, dict]:
     counted_a, counted_b = _counted(a)[ia][valid], _counted(b)[ib][valid]  # (M,)
 
     # Each side in its own body weights.
-    bw_a = (a["total_mass"][ia].astype(np.float64) * dynamics.GRAVITY)[
-        :, None, None, None
-    ]
-    bw_b = (b["total_mass"][ib].astype(np.float64) * dynamics.GRAVITY)[
-        :, None, None, None
-    ]
+    weight_a = a["total_mass"][ia].astype(np.float64) * dynamics.GRAVITY
+    bw_a = weight_a[:, None, None, None]
+    weight_b = b["total_mass"][ib].astype(np.float64) * dynamics.GRAVITY
+    bw_b = weight_b[:, None, None, None]
     fa = (a["frame_forces"][ia][:, :, ca] / bw_a)[valid]  # (M, F, 3) in BW
     fb = (b["frame_forces"][ib][:, :, cb] / bw_b)[valid]
 
+    # The entries loaded on either side, each side's support and its root residual.
     loaded = (np.linalg.norm(fa, axis=-1) > 1e-6) | (np.linalg.norm(fb, axis=-1) > 1e-6)
     support_a, support_b = (
         np.linalg.norm(fa.sum(1), axis=-1),
