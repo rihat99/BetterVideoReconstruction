@@ -517,19 +517,23 @@ def main(argv: list[str] | None = None) -> int:
         [s["subject"] for s in group],
     )
     type_rows = {t: aggregate(v) for t, v in sorted(by_type.items())}
-    rows = {
-        "ALL (mean of activities)": {
-            k: float((np.nansum if k.endswith("frames") else np.nanmean)([r[k] for r in type_rows.values()]))
+    rows = {}
+    if synced:  # every clip's sync may be uncertain: then only their own row is left
+        # A count ("... frames") is summed over activities and clips, a metric averaged.
+        pool = lambda k: np.nansum if k.endswith("frames") else np.nanmean  # noqa: E731
+        rows["ALL (mean of activities)"] = {
+            k: float(pool(k)([r[k] for r in type_rows.values()]))
             if np.isfinite([r[k] for r in type_rows.values()]).any()
             else np.nan
             for k in next(iter(type_rows.values()))
-        },
-        "ALL (mean of clips)": {k: float(np.nanmean([s["metrics"][k] for s in synced])) for k in synced[0]["metrics"]},
-        **type_rows,
-    }
-    rows["ALL (mean of activities)"]["clips"] = float(len(synced))
-    rows["ALL (mean of activities)"]["subjects"] = float(len({s["subject"] for s in synced}))
-    rows["ALL (mean of clips)"]["clips"] = float(len(synced))
+        }
+        rows["ALL (mean of clips)"] = {
+            k: float(pool(k)([s["metrics"][k] for s in synced])) for k in synced[0]["metrics"]
+        }
+        rows["ALL (mean of activities)"]["clips"] = float(len(synced))
+        rows["ALL (mean of activities)"]["subjects"] = float(len({s["subject"] for s in synced}))
+        rows["ALL (mean of clips)"]["clips"] = float(len(synced))
+    rows.update(type_rows)
     if unsure:
         rows["sync uncertain, excluded above"] = aggregate(unsure)
 
