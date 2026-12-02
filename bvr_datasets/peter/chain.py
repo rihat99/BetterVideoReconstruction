@@ -77,7 +77,15 @@ def chain(arguments: Sequence[str]) -> int:
         return lambda clip: process(clip, human, stage.config)
 
     modules = {step.name: step.module for step in run.STEPS}
-    return max([run.stage(modules[step], load, [*rest, "--step", step]) for step in steps], default=0)
+    # A measured contact step reads the sensor file, which its row does not name, and labels another way.
+    measured = {"inputs": (_rigs.SENSOR_FORCES,), "mode": "measured contacts"} if options.measured else {}
+    return max(
+        [
+            run.stage(modules[step], load, [*rest, "--step", step], **(measured if step in CONTACT_FILES else {}))
+            for step in steps
+        ],
+        default=0,
+    )
 
 
 def measured_contacts(clip: paths.Clip, human: bh.HumanModel, bodies: str, written: str, sensors: str) -> None:

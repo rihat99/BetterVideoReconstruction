@@ -144,6 +144,34 @@ def test_resume_sees_a_fused_file_whose_values_changed(tmp_path: Path, arguments
     assert calls == ["one", "two", "two"]
 
 
+def test_a_recipe_that_labels_another_way_is_not_taken_for_the_stage(tmp_path: Path, arguments: list[str]) -> None:
+    # bvr_datasets/peter/chain.py --measured: the contact steps read a sensor file and label from it.
+    calls: list[str] = []
+
+    def contacts(stage: run.Stage):
+        def process(clip: Clip) -> None:
+            calls.append(clip.name)
+            files.save_npz(clip.path(paths.CONTACTS_1), "bvr-contacts", frame_contact=np.zeros(1, bool))
+
+        return process
+
+    sensors = tmp_path / "out" / "one" / "human_optim" / "sensors.npz"
+    sensors.parent.mkdir(parents=True)
+    np.savez(sensors, force=np.zeros(3))
+    step = [*arguments, "--step", "contacts_1", "--clips", "one"]
+    measured = {"inputs": ("human_optim/sensors.npz",), "mode": "measured"}
+    run.stage("estimate_contacts", contacts, step)
+    run.stage("estimate_contacts", contacts, [*step, "--skip-existing"], **measured)  # estimated labels do not hold
+    run.stage("estimate_contacts", contacts, [*step, "--skip-existing"], **measured)  # measured ones do
+    assert calls == ["one", "one"]
+    written = manifest.read(tmp_path / "out" / "one" / "manifests" / "contacts_1.json")
+    assert written["config"]["mode"] == "measured" and written["inputs"]["human_optim/sensors.npz"]["checksum"]
+    np.savez(sensors, force=np.ones(3))  # the sensors changed: the labels do not hold
+    run.stage("estimate_contacts", contacts, [*step, "--skip-existing"], **measured)
+    run.stage("estimate_contacts", contacts, [*step, "--skip-existing"])  # nor for the estimating stage
+    assert calls == ["one", "one", "one", "one"]
+
+
 def test_a_clip_that_fails_is_recorded_and_the_others_run(tmp_path: Path, arguments: list[str]) -> None:
     calls: list[str] = []
     assert run.stage("estimate_gravity", gravity(calls, fail="one"), arguments) == 1

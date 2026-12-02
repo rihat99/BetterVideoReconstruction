@@ -134,8 +134,9 @@ Never skip, xfail, loosen a tolerance or delete an assertion to get green; repor
 - A clip is named by its video's stem, so datasets with one folder per clip run from a folder of links. A recipe
   that runs a step with its own `load` (`bvr_datasets/peter/chain.py`, `bvr_datasets/peter/gt/fit_multiview.py`) still
   records `python -m bvr.stages.<module>` as the manifest's command, and as inputs the files of the step's row in
-  `bvr.run.STEPS`: the ground-truth fit reads others (`cameras.npz`, `views/`), which its manifests do not list, so
-  `--skip-existing` does not see them change.
+  `bvr.run.STEPS` plus what it passes as `run.stage(..., inputs=, mode=)`: `chain.py --measured` passes the sensor
+  file and a mode to its contact steps; the ground-truth fit reads others (`cameras.npz`, `views/`), which its
+  manifests do not list, so `--skip-existing` does not see them change.
 - The ground truth of climb_wall_3 (`bvr_datasets/peter/gt/`): the scene scripts and `prepare_human.py` run on the
   rebuilt code and write under `--save-dir`, never into the dataset. A tree `prepare_human.py` writes is fit-ready
   only after the model steps ran on its three views and `prepare_human.py --cam3` wrote `view_sigma_px` (the fit

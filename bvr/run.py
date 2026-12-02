@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -52,6 +52,7 @@ class Step:
     sections: tuple[str, ...]  # the config tables it reads, as dotted paths
     inputs: tuple[str, ...]  # VIDEO, and files and folders relative to the clip
     outputs: tuple[str, ...]  # files and folders relative to the clip
+    mode: str = ""  # what a load other than the module's does instead (bvr.run.stage); hashed with the config
 
 
 _GEOMETRY = (paths.TRANSFORM, paths.SCENE, paths.HUMAN)
@@ -222,8 +223,20 @@ def main(load: Callable[[Stage], Callable[[Clip], None]]) -> None:
     sys.exit(stage(module, load, sys.argv[1:]))
 
 
-def stage(module: str, load: Callable[[Stage], Callable[[Clip], None]], arguments: Sequence[str]) -> int:
-    """Run one step of ``bvr.stages.<module>`` over its clips; return the process exit code."""
+def stage(
+    module: str,
+    load: Callable[[Stage], Callable[[Clip], None]],
+    arguments: Sequence[str],
+    *,
+    inputs: Sequence[str] = (),
+    mode: str = "",
+) -> int:
+    """Run one step of ``bvr.stages.<module>`` over its clips; return the process exit code.
+
+    A recipe whose ``load`` is not the module's names what that load does differently, so that a resume never takes
+    the outputs of one for the other's: ``inputs`` are the files it reads beyond the step's row, relative to the
+    clip, which the manifest records and checks like the row's, and ``mode`` joins the config the manifest hashes.
+    """
     import cv2  # here, so that the chain's own process, which starts the stages, does not load cv2 or torch
     import torch
 
@@ -239,7 +252,7 @@ def stage(module: str, load: Callable[[Stage], Callable[[Clip], None]], argument
     parser.add_argument("--clips", help="comma-separated clip names (default: every clip of the source)")
     parser.add_argument("--skip-existing", action="store_true", help="skip clips whose manifest still holds")
     options = parser.parse_args(arguments)
-    step = steps[options.step]
+    step = replace(steps[options.step], inputs=(*steps[options.step].inputs, *inputs), mode=mode)
     config = configuration.load(options.config)
     clips = paths.clips(options.source, options.save_dir, options.upstream)
     if options.clips is not None:
@@ -335,6 +348,8 @@ def _config(step: Step, config: dict) -> dict:
     """What ``step`` reads: the tables of its row, and ``[run]`` without the chain selection."""
     selected = configuration.select(config, step.sections)
     selected["run"] = {key: value for key, value in config["run"].items() if key != "steps"}
+    if step.mode:
+        selected["mode"] = step.mode
     return selected
 
 
