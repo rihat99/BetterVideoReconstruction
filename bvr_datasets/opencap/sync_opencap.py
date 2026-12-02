@@ -209,19 +209,21 @@ def measure_joints(clip: Path, run: Path) -> dict:
     rotation, translation = world_from_mocap(clip)
     markers = markers[:, [names.index(m) for _, m in JOINT_PAIRS]] @ rotation.T + translation
 
-    curve = joint_curve(ours, markers)
+    shifts = JOINT_SHIFTS
+    curve = joint_curve(ours, markers, shifts)
     offset, at_best = best_shift(curve)
     at_zero = curve[0]
     flat = not (at_zero - at_best >= MIN_DEPTH_M)
     if flat:
         # Nothing in the preferred range: a static trial (truly flat), or a walking clip
         # whose one clear minimum lies before it. Take the full window's minimum if it has one.
-        curve = joint_curve(ours, markers, range(-MAX_SHIFT, MAX_SHIFT + 1))
+        shifts = range(-MAX_SHIFT, MAX_SHIFT + 1)
+        curve = joint_curve(ours, markers, shifts)
         offset, at_best = best_shift(curve)
         flat = not (at_zero - at_best >= MIN_DEPTH_M)
     halves = []
     for sl in (slice(0, n // 2), slice(n // 2, n)):
-        half = joint_curve(ours[sl], markers[sl.start : sl.stop + 2 * MAX_SHIFT])
+        half = joint_curve(ours[sl], markers[sl.start : sl.stop + 2 * MAX_SHIFT], shifts)
         halves.append(round(best_shift(half)[0], 2))
     uncertain = (not flat) and abs(halves[0] - halves[1]) > HALVES_TOLERANCE
     return {
@@ -232,7 +234,7 @@ def measure_joints(clip: Path, run: Path) -> dict:
         "halves": halves,
         "uncertain": uncertain,
         "method": f"our kindyn_1 joints vs mocap joint-centre markers, translation-free "
-        f"median 3D error over offsets {JOINT_SHIFTS.start}..{JOINT_SHIFTS.stop - 1}",
+        f"median 3D error over offsets {shifts.start}..{shifts.stop - 1}",
     }
 
 

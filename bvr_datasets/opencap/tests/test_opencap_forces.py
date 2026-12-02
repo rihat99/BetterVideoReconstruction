@@ -332,6 +332,38 @@ def test_joint_sync_recovers_a_positive_offset_despite_a_constant_offset() -> No
     assert abs(shift - lag) < 0.05 and error < 1e-6
 
 
+def test_joint_sync_halves_scan_the_widened_window(tmp_path: Path, monkeypatch) -> None:
+    """Video frame i shows mocap time (i - 26) / 60, before the preferred range: the range is flat, the scan widens,
+    and both halves, which judge the offset, must find -26 in the same widened window."""
+    from bvr import files, paths
+    from bvr_datasets.opencap import sync_opencap
+    from bvr_datasets.opencap.sync_opencap import JOINT_PAIRS, MAX_SHIFT
+
+    n, lag = 90, -26
+    t = np.arange(n + 2 * MAX_SHIFT) / 60.0
+    accelerating = np.stack([0.00015 * (60 * t) ** 2 / 100, 0 * t, 0 * t], 1)  # 0.8 cm deep over -15..60: flat
+    markers = np.stack([accelerating * (k + 1) for k in range(len(JOINT_PAIRS))], 1)
+    ours = markers[MAX_SHIFT + lag : MAX_SHIFT + lag + n] + [0.2, -0.1, 0.15]
+    (tmp_path / "clip").mkdir()
+    (tmp_path / "clip" / "meta.json").write_text(json.dumps({"subject": "s", "trial": "t"}))
+    files.save_npz(
+        tmp_path / "run" / "clip" / paths.KINDYN_1,
+        "bvr-kindyn",
+        joint_names=np.array([joint for joint, _ in JOINT_PAIRS]),
+        joints_world=ours[None],
+        valid_mask=np.ones((1, n), bool),
+    )
+    # The mocap files, stood in for: the markers in the world, row k at mocap time (k - MAX_SHIFT) / 60.
+    monkeypatch.setattr(sync_opencap, "_load_trc", lambda path: ([marker for _, marker in JOINT_PAIRS], None, None))
+    monkeypatch.setattr(sync_opencap, "_resample_markers", lambda times, xyz, count, offset_s: markers[:count])
+    monkeypatch.setattr(sync_opencap, "world_from_mocap", lambda clip: (np.eye(3), np.zeros(3)))
+
+    record = sync_opencap.measure_joints(tmp_path / "clip", tmp_path / "run")
+    assert abs(record["mocap_offset_frames"] - lag) < 0.05 and not record["flat"]
+    assert np.allclose(record["halves"], lag, atol=0.05) and not record["uncertain"]
+    assert record["method"].endswith(f"offsets {-MAX_SHIFT}..{MAX_SHIFT}")
+
+
 def test_sync_scan_recovers_a_shift_despite_a_constant_offset() -> None:
     """The video runs 14 frames behind the mocap (video frame i + 14 shows mocap frame i)
     and the calibration is 40 px off: only the time shift must come out, to a fraction of
