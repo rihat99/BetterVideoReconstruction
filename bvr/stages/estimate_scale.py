@@ -1,50 +1,65 @@
-"""Step ``scale``: the metric scale of the fused world, read off the bodies, and the bodies seated on their depth.
+"""Step scale: the world's metric scale, and the bodies seated on depth.
 
-VGGT's world is right up to one factor ``s`` per clip. The SMPL-X bodies of the converter have metric size and
-sit in the same cameras, so over a person's pixels the body's depth and the fused cloud's depth differ by ``s``.
-Depths are compared as ``log z_body - log z_cloud``, so a factor too large and one too small weigh alike.
+The scale of the fused world is read off the bodies. VGGT's world is right up to one
+factor s per clip. The SMPL-X bodies of the converter have metric size and sit in the
+same cameras, so over a person's pixels the body's depth and the fused cloud's depth
+differ by s. Depths are compared as log z_body - log z_cloud, so a factor too large and
+one too small weigh alike.
 
-1. The ruler. Per person and tracked frame, the converter's body with that frame's own shape: each vertex that
-   faces the camera looks up the cloud point at its pixel, the least confident ``conf_drop_q`` of those drop, and
-   the confidence-weighted median of the log ratios is the frame's reading, the summed confidence its weight. A
-   frame with fewer than ``min_inlier_verts`` vertices on the cloud has none. The readings of all people pool into
-   one ``s``: frames beyond ``mad_k`` MADs of the weighted median drop, the rest are averaged
-   (``bvr.geometry.human_scale``).
-2. The pre-fit (``prefit``). The converter's bodies sit a little off their depth, and the offset is in the ruler's
-   ``s``. So the bodies of the people with keypoints are fitted to their depth points and keypoints, and ``s`` is
-   read again from the fit, for up to ``rounds`` rounds. In the first round each person's ``log s`` is a variable
-   of the fit: depth points cannot tell a nearer body from a smaller world, so the keypoints set the depth and the
-   scale follows. Then each depth point's nearest visible vertex votes its log ratio, weighted by the robust kernel,
-   and these readings pool as the ruler's do; the later rounds hold every person at the pooled ``s``. The rounds
-   stop once ``s`` moves less than 0.1 %. A person's shape is the median of their ``betas`` and stays fixed (the
-   body's size is the ruler); the fingers stay too.
-3. The metric world: points, camera translations and the voxel size times ``s``.
+1. The ruler. Per person and tracked frame, the converter's body with that frame's own
+   shape: each vertex that faces the camera looks up the cloud point at its pixel, the
+   least confident conf_drop_q of those drop, and the confidence-weighted median of the
+   log ratios is the frame's reading, the summed confidence its weight. A frame with
+   fewer than min_inlier_verts vertices on the cloud has none. The readings of all
+   people pool into one s: frames beyond mad_k MADs of the weighted median drop, the
+   rest are averaged (`bvr.geometry.human_scale`).
+2. The pre-fit (`prefit`). The converter's bodies sit a little off their depth, and the
+   offset is in the ruler's s. So the bodies of the people with keypoints are fitted to
+   their depth points and keypoints, and s is read again from the fit, for up to
+   `rounds` rounds. In the first round each person's log s is a variable of the fit:
+   depth points cannot tell a nearer body from a smaller world, so the keypoints set
+   the depth and the scale follows. Then each depth point's nearest visible vertex
+   votes its log ratio, weighted by the robust kernel, and these readings pool as the
+   ruler's do; the later rounds hold every person at the pooled s. The rounds stop once
+   s moves less than 0.1 %. A person's shape is the median of their betas and stays
+   fixed (the body's size is the ruler); the fingers stay too.
+3. The metric world: points, camera translations and the voxel size times s.
 
-A frame whose human points smear along the view ray (``bvr.geometry.depth_smear``) weighs less in every reading
-and in the fit. The median smear over the clip is stored for the quality flag of the contacts steps.
+A frame whose human points smear along the view ray (`bvr.geometry.depth_smear`) weighs
+less in every reading and in the fit. The median smear over the clip is stored for the
+quality flag of the contacts steps.
 
-The pre-fit objective, one loss per person, weighted by ``[scale.weights]``:
+The pre-fit objective, one loss per person, weighted by [scale.weights]:
 
-- ``chamfer``: every depth point near its nearest visible vertex, Geman-McClure at ``gm_chamfer_m``. One-sided:
-  the cloud sees only the front, and pulling hidden vertices onto it folds limbs. It is measured in the cloud's
-  units, the body and the kernel divided by ``s``: in metres the cloud's noise grows with ``s``, and the term
-  would shrink the world whatever the evidence;
-- ``reprojection``: the Sapiens body and face keypoints, Geman-McClure at ``gm_reproj_px``;
-- ``pose``, ``orientation``: the joints and the root near the converter's rotations;
-- ``translation``: the root near the converter's position, in m^2; it holds the depth where the image says little;
-- ``start_velocity``: the joints move as the converter's do, per reference step (``bvr.terms.motion``).
+- `chamfer`: every depth point near its nearest visible vertex, Geman-McClure at
+  gm_chamfer_m. One-sided: the cloud sees only the front, and pulling hidden vertices
+  onto it folds limbs. It is measured in the cloud's units, the body and the kernel
+  divided by s: in metres the cloud's noise grows with s, and the term would shrink the
+  world whatever the evidence;
+- `reprojection`: the Sapiens body and face keypoints, Geman-McClure at gm_reproj_px;
+- `pose`, `orientation`: the joints and the root near the converter's rotations;
+- `translation`: the root near the converter's position, in m^2; it holds the depth
+  where the image says little;
+- `start_velocity`: the joints move as the converter's do, per reference step
+  (`bvr.terms.motion`).
 
-Writes, under the clip's directory (the files of ``geometry/fused/``, in metres)::
+Writes, under the clip's directory (the files of geometry/fused/, in metres):
 
-    geometry/transform.npz   bvr-transform: extrinsics in metres, scale = s, metric = true
+    geometry/transform.npz   bvr-transform: extrinsics in metres, scale = s,
+                             metric = true
     geometry/scene.npz       bvr-scene: points and voxel_size in metres
     geometry/human.npz       bvr-human-points: points in metres
-    geometry/scale.npz       bvr-scale: scale, scale_ruler, log_scale, scale_mad, n_frames_used, n_people, method
-                             ("prefit-dual" or "human-log-ratio"); per_frame_scale, per_frame_weight (P, T) of the
-                             last reading; frame_indices, object_ids; smear_median, the median depth smear of the
-                             human points over people and frames (``bvr.geometry.quality.smear_median``)
-    geometry/prefit.npz      bvr-prefit: the classic SMPL-X fields of sam3d/smplx_params.npz in the camera frames,
-                             the fitted people's tracked frames replaced by the fit; valid_mask, object_ids, scale
+    geometry/scale.npz       bvr-scale: scale, scale_ruler, log_scale, scale_mad,
+                             n_frames_used, n_people, method ("prefit-dual" or
+                             "human-log-ratio"); per_frame_scale, per_frame_weight
+                             (P, T) of the last reading; frame_indices, object_ids;
+                             smear_median, the median depth smear of the human
+                             points over people and frames
+                             (`bvr.geometry.quality.smear_median`)
+    geometry/prefit.npz      bvr-prefit: the classic SMPL-X fields of
+                             sam3d/smplx_params.npz in the camera frames, the fitted
+                             people's tracked frames replaced by the fit; valid_mask,
+                             object_ids, scale
 """
 
 from __future__ import annotations
@@ -68,17 +83,33 @@ from bvr.terms import Term, motion, objective, visual
 
 log = logging.getLogger(__name__)
 
-#: Rows per nearest-neighbour search: it bounds the search's memory, not its result.
+# Rows per nearest-neighbour search: it bounds the search's memory, not its result.
 CHUNK = 16
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
+    """Build the process of step scale.
+
+    Args:
+        stage: The stage.
+
+    Returns:
+        The process, a function of one clip.
+    """
     human = body.load(stage.device)
     return lambda clip: estimate_scale(clip, human, stage.config["scale"])
 
 
 def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> None:
-    """Measure the scale of ``clip``'s fused world and write the metric files and the pre-fit bodies."""
+    """Measure the scale of a clip's fused world and write the metric files.
+
+    With [scale].prefit on it also writes the pre-fit bodies.
+
+    Args:
+        clip: The clip.
+        human: The body model.
+        options: The table [scale].
+    """
     fused = clip.find(paths.FUSED)
     transform = files.load_npz(fused / "transform.npz", "bvr-transform")
     points = files.load_npz(fused / "human.npz", "bvr-human-points")
@@ -86,6 +117,8 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
     tracked = smplx["valid_mask"].astype(bool)
     clouds = Clouds(points, smplx["object_ids"], transform["extrinsics"])
 
+    # The ruler's reading, then the pre-fit's for the people with a tracked frame and
+    # keypoints.
     readings = _ruler(human, smplx, tracked, clouds, transform, options)
     ruler = combine_log_scales(
         *(reading.ravel() for reading in readings), mad_k=options["mad_k"]
@@ -110,9 +143,12 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
             )
         else:
             log.warning(
-                "no person with a tracked frame and keypoints: the pre-fit keeps the converter's bodies"
+                "no person with a tracked frame and keypoints: "
+                "the pre-fit keeps the converter's bodies"
             )
+
     scale = pooled["scale"]
+
     # A ratio of extents, so it reads the same before and after the scale.
     smear = smear_median(
         points["points"], points["frame_id"], points["obj_id"], transform["extrinsics"]
@@ -127,6 +163,7 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
         smear,
     )
 
+    # The metric world: camera translations, scene and human points times s.
     scene = files.load_npz(fused / "scene.npz", "bvr-scene")
     extrinsics = transform["extrinsics"].copy()
     extrinsics[:, :3, 3] *= scale
@@ -140,6 +177,7 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
             "metric": np.bool_(True),
         },
     )
+
     files.save_npz(
         clip.path(paths.SCENE),
         "bvr-scene",
@@ -149,11 +187,14 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
             "voxel_size": np.float32(scene["voxel_size"] * scale),
         },
     )
+
     files.save_npz(
         clip.path(paths.HUMAN),
         "bvr-human-points",
         **points | {"points": points["points"] * np.float32(scale)},
     )
+
+    # The scale and the readings behind it, then the pre-fit bodies.
     files.save_npz(
         clip.path(paths.SCALE),
         "bvr-scale",
@@ -175,7 +216,15 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
 
 
 class Clouds:
-    """The fused human points of a clip by person and frame, each frame's in its own camera's frame."""
+    """Fused human points of a clip by person and frame.
+
+    A call returns one frame's points in that frame's own camera frame.
+
+    Args:
+        points: The human points file: points, confidence, obj_id and frame_id.
+        object_ids: (P,) object id of each row of the body file.
+        extrinsics: (T, 4, 4) camera of each frame.
+    """
 
     def __init__(
         self,
@@ -188,6 +237,8 @@ class Clouds:
             points["confidence"],
             extrinsics,
         )
+
+        # The points sorted by person and frame, and the span of each row and frame.
         key = points["obj_id"].astype(np.int64) * len(extrinsics) + points["frame_id"]
         self.order = np.argsort(key, kind="stable")
         first = object_ids.astype(np.int64)[:, None] * len(extrinsics) + np.arange(
@@ -198,7 +249,15 @@ class Clouds:
         )  # (2, P, T)
 
     def __call__(self, person: int, frame: int) -> tuple[np.ndarray, np.ndarray]:
-        """The points ``(n, 3)`` of body-file row ``person`` in frame ``frame``, and their confidence."""
+        """Return a person's points in one frame, and their confidence.
+
+        Args:
+            person: Row of the body file.
+            frame: The frame.
+
+        Returns:
+            (n, 3) points in the frame's camera frame and (n,) their confidence.
+        """
         own = self.order[self.bounds[0, person, frame] : self.bounds[1, person, frame]]
         rotation, translation = (
             self.extrinsics[frame, :3, :3],
@@ -215,16 +274,20 @@ def _ruler(
     transform: dict,
     options: dict,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The ruler's log-scale and weight per person and frame, ``(P, T)`` each, ``nan`` and 0 where there is none."""
+    """Read the ruler's log-scale and weight per person and frame.
+
+    Returns (P, T) each, NaN and 0 where there is none.
+    """
+    # The pixels the cloud was back-projected from.
     size = int(transform["vggt_height"]), int(transform["vggt_width"])
-    intrinsics = denormalize_K(
-        transform["intrinsics"], *size
-    )  # the pixels the cloud was back-projected from
+    intrinsics = denormalize_K(transform["intrinsics"], *size)
     logs, weights = np.full(tracked.shape, np.nan), np.zeros(tracked.shape)
     for person, seen in enumerate(tracked):
         frames = np.flatnonzero(seen)
         if not len(frames):
             continue
+
+        # The converter's body in each tracked frame, with that frame's own shape.
         with torch.no_grad():
             identity, q, _ = bh.from_classic(
                 human,
@@ -236,12 +299,16 @@ def _ruler(
                         for name in ("betas", *body.POSE_FIELDS)
                     }
                 ),
-                mass=False,  # the ruler reads vertices only: one bake per frame without the part inertias
+                # The ruler reads vertices only: one bake per frame without the part
+                # inertias.
+                mass=False,
             )
             mesh = identity.forward(q).vertices
-            facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(
-                dim=-1
-            ) < 0  # the camera is the origin
+
+            # The camera is the origin.
+            facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(dim=-1) < 0
+
+        # A frame with too few cloud points has no reading.
         for frame, vertices, front in zip(
             frames, mesh.cpu().numpy(), facing.cpu().numpy()
         ):
@@ -261,12 +328,15 @@ def _reading(
     size: tuple[int, int],
     options: dict,
 ) -> tuple[float, float]:
-    """One frame's log-scale and weight: front ``vertices (V, 3)`` against the ``cloud (n, 3)`` point at their pixel.
+    """Read one frame's log-scale and weight from its front vertices.
 
-    Both are in the camera's frame; ``trust (n,)`` is the cloud's confidence and ``intrinsic (3, 3)`` its pixels.
+    The front vertices (V, 3) are held against the cloud (n, 3) point at their pixel.
+    Both are in the camera's frame; trust (n,) is the cloud's confidence and intrinsic
+    (3, 3) its pixels.
     """
 
     def pixels(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return the pixel row and column of each point, and whether it is seen."""
         depth = xyz[:, 2]
         safe = np.where(depth > 0, depth, 1.0)
         u = np.rint(intrinsic[0, 0] * xyz[:, 0] / safe + intrinsic[0, 2]).astype(
@@ -277,6 +347,7 @@ def _reading(
         )
         return v, u, (depth > 0) & (u >= 0) & (u < size[1]) & (v >= 0) & (v < size[0])
 
+    # The cloud's depth and confidence at each pixel it covers.
     v, u, inside = pixels(cloud)
     smear = smear_weight(alongray_smear(cloud[inside]))
     depth_map, trust_map = np.full(size, np.nan, np.float32), np.zeros(size, np.float32)
@@ -284,6 +355,9 @@ def _reading(
         cloud[inside, 2],
         trust[inside],
     )
+
+    # Each vertex against the cloud's depth at its pixel. The least confident
+    # conf_drop_q drop, and the weighted median of the log ratios is the reading.
     v, u, inside = pixels(vertices)
     body_depth, cloud_depth = vertices[inside, 2], depth_map[v[inside], u[inside]]
     trust = trust_map[v[inside], u[inside]]
@@ -309,13 +383,16 @@ def _prefit(
 ) -> tuple[
     dict, tuple[np.ndarray, np.ndarray], tuple[np.ndarray, bh.Identity, torch.Tensor]
 ]:
-    """Fit ``people`` (rows of the body file) and the scale together, round by round.
+    """Fit the people and the scale together, round by round.
 
-    Returns the last pooled reading, the readings ``(P, T)`` behind it, and the fit: ``people``, their bodies and their
-    trajectories ``q (P, T, 211)`` in the camera frames.
+    The people are rows of the body file. Returns the last pooled reading, the readings
+    (P, T) behind it, and the fit: the people, their bodies and their trajectories
+    q (P, T, 211) in the camera frames.
     """
     device = human.spec.device
     tensor = partial(torch.as_tensor, device=device)
+
+    # Each person's shape is the median of their betas, and stays fixed.
     seen = tracked[people]
     betas = np.stack(
         [
@@ -335,6 +412,9 @@ def _prefit(
             },
         ),
     )
+
+    # The depth points, the sampled vertices, each person's row of the keypoint file,
+    # and cameras at the origin: the bodies are in the camera frames.
     cloud, counted, smear = (
         tensor(array) for array in _depth_points(clouds, people, seen, options)
     )
@@ -359,11 +439,14 @@ def _prefit(
     )
     problem.cached(terms.RobotManifold(human.model).project, name="pose", reads=("q",))
     problem.cached(bh.terms.human_state(identity, q="pose"), name="body")
+
+    # The objective, each term off until [scale.weights] weights it.
     term = partial(problem.scalar, weight=0.0)
     term(
         "chamfer",
         _chamfer(cloud, counted, smear, sample, gm_scale_m=options["gm_chamfer_m"]),
     )
+
     term(
         "reprojection",
         visual.keypoint_reprojection(
@@ -379,6 +462,8 @@ def _prefit(
             smooth_window_s=0.0,
         ),
     )
+
+    # The priors hold the converter's rotations, position and joint velocities.
     term("pose", visual.pose_prior(start))
     term("orientation", visual.orientation_prior(start))
     term("translation", _translation(start, seen))
@@ -389,6 +474,8 @@ def _prefit(
         ),
     )
 
+    # The rounds: the first frees each person's log scale, the later ones hold it at
+    # the pooled s. The fingers stay.
     fingers = torch.arange(human.model.nq, device=device) >= 7 + 4 * (
         body.BODY_JOINTS - 1
     )
@@ -421,6 +508,8 @@ def _prefit(
             ],
             x=x,
         )
+
+        # The fit's own reading of s, pooled as the ruler's.
         readings = _measure(
             identity,
             result.x,
@@ -443,6 +532,9 @@ def _prefit(
                 for name, loss in result.state.extra["terms"].items()
             ),
         )
+
+        # Every person goes on at the pooled s; the rounds stop once s moves less than
+        # 0.1 %.
         x = {
             "q": result.x["q"],
             "log_scale": torch.full_like(result.x["log_scale"], pooled["log_scale"]),
@@ -450,6 +542,7 @@ def _prefit(
         if abs(pooled["log_scale"] - previous["log_scale"]) < 1e-3:
             break
         previous = pooled
+
     logs, weights = np.full(tracked.shape, np.nan), np.zeros(tracked.shape)
     logs[people], weights[people] = readings
     return (
@@ -466,10 +559,14 @@ def _save_prefit(
     fitted: tuple[np.ndarray, bh.Identity, torch.Tensor] | None,
     scale: float,
 ) -> None:
-    """Write the converter's classic fields with the fitted people's tracked frames replaced by their fit."""
+    """Write the converter's classic fields with the fitted frames replaced.
+
+    The fitted people's tracked frames are replaced by their fit.
+    """
     fields = {
         name: smplx[name].astype(np.float32) for name in ("betas", *body.POSE_FIELDS)
     }
+
     if fitted is not None:
         people, identity, q = fitted
         classic = bh.to_classic(identity, q)
@@ -478,6 +575,7 @@ def _save_prefit(
         for row, person in enumerate(people):
             for name, values in fit.items():
                 fields[name][person, tracked[person]] = values[row, tracked[person]]
+
     files.save_npz(
         path,
         "bvr-prefit",
@@ -500,14 +598,19 @@ def _save_prefit(
 def _depth_points(
     clouds: Clouds, people: np.ndarray, tracked: np.ndarray, options: dict
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The fit's depth points ``(P, T, M, 3)`` in the camera frames, the mask ``(P, T, M)`` of real ones, and each
-    frame's smear weight ``(P, T)``: per frame the points above the ``conf_drop_q`` quantile of confidence, at most
-    ``max_points`` of them at even strides."""
+    """Gather the fit's depth points in the camera frames.
+
+    Returns the points (P, T, M, 3), the mask (P, T, M) of real ones, and each frame's
+    smear weight (P, T). Per frame: the points above the conf_drop_q quantile of
+    confidence, at most max_points of them at even strides.
+    """
     most = options["max_points"]
     cloud = np.zeros((*tracked.shape, most, 3), np.float32)
     counted, smear = np.zeros(cloud.shape[:3], bool), np.ones(tracked.shape, np.float32)
+
     for row, person in enumerate(people):
         for frame in np.flatnonzero(tracked[row]):
+            # The confident points, then at most max_points of them at even strides.
             points, trust = clouds(person, frame)
             if len(points):
                 points = points[trust >= np.quantile(trust, options["conf_drop_q"])]
@@ -516,6 +619,7 @@ def _depth_points(
                 if len(points) > most
                 else points
             )
+
             cloud[row, frame, : len(points)], counted[row, frame, : len(points)] = (
                 points,
                 True,
@@ -532,10 +636,12 @@ def _chamfer(
     *,
     gm_scale_m: float,
 ) -> Term:
-    """Term: each depth point near its nearest visible vertex, ``d^2 / (c^2 + d^2)`` with ``c = gm_scale_m / s``.
+    """Build a term: each depth point near its nearest visible vertex.
 
-    Distances are in the cloud's units (the body divided by its person's ``s``). Per frame the mean over the points,
-    per person the mean over the frames with a point and a visible vertex, weighted by ``smear (P, T)``.
+    The cost is d^2 / (c^2 + d^2) with c = gm_scale_m / s. Distances are in the cloud's
+    units (the body divided by its person's s). Per frame the mean over the points, per
+    person the mean over the frames with a point and a visible vertex, weighted by
+    smear (P, T).
     """
     people, frames = counted.shape[:2]
     points, real = cloud.flatten(0, 1), counted.flatten(0, 1)
@@ -548,10 +654,14 @@ def _chamfer(
             (body.points(sample) / scale).flatten(0, 1),
             visible.flatten(0, 1),
         )
+
+        # Each point's nearest visible vertex; the choice of match has no gradient.
         matched = vertices.gather(
             1, _nearest(points, vertices.detach(), seen)[..., None].expand(-1, -1, 3)
         )
         squared = (points - matched).square().sum(dim=-1)
+
+        # Geman-McClure at c = gm_scale_m / s, in the cloud's units.
         kernel = (
             (gm_scale_m / scale.detach())
             .square()
@@ -561,6 +671,8 @@ def _chamfer(
         rows = (squared / (kernel + squared) * real).sum(dim=1) / real.sum(
             dim=1
         ).clamp_min(1)
+
+        # The frames with a point and a visible vertex, weighted by their smear.
         weight = smear * (seen.any(dim=1) & real.any(dim=1)).view(people, frames)
         return (rows.view(people, frames) * weight).sum(dim=1) / weight.sum(
             dim=1
@@ -570,7 +682,10 @@ def _chamfer(
 
 
 def _translation(start: torch.Tensor, tracked: torch.Tensor) -> Term:
-    """Term: the root near its start position, the mean of ``|t - t_start|^2`` over the tracked frames, in m^2."""
+    """Build a term: the root near its start position.
+
+    The term is the mean of |t - t_start|^2 over the tracked frames, in m^2.
+    """
 
     def loss(pose: torch.Tensor) -> torch.Tensor:
         squared = (pose[..., :3] - start[..., :3]).square().sum(dim=-1)
@@ -582,10 +697,12 @@ def _translation(start: torch.Tensor, tracked: torch.Tensor) -> Term:
 def _start_velocity(
     start: torch.Tensor, tracked: torch.Tensor, time: motion.Time
 ) -> Term:
-    """Term: the joints move as they do at the start, the mean of ``|D p - D p_start|^2`` over joints and counted rows.
+    """Build a term: the joints move as they do at the start.
 
-    ``start (P, T, J, 3)`` are the start's joints and ``D`` is ``time.difference``, so the unit is m^2 per reference
-    step squared. A real motion costs nothing; a jitter the start did not have does.
+    The term is the mean of |D p - D p_start|^2 over joints and counted rows.
+    start (P, T, J, 3) are the start's joints and D is `time.difference`, so the unit is
+    m^2 per reference step squared. A real motion costs nothing; a jitter the start did
+    not have does.
     """
     rows, reference = time.rows(tracked, 1), time.difference(start)
 
@@ -611,12 +728,15 @@ def _measure(
     *,
     gm_scale_m: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The log-scale and weight each frame reads through the fit's own matches, ``(P, T)`` each.
+    """Read each frame's log-scale and weight through the fit's own matches.
 
-    At the fitted scale each depth point votes ``log z_vertex - log z_point`` of its nearest visible vertex, with the
-    Geman-McClure weight ``(1 + (d / gm_scale_m)^2)^-2`` of their distance in metres. A frame reads the weighted
-    median of its votes, with their summed weight times its smear weight; a frame whose votes weigh nothing has none.
+    At the fitted scale each depth point votes log z_vertex - log z_point of its nearest
+    visible vertex, with the Geman-McClure weight (1 + (d / gm_scale_m)^2)^-2 of their
+    distance in metres. A frame reads the weighted median of its votes, with their
+    summed weight times its smear weight; a frame whose votes weigh nothing has none.
+    Returns (P, T) each.
     """
+    # Each depth point at the fitted scale, and its nearest visible vertex.
     state = objective.posed(identity, x["q"])
     vertices, seen = (
         state.points(sample).flatten(0, 1),
@@ -626,6 +746,8 @@ def _measure(
     matched = vertices.gather(
         1, _nearest(points, vertices, seen)[..., None].expand(-1, -1, 3)
     )
+
+    # Each vote and its weight.
     depth, matched_depth = cloud.flatten(0, 1)[..., 2], matched[..., 2]
     real = counted.flatten(0, 1) & (depth > 0) & (matched_depth > 0)
     weight = (1 + ((matched - points).norm(dim=-1) / gm_scale_m).square()).pow(
@@ -634,18 +756,24 @@ def _measure(
     ratio = torch.where(
         real, matched_depth.clamp_min(1e-9).log() - depth.clamp_min(1e-9).log(), 0.0
     )
+
+    # Each frame's weighted median.
     logs, weights = np.full(len(points), np.nan), np.zeros(len(points))
     for row, (votes, strengths) in enumerate(
         zip(ratio.cpu().numpy(), weight.cpu().numpy())
     ):
         if strengths.sum() > 1e-6:
             logs[row], weights[row] = weighted_median(votes, strengths), strengths.sum()
+
     shape = counted.shape[:2]
     return logs.reshape(shape), weights.reshape(shape) * smear.cpu().numpy()
 
 
 def _facing(state: bh.HumanState, sample: torch.Tensor) -> torch.Tensor:
-    """Which vertices of ``sample`` face the camera, ``(..., Ns)``, for bodies in the camera's frame."""
+    """Return which sampled vertices face the camera, (..., Ns).
+
+    The bodies are in the camera's frame.
+    """
     mesh = state.vertices
     normals = vertex_normals(mesh, state.identity.human.spec.faces)[..., sample, :]
     return (normals * mesh[..., sample, :]).sum(dim=-1) < 0
@@ -655,12 +783,17 @@ def _facing(state: bh.HumanState, sample: torch.Tensor) -> torch.Tensor:
 def _nearest(
     points: torch.Tensor, vertices: torch.Tensor, visible: torch.Tensor
 ) -> torch.Tensor:
-    """The index of each point's nearest visible vertex ``(R, M)``, for ``points (R, M, 3)``, ``vertices (R, N, 3)``."""
+    """Return the index of each point's nearest visible vertex, (R, M).
+
+    points (R, M, 3), vertices (R, N, 3) and visible (R, N), CHUNK rows at a time.
+    """
     found = []
     for start in range(0, len(points), CHUNK):
         distance = torch.cdist(
             points[start : start + CHUNK], vertices[start : start + CHUNK]
         )
+
+        # A hidden vertex is nobody's nearest.
         found.append(
             distance.masked_fill_(~visible[start : start + CHUNK, None], torch.inf)
             .min(dim=-1)
