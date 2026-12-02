@@ -29,6 +29,17 @@ from bvr_datasets.climbingvideos.scene_db import ScenePaths, select_targets
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Assign a side to every unlabelled target scene, and write the labels.
+
+    Args:
+        argv: Command-line arguments; None reads `sys.argv`.
+
+    Returns:
+        0, the exit code.
+
+    Raises:
+        SystemExit: A video already has scenes on both sides.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, help="a delta over configs/corpus.toml")
     parser.add_argument(
@@ -37,12 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg = config.load(args.config, defaults=CONFIG)
-    corpus, split = cfg["corpus"], cfg["split"]
-    test_frac, max_scenes, seed = (
-        split["test_frames_frac"],
-        split["max_test_video_scenes"],
-        split["seed"],
-    )
+    corpus = cfg["corpus"]
+    split = cfg["split"]
+    test_frac = split["test_frames_frac"]
+    max_scenes = split["max_test_video_scenes"]
+    seed = split["seed"]
 
     paths = ScenePaths(CLIMBING)
     conn = paths.connect()
@@ -53,6 +63,8 @@ def main(argv: list[str] | None = None) -> int:
         if corpus["rope_supported"] < 0
         else corpus["rope_supported"],
     )
+
+    # The label of every scene of the database, targets or not; None when unlabelled.
     labels = {
         r["scene_id"]: r["dataset_split"]
         for r in conn.execute("SELECT scene_id, dataset_split FROM scenes")
@@ -64,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
 
     total_frames = sum(r["n_frames"] for r in rows)
     target = round(test_frac * total_frames)
-    assign: dict[str, str] = {}  # scene_id -> side, previously-unlabelled scenes only
+    # The side of each previously unlabelled scene, by scene id.
+    assign: dict[str, str] = {}
 
     # 1) Existing labels win; unlabelled scenes of a labelled video inherit its side.
     test_frames = 0
@@ -75,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(
                 f"video {video} already has scenes on BOTH sides — fix manually"
             )
+
         if sides:
             side = sides.pop()
             for r in scenes:
@@ -102,22 +116,28 @@ def main(argv: list[str] | None = None) -> int:
         if labels[row["scene_id"]] is None and row["scene_id"] not in assign:
             assign[row["scene_id"]] = "train"
 
+    # Print the plan: the corpus and the target, then the new labels.
     n_test = sum(1 for side in assign.values() if side == "test")
     print(
         f"corpus: {len(rows)} scenes / {len(by_video)} videos / {total_frames} frames"
     )
     print(
-        f"target test frames: {target} ({test_frac:.0%}); reached: {test_frames} ({test_frames / total_frames:.1%})"
+        f"target test frames: {target} ({test_frac:.0%}); "
+        f"reached: {test_frames} ({test_frames / total_frames:.1%})"
     )
+
     print(
         f"new test videos ({len(chosen)}, ≤{max_scenes} scenes each): {sorted(chosen)}"
     )
     print(
-        f"assigning: {n_test} test + {len(assign) - n_test} train (previously unlabelled scenes)"
+        f"assigning: {n_test} test + {len(assign) - n_test} train "
+        "(previously unlabelled scenes)"
     )
+
     if args.dry_run:
         return 0
 
+    # The assignment goes to a JSON file first, so it can be rolled back.
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = paths.scenes_db.parent / f"dataset_split_assign_{stamp}.json"
     out.write_text(json.dumps(assign, indent=1, sort_keys=True))

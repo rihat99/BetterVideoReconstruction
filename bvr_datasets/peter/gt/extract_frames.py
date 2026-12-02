@@ -10,11 +10,13 @@ recording must start with nobody in shot. ``cam_3`` was mounted 90 degrees off:
 its frames are rotated to upright (real "down" was the image's right edge, so a
 90-degree clockwise turn).
 
-Writes ``<save-dir>/scene/<set>/frames/<cam>.png`` + ``frames.json`` (the recordings it read under
-``source_recording``); the stored ground truth's root is ``<data root>/peter/climb_wall_3_gt``.
+Writes `<save-dir>/scene/<set>/frames/<cam>.png` and `frames.json`, which lists the
+recordings it read under `source_recording`. The stored ground truth's root is
+`<data root>/peter/climb_wall_3_gt`.
 
     uv run python bvr_datasets/peter/gt/extract_frames.py --save-dir <root> \\
-        --frames 00:cam_left=<recording> 00:cam_right=<recording> ... 32:cam_3=<recording>
+        --frames 00:cam_left=<recording> 00:cam_right=<recording> ... \\
+        32:cam_3=<recording>
 """
 
 from __future__ import annotations
@@ -49,6 +51,18 @@ FRAME = 0
 
 
 def read_frame(video: Path, index: int) -> cv2.typing.MatLike:
+    """Read one frame of a video.
+
+    Args:
+        video: The video file.
+        index: The frame to read, counted from 0.
+
+    Returns:
+        The frame as OpenCV decodes it (BGR).
+
+    Raises:
+        RuntimeError: OpenCV cannot read that frame.
+    """
     cap = cv2.VideoCapture(str(video))
     cap.set(cv2.CAP_PROP_POS_FRAMES, index)
     ok, frame = cap.read()
@@ -58,11 +72,20 @@ def read_frame(video: Path, index: int) -> cv2.typing.MatLike:
 
 
 def upright(cam: str, frame: cv2.typing.MatLike) -> cv2.typing.MatLike:
-    """Rotate cam_3 to upright; the other cameras are already level."""
+    """Rotate a frame of cam_3 to upright; the other cameras are already level.
+
+    Args:
+        cam: The camera name.
+        frame: The raw frame of that camera.
+
+    Returns:
+        The frame turned 90 degrees clockwise for cam_3, else `frame` itself.
+    """
     return cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE) if cam == "cam_3" else frame
 
 
 def main() -> None:
+    """Write each set's people-free frame of every camera, and frames.json."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--save-dir",
@@ -70,40 +93,56 @@ def main() -> None:
         required=True,
         help="the ground truth's root: <save-dir>/scene/<set>/",
     )
+
     ap.add_argument(
         "--frames",
         nargs="+",
         required=True,
         metavar="SET:CAMERA=RECORDING",
-        help="for every set and camera, a recording of that set whose frame 0 shows the wall with nobody in shot",
+        help=(
+            "for every set and camera, a recording of that set whose frame 0 shows "
+            "the wall with nobody in shot"
+        ),
     )
+
     args = ap.parse_args()
+
+    # Exactly one recording for every set and camera.
     expected = [f"{name}:{cam}" for name in SETS for cam in CAMS]
     chosen = dict(item.partition("=")[::2] for item in args.frames)
     if missing := [key for key in expected if not chosen.get(key)]:
         ap.error(
-            f"--frames lacks {', '.join(missing)}: one SET:CAMERA=RECORDING for every set and camera"
+            f"--frames lacks {', '.join(missing)}: one SET:CAMERA=RECORDING for every "
+            "set and camera"
         )
+
     if unknown := sorted(set(chosen) - set(expected)):
         ap.error(
-            f"--frames names {', '.join(unknown)}; the sets are {', '.join(SETS)}, the cameras {', '.join(CAMS)}"
+            f"--frames names {', '.join(unknown)}; the sets are {', '.join(SETS)}, "
+            f"the cameras {', '.join(CAMS)}"
         )
+
     for name, spec in SETS.items():
         out = args.save_dir / "scene" / name / "frames"
         out.mkdir(parents=True, exist_ok=True)
         source = {cam: chosen[f"{name}:{cam}"] for cam in CAMS}
         for cam, rec in source.items():
-            cv2.imwrite(
-                str(out / f"{cam}.png"),
-                upright(cam, read_frame(ORIG / rec / f"{cam}.mkv", FRAME)),
-            )
+            path = str(out / f"{cam}.png")
+            raw = read_frame(ORIG / rec / f"{cam}.mkv", FRAME)
+            cv2.imwrite(path, upright(cam, raw))
+
+        # The record of which recording each frame came from.
         meta = {
             "frame_index": FRAME,
             "source_recording": source,
-            "cam_3_rotation": "ROTATE_90_CLOCKWISE applied to the raw frame (raw 1920x1080 -> upright 1080x1920)",
+            "cam_3_rotation": (
+                "ROTATE_90_CLOCKWISE applied to the raw frame "
+                "(raw 1920x1080 -> upright 1080x1920)"
+            ),
             "calibration": spec["calibration"],
             "recordings": spec["recordings"],
         }
+
         (out / "frames.json").write_text(json.dumps(meta, indent=2) + "\n")
         print(f"{name}: {source} -> {out}")
 
