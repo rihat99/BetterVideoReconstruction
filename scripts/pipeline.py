@@ -4,15 +4,16 @@
         [--config <delta.toml>] [--steps a,b] [--upstream <root>] [--skip-existing]
         [--shard i/n] [--dry-run]
 
-Each clip gets its own tree, ``<save-dir>/<stem>/``. The options name what to process; every knob
-is a key of ``configs/bvr.toml``, and ``--config`` names a delta over it. The steps, their order
-and their files are the table ``bvr.run.STEPS``; without ``--steps`` the chain is ``[run].steps``.
+Each clip gets its own tree, `<save-dir>/<stem>/`. The options name what to process.
+Every knob is a key of `configs/bvr.toml`, and `--config` names a delta over it. The
+steps, their order and their files are the table `bvr.run.STEPS`; without `--steps`
+the chain is `[run].steps`.
 
-``--upstream`` names another run root: a stage reads from it what this run does not have, and
-writes only under ``--save-dir``. ``--skip-existing`` skips a step for a clip while its manifest
-says complete and its config, code, libraries and inputs are unchanged. ``--shard i/n`` takes every n-th
-clip, so n runs on n GPUs fill one root. The exit code is 0 when every step of every clip is
-complete.
+`--upstream` names another run root: a stage reads from it what this run does not
+have, and writes only under `--save-dir`. `--skip-existing` skips a step for a clip
+while its manifest says complete and its config, code, libraries and inputs are
+unchanged. `--shard i/n` takes every n-th clip, so n runs on n GPUs fill one root. The
+exit code is 0 when every step of every clip is complete.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from bvr.config import ConfigError
 
 
 def main() -> int:
+    """Run the chain over the clips the options name and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--source",
@@ -40,9 +42,12 @@ def main() -> int:
         help="the run root: <save-dir>/<stem>/ per clip",
     )
     parser.add_argument("--config", type=Path, help="a delta over configs/bvr.toml")
+
+    # Which steps and clips run, and how.
     parser.add_argument(
         "--steps",
-        help=f"comma-separated steps, in chain order: {','.join(s.name for s in run.STEPS)}",
+        help="comma-separated steps, in chain order: "
+        f"{','.join(s.name for s in run.STEPS)}",
     )
     parser.add_argument(
         "--upstream", type=Path, help="a run root to read missing inputs from"
@@ -59,9 +64,11 @@ def main() -> int:
         "--dry-run", action="store_true", help="log the commands and touch nothing"
     )
     options = parser.parse_args()
+
     index, _, count = options.shard.partition("/")
     if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
         parser.error(f"--shard {options.shard}: expected i/n with 1 <= i <= n")
+
     try:
         return run.chain(
             options.source,
