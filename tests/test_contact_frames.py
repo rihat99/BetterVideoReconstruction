@@ -1,4 +1,7 @@
-"""Contact frames: a frame's outward normal is the z axis of its pose (``bvr.body.frame_normals``)."""
+"""Contact frames: a frame's outward normal is the z axis of its pose.
+
+The function under test is `bvr.body.frame_normals`.
+"""
 
 from __future__ import annotations
 
@@ -24,8 +27,11 @@ def test_frame_normals_follows_a_rotation(
     angle_deg: float,
     expected: tuple[float, float, float],
 ):
-    """Rotating a frame by an angle tips its z normal, worked by hand: about x to ``(0, -sin angle, cos angle)``, about
-    y to ``(sin angle, 0, cos angle)``."""
+    """Rotating a frame tips its z normal to the value worked by hand.
+
+    About x the normal goes to (0, -sin angle, cos angle), about y to
+    (sin angle, 0, cos angle).
+    """
     angle = math.radians(angle_deg)
     quaternion = torch.tensor(
         [[*(math.sin(angle / 2) * a for a in axis), math.cos(angle / 2)]]

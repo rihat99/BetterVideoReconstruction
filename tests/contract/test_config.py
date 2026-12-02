@@ -1,4 +1,7 @@
-"""The config loader refuses what would otherwise run with a default: a misspelled key above all."""
+"""The config loader refuses what would otherwise run with a default.
+
+A misspelled key above all.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from bvr.run import STEPS
 
 
 def delta(tmp_path: Path, text: str, name: str = "delta.toml") -> Path:
+    """Write a config file of `text` under `tmp_path` and return its path."""
     path = tmp_path / name
     path.write_text(text)
     return path
