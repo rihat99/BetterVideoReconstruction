@@ -85,7 +85,7 @@ def upright(cam: str, frame: cv2.typing.MatLike) -> cv2.typing.MatLike:
 
 
 def main() -> None:
-    """Write the people-free frame of every camera of every set, and frames.json."""
+    """Write each set's people-free frame of every camera, and frames.json."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--save-dir",
