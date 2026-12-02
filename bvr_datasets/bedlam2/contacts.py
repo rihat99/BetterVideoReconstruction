@@ -1,52 +1,52 @@
-"""Ground contact for BEDLAM2 ground truth: which skin points are on the floor.
+"""Ground contact for BEDLAM2 ground truth: the skin points on the floor.
 
-BEDLAM2 is the easy case for contact detection and it is worth saying why. The
-motion is mocap, so it does not drift or float the way an estimated body does; the
-floor is a plane the renderer itself stood everyone on, so it is known exactly
-rather than fitted to a point cloud; and the scenes are flat ground, so there is no
-geometry to reason about. Three measurements are enough:
+BEDLAM2 is the easy case for contact detection, and it is worth saying why. The
+motion is mocap, so it does not drift or float the way an estimated body does. The
+floor is a plane the renderer itself stood everyone on, so it is known exactly rather
+than fitted to a point cloud. And the scenes are flat ground, so there is no geometry
+to reason about. Three measurements are enough:
 
-* **height** — how far a contact frame sits above the stored floor plane. The band
-  is wide (``[bedlam].enter_m``), and the reason is the shoes: BEDLAM2 lifts the *whole
-  body* by the sole thickness and poses the naked mesh inside a flat shoe, so with the
-  heel on the ground the toes ride 5–7 cm up, and a kneeling body's knees and palms
-  sit 4–7 cm up, all visibly on the floor in the render.
-* **stillness** — the contact frame's speed. It is BetterRobot's: the frame's
-  Jacobian times the generalised velocity of the trajectory
-  (:func:`generalised_velocity`), averaged over a tenth of a second on whichever side
-  of now is calmer (:func:`calm_speed`), so a plant is still right up to its last frame
-  and mocap jitter does not flicker a label.
-* **facing** — whether the skin at that point looks at the floor. Each contact frame
+* height: how far a contact frame sits above the stored floor plane. The band is
+  wide (`[bedlam].enter_m`), and the reason is the shoes. BEDLAM2 lifts the whole
+  body by the sole thickness and poses the naked mesh inside a flat shoe, so with the
+  heel on the ground the toes ride 5-7 cm up, and a kneeling body's knees and palms
+  sit 4-7 cm up, all visibly on the floor in the render.
+* stillness: the contact frame's speed. It is BetterRobot's: the frame's Jacobian
+  times the generalised velocity of the trajectory (`generalised_velocity`), averaged
+  over a tenth of a second on whichever side of now is calmer (`calm_speed`). So a
+  plant is still right up to its last frame, and mocap jitter does not flicker a
+  label.
+* facing: whether the skin at that point looks at the floor. Each contact frame
   carries its own outward surface normal. This is what keeps the wide height band
-  honest: the ball of a vertical foot (toes tucked under, kneeling) sits 7–10 cm up
-  and perfectly still, and only its normal — 60–75° from straight down — says it is
-  not resting on anything. ``[bedlam].max_tilt_deg`` is set just above the kneeling
-  patella (45°) and the sacrum (46°), which are real contacts.
+  honest. The ball of a vertical foot (toes tucked under, kneeling) sits 7-10 cm up
+  and perfectly still, and only its normal, 60-75 degrees from straight down, says it
+  is not resting on anything. `[bedlam].max_tilt_deg` is set just above the kneeling
+  patella (45 degrees) and the sacrum (46 degrees), which are real contacts.
 
-Height alone would label a foot swinging low through mid-stride; stillness alone
-would label a hand held motionless in the air; facing alone would label the back of
+Height alone would label a foot swinging low through mid-stride. Stillness alone
+would label a hand held motionless in the air. Facing alone would label the back of
 every hand that passes near the ground. The readout is the contact detector's own
-rules (:mod:`bvr.contacts.detector`) wired to a plane instead of a scene cloud: gate
-the height by the speed and the facing, then run hysteresis with a minimum duration
-so a label is an episode rather than a flicker.
+rules (`bvr.contacts.detector`) wired to a plane instead of a scene cloud: gate the
+height by the speed and the facing, then run hysteresis with a minimum duration so a
+label is an episode rather than a flicker.
 
-All 35 contact frames are eligible. BEDLAM2's motion library is full of floor work —
-yoga, sitting, lying — where the sacrum, back, head and sit bones are genuinely the
+All 35 contact frames are eligible. BEDLAM2's motion library is full of floor work
+(yoga, sitting, lying) where the sacrum, back, head and sit bones are genuinely the
 contact, so restricting the readout to feet and hands would be wrong here.
 
 Two limits worth knowing before trusting a label:
 
-* **The facing gate is on the authored normal, not the posed skin.** The frames were
+* The facing gate is on the authored normal, not the posed skin. The frames were
   authored on the rest mesh, so a rounded part touches with whatever bit of it faces
-  down: with the hand flat the thumb pad faces inward (61–69°), so the thumb is
-  nearly never labelled on a flat hand, and toes tucked under lose their pad (55–68°)
-  — the toe tip is the contact there, and no frame sits on it. Measured on the 200
-  viewer scenes against the posed mesh vertex under each frame (touching when within
-  a centimetre of the plane), the gate costs 4.6 points of recall, almost all of it
-  the thumb.
-* **The floor is one plane per sequence.** A person on an unmodelled step is blind to
-  the readout; ``scene_contacts`` reports the share of frames where the whole body is
-  between the enter height and ``[bedlam].suspect_m`` as ``plane_suspect``.
+  down. With the hand flat the thumb pad faces inward (61-69 degrees), so the thumb
+  is nearly never labelled on a flat hand. Toes tucked under lose their pad (55-68
+  degrees): the toe tip is the contact there, and no frame sits on it. Measured on
+  the 200 viewer scenes against the posed mesh vertex under each frame (touching when
+  within a centimetre of the plane), the gate costs 4.6 points of recall, almost all
+  of it the thumb.
+* The floor is one plane per sequence. A person on an unmodelled step is blind to the
+  readout. `scene_contacts` reports the share of frames where the whole body is
+  between the enter height and `[bedlam].suspect_m` as `plane_suspect`.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ from better_robot import kinematics
 from bvr import body
 from bvr.contacts import detector
 
-#: The label schema of ``contacts_<n>.npz``, which this file shares.
+# The label schema of `contacts_<n>.npz`, which this file shares.
 CONTACT_LABEL_SCHEMA = 2
 CONTACT_LABEL_METHOD = "bedlam2-gt-floor-speed-v3"
 
@@ -70,11 +70,19 @@ POSE_CHUNK = 256
 
 
 def generalised_velocity(model, q: torch.Tensor, *, fps: float) -> torch.Tensor:
-    """Tangent-space velocity ``(N, nv)`` of a configuration trajectory ``(N, nq)``, per second.
+    """Differentiate a configuration trajectory into tangent-space velocity.
 
-    The central difference of neighbouring frames on the BetterRobot manifold. At the first
-    and last frame it is the neighbour's: a contact readout must not see the clip's edges as
-    still.
+    The velocity is the central difference of neighbouring frames on the BetterRobot
+    manifold. At the first and last frame it is the neighbour's: a contact readout
+    must not see the clip's edges as still.
+
+    Args:
+        model: The BetterRobot model of the trajectory.
+        q: (N, nq) configurations.
+        fps: Frames per second.
+
+    Returns:
+        (N, nv) velocity per second.
     """
     step = kinematics.difference(model, q[:-1], q[1:]) * fps  # (N - 1, nv)
     velocity = 0.5 * (step[:-1] + step[1:])  # (N - 2, nv)
@@ -82,13 +90,21 @@ def generalised_velocity(model, q: torch.Tensor, *, fps: float) -> torch.Tensor:
 
 
 def calm_speed(speed: torch.Tensor, *, fps: float, window_s: float) -> torch.Tensor:
-    """Speed averaged over the calmer half-window either side of now ``(N, F)``.
+    """Average the speed over the calmer half-window either side of now.
 
-    A window centred on ``t`` needs the whole window inside a contact and so erodes
-    a foot plant by half a window at each end (a 0.4 s stance at 2 m/s got zero
-    frames). Averaging forwards and backwards separately and taking the smaller means
-    one side lies inside the contact right up to its last frame. Where the clip has
-    no room for a half-window the other side decides alone.
+    A window centred on t needs the whole window inside a contact and so erodes a foot
+    plant by half a window at each end (a 0.4 s stance at 2 m/s got zero frames).
+    Averaging forwards and backwards separately and taking the smaller means one side
+    lies inside the contact right up to its last frame. Where the clip has no room for
+    a half-window the other side decides alone.
+
+    Args:
+        speed: (N, F) speed of each contact frame.
+        fps: Frames per second.
+        window_s: The whole window in seconds.
+
+    Returns:
+        (N, F) calm speed, 0 where neither half-window fits.
     """
     reach = max(1, int(round(float(window_s) * float(fps) / 2.0)))
     n, device = speed.shape[0], speed.device
@@ -97,6 +113,7 @@ def calm_speed(speed: torch.Tensor, *, fps: float, window_s: float) -> torch.Ten
     infinity = torch.full((), float("inf"), device=device, dtype=speed.dtype)
 
     def average(index: torch.Tensor, usable: torch.Tensor) -> torch.Tensor:
+        """Average the speed at the (N, reach) indices, inf where not usable."""
         return torch.where(
             usable[:, None], speed[index.clamp(0, n - 1)].mean(dim=1), infinity
         )
@@ -118,20 +135,29 @@ def frame_positions(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pose one person's whole clip and measure everything the readout needs.
 
-    :param identity: one person's body (:func:`bvr.body.bake` of one shape).
-    :param q: ``(N, 211)`` world-frame trajectory.
-    :returns: ``(frames (N, F, 3), velocities (N, F, 3), normals (N, F, 3),
-        mesh_low (N,))`` — the contact frames' world positions and velocities, the
-        outward direction the skin faces at each of them, and how far the body's
-        **lowest vertex** sits above the floor. The last comes free from the same
-        forward pass and is what makes the support check independent of the labels:
-        it says whether the body was touching at all, without consulting the 35 points
-        the detector looks at.
+    Args:
+        identity: One person's body (`bvr.body.bake` of one shape).
+        q: (N, 211) world-frame trajectory.
+        up: (3,) unit world up.
+        centroid: (3,) any point on the floor plane.
+        fps: Frames per second.
+        chunk: Frames posed at once.
+
+    Returns:
+        frames: (N, F, 3) world positions of the contact frames.
+        velocities: (N, F, 3) their world velocities.
+        normals: (N, F, 3) the outward direction the skin faces at each of them.
+        mesh_low: (N,) how far the body's lowest vertex sits above the floor. It
+            comes free from the same forward pass and makes the support check
+            independent of the labels: it says whether the body was touching at all,
+            without consulting the 35 points the detector looks at.
     """
     names = identity.human.contact_frames.names
     qdot = generalised_velocity(identity.model, q, fps=fps)
     origins = q.new_zeros(len(names), 3)
     parts = []
+
+    # Pose the clip in chunks: positions, Jacobian velocities, normals, lowest vertex.
     for start in range(0, len(q), chunk):
         with torch.no_grad():
             state = identity.forward(q[None, start : start + chunk])
@@ -139,6 +165,8 @@ def frame_positions(
             jacobians = kinematics.point_jacobian(
                 state.model, state.kinematics, frames=names, points=origins
             )[0]
+
+            # A frame's velocity is its point Jacobian times the trajectory velocity.
             parts.append(
                 (
                     frames[..., :3],
@@ -167,31 +195,37 @@ def contact_from_floor(
 ) -> dict[str, torch.Tensor]:
     """Label one person's contact frames against a known floor plane.
 
-    The six knobs are the keys of ``[bedlam]`` in ``bvr_datasets/bedlam2/configs/bedlam.toml``, which says what each
-    one means and why it has its value.
+    The six knobs are the keys of `[bedlam]` in
+    `bvr_datasets/bedlam2/configs/bedlam.toml`, which says what each one means and why
+    it has its value.
 
-    :param positions: contact-frame world positions ``(N, F, 3)``.
-    :param velocities: their world linear velocities ``(N, F, 3)``, m/s.
-    :param normals: the outward unit normal at each of them ``(N, F, 3)``.
-    :param up: unit world up ``(3,)`` — BEDLAM2's is ``-y``.
-    :param centroid: any point on the floor plane ``(3,)``.
-    :param fps: frames per second, for the speed window and the minimum span.
-    :returns: ``contact (N, F)`` bool plus the three measurements behind it —
-        ``height (N, F)`` in metres, ``speed (N, F)`` in m/s as the gate read it
-        (:func:`calm_speed`), and ``tilt (N, F)`` in degrees from straight down.
+    Args:
+        positions: (N, F, 3) contact-frame world positions.
+        velocities: (N, F, 3) their world linear velocities, m/s.
+        normals: (N, F, 3) the outward unit normal at each of them.
+        up: (3,) unit world up. BEDLAM2's is -y.
+        centroid: (3,) any point on the floor plane.
+        fps: Frames per second, for the speed window and the minimum span.
+
+    Returns:
+        A dict of the (N, F) bool `contact` and the three measurements behind it:
+        `height` (N, F) in metres, `speed` (N, F) in m/s as the gate read it
+        (`calm_speed`), and `tilt` (N, F) in degrees from straight down.
     """
     height = (positions - centroid) @ up  # (N, F) above the floor
     tilt = torch.rad2deg(torch.arccos((normals @ -up).clamp(-1.0, 1.0)))
     speed = calm_speed(velocities.norm(dim=-1), fps=fps, window_s=window_s)
+
     # A point that moves, or whose skin faces away from the floor, is not resting on it
-    # however low it is: it looks infinitely far from the ground, so it can neither start
-    # nor hold a span.
+    # however low it is. It looks infinitely far from the ground, so it can neither
+    # start nor hold a span.
     resting = ((speed < 2.0 * still_mps) & (tilt <= max_tilt_deg)).cpu().numpy()
     gated = np.where(resting, height.cpu().numpy(), np.inf)
     contact = detector.min_span(
         detector.hysteresis(gated < enter_m, gated < exit_m),
         max(1, math.ceil(min_span_s * fps)),
     )
+
     return {
         "contact": torch.as_tensor(contact),
         "height": height,
@@ -203,14 +237,21 @@ def contact_from_floor(
 def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
     """Label every person in one BEDLAM2 scene.
 
-    :param gt_dir: the scene's ``features/gt/<aa>/<bb>/<scene_id>`` directory.
-    :param human: the pipeline's body (:func:`bvr.body.load`), on the device the scene is posed on.
-    :param knobs: the ``[bedlam]`` table: the knobs of :func:`contact_from_floor`, ``touch_m`` and ``suspect_m``.
-    :returns: the arrays :func:`save_contacts` stores, keyed by npz field name.
+    Args:
+        gt_dir: The scene's `features/gt/<aa>/<bb>/<scene_id>` directory.
+        human: The pipeline's body (`bvr.body.load`), on the device the scene is
+            posed on.
+        knobs: The `[bedlam]` table: the knobs of `contact_from_floor`, `touch_m`
+            and `suspect_m`.
+
+    Returns:
+        The arrays `save_contacts` stores, keyed by npz field name.
     """
     device = human.spec.device
     knobs = dict(knobs)
     touch_m, suspect_m = knobs.pop("touch_m"), knobs.pop("suspect_m")
+
+    # The scene's floor plane, frame rate and bodies.
     meta = np.load(gt_dir / "smplx.npz")
     grav = np.load(gt_dir / "gravity.npz")
     up = torch.as_tensor(np.asarray(grav["up_world"], np.float32), device=device)
@@ -222,11 +263,13 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
     people, frames = q.shape[:2]
     names = list(human.contact_frames.names)
 
+    # The labels and the measurements behind them, per person, frame and contact frame.
     contact = np.zeros((people, frames, len(names)), bool)
     height = np.zeros((people, frames, len(names)), np.float32)
     speed = np.zeros((people, frames, len(names)), np.float32)
     tilt = np.zeros((people, frames, len(names)), np.float32)
     lowest = np.zeros((people, frames), np.float32)
+
     for person in range(people):
         identity = body.bake(
             human, torch.as_tensor(betas[person : person + 1], device=device)
@@ -238,6 +281,7 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
             centroid=centroid,
             fps=fps,
         )
+
         out = contact_from_floor(
             positions, velocities, normals, up=up, centroid=centroid, fps=fps, **knobs
         )
@@ -276,6 +320,11 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
 
 
 def save_contacts(path: Path, fields: dict) -> None:
-    """Write ``gt/contacts.npz`` — the label schema the viewer already reads."""
+    """Write `gt/contacts.npz` in the label schema the viewer already reads.
+
+    Args:
+        path: The file to write.
+        fields: The arrays of `scene_contacts`, keyed by npz field name.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **fields)
