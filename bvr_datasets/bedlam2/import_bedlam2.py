@@ -895,8 +895,9 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
                 f"frames from {start}, need {n_frames}"
             )
 
-        # Place the body: yaw it about the world up and flip into OpenCV axes, about
-        # the rest pelvis.
+        # Place the body: flip the motion into OpenCV axes (180 degrees about x), yaw
+        # it about the vertical y axis and move it to its be_seq.csv position. The rest
+        # pelvis enters transl because SMPL-X turns global_orient about the pelvis.
         shape10 = np.ascontiguousarray(betas[:NUM_BETAS])
         pelvis = pelvis_offset(shape10.tobytes())
         placement = axis_rotation(1, person["yaw"] - 90.0) * Rotation.from_matrix(

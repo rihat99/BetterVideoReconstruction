@@ -293,12 +293,11 @@ def test_sensor_forces_rotates_the_plates_and_masks_the_unseen(tmp_path: Path) -
 
 
 def test_best_lag_finds_a_known_shift_and_refuses_an_unresolved_one() -> None:
-    """A known delay keeps its documented sign; a flat optimum is unresolved.
+    """A known delay keeps its documented sign; no boundary lag is reported.
 
-    Two straight ramps are perfectly aligned, yet every shift of them correlates exactly
-    as well, so the argmax lands on the scan boundary and means nothing. Reporting it as
-    a measured lag is how a "0 = the sync holds" reading goes wrong, so the boundary is
-    NaN.
+    Two straight ramps are perfectly aligned, yet every shift of them correlates about
+    equally well, so the argmax means nothing. Reporting a lag on the scan boundary as
+    measured is how a "0 = the sync holds" reading goes wrong, so the boundary is NaN.
     """
     from bvr_datasets.opencap.compare_opencap_forces import MAX_LAG, best_lag
 
@@ -462,10 +461,11 @@ def test_resampling_honours_the_measured_time_offset() -> None:
 
 
 def test_joint_sync_recovers_a_positive_offset_despite_a_constant_offset() -> None:
-    """The joint scan returns +23 frames despite a 0.2 m calibration offset.
+    """The joint scan returns +23 frames despite a constant calibration offset.
 
-    Video frame i shows mocap time (i + 23) / 60 and the calibration is 0.2 m off. The
-    joint scan must return +23 to a fraction of a frame.
+    Video frame i shows mocap time (i + 23) / 60 and the calibration is off by a
+    constant (0.2, -0.1, 0.15) m. The joint scan must return +23 to a fraction of a
+    frame.
     """
     from bvr_datasets.opencap.sync_opencap import MAX_SHIFT, best_shift, joint_curve
 
@@ -543,12 +543,12 @@ def test_joint_sync_halves_scan_the_widened_window(tmp_path: Path, monkeypatch) 
 
 
 def test_sync_scan_recovers_a_shift_despite_a_constant_offset() -> None:
-    """The sync scan recovers a 14-frame shift despite a 40 px offset.
+    """The sync scan recovers a 14-frame shift despite a constant pixel offset.
 
     The video runs 14 frames behind the mocap (video frame i + 14 shows mocap frame i)
-    and the calibration is 40 px off. Only the time shift must come out, to a fraction
-    of a frame, as +14: proj[i] matches kp[i + 14], and the mocap offset is its
-    negative.
+    and the calibration is off by a constant (40, -25) px. Only the time shift must
+    come out, to a fraction of a frame, as +14: proj[i] matches kp[i + 14], and the
+    mocap offset is its negative.
     """
     from bvr_datasets.opencap.sync_opencap import best_shift, error_curve
 

@@ -1,7 +1,4 @@
-"""`bvr.stages.solve_dynamics`: the kindyn_1 file at gaps and track ends.
-
-What the `kindyn_1` file says beside a tracking gap and where a track ends.
-"""
+"""`bvr.stages.solve_dynamics`: the kindyn_1 file at gaps and track ends."""
 
 from __future__ import annotations
 

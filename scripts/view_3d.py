@@ -1,4 +1,4 @@
-"""View the clips of a run in a browser: scene, cameras and video, bodies, contacts and forces, over time.
+r"""View the clips of a run in a browser: scene, cameras and video, bodies, contacts and forces, over time.
 
 The viewer takes the pipeline's targets: the videos of `--source` (one video or a
 folder of them) whose clips `--save-dir` holds. It reads each file from the clip's own
@@ -6,9 +6,9 @@ tree, else from `--upstream`'s. Display settings are the config's `[viewer]` tab
 `--record` writes the first clip to a video (.mp4, .webm) or a .png still through a
 headless Chromium instead of serving it.
 
-    uv run python scripts/view_3d.py --source ../data/examples/data
+    uv run python scripts/view_3d.py --source ../data/examples/data \
         --save-dir ../data/examples/out
-    uv run python scripts/view_3d.py --source ../data/examples/data/boulder_1.mp4
+    uv run python scripts/view_3d.py --source ../data/examples/data/boulder_1.mp4 \
         --save-dir <run> --upstream <root>
 """  # noqa: E501, W505
 

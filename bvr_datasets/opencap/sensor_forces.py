@@ -79,7 +79,7 @@ def world_from_mocap(clip: Path) -> tuple[np.ndarray, np.ndarray]:
 
     Raises:
         SystemExit: `meta.json` lacks the transform, R is not a rotation, or t is
-            longer than 50 (millimetres, not metres).
+            longer than 50, which means millimetres, not metres.
     """
     meta = json.loads((clip / "meta.json").read_text())
     missing = [k for k in ("R_cam_from_mocap", "t_cam_from_mocap") if k not in meta]

@@ -1,6 +1,7 @@
 """The glue of a run.
 
-The stage table, the loop over clips, manifests, resume, the trash and upstream.
+The tests cover the stage table, the loop over clips, manifests, resume, the trash and
+upstream.
 """
 
 from __future__ import annotations

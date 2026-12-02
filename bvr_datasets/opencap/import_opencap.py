@@ -48,8 +48,8 @@ reading zero:
   trials every unloaded foot frame is a swing frame (min marker speed 0.28 m/s), and
   in the sit-to-stand trials the feet rest on the plates while the chair carries the
   weight, so the near-zero reading is a real measurement. (A stillness rule that
-  masked any still, unloaded foot was tried: it fired only on the seated STS phases
-  and hid the solve's phantom foot load there.)
+  masked any still, unloaded foot was tried on 2026-09-16: it fired only on the
+  seated STS phases and hid the solve's phantom foot load there.)
 * in the drop jump the subject starts on a box that no plate sees, so both feet are
   `captured=False` until the first loaded sample;
 * in the static trials (standing still on both feet) a plate reading nothing is a
@@ -838,7 +838,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # Every (subject, trial) asked for, less the ones already imported.
+    # Every (subject, trial) asked for; --skip-existing drops those already imported.
     subjects = [int(s) for s in args.subjects.split(",") if s.strip()]
     plan = [
         (subject, trial)

@@ -1,6 +1,6 @@
 """The rules of the contact readout.
 
-What makes a label, and what must never make one.
+The tests say what makes a label, and what must never make one.
 """
 
 from __future__ import annotations

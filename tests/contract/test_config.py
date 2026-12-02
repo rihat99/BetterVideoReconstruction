@@ -1,6 +1,6 @@
 """The config loader refuses what would otherwise run with a default.
 
-A misspelled key above all.
+Above all, it refuses a misspelled key.
 """
 
 from __future__ import annotations

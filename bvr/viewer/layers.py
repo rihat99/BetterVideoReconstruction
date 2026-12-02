@@ -238,9 +238,10 @@ def body_layers(
         joint_radius: Radius of the skeleton's joint spheres.
         finger_joint_radius: Radius of the joint spheres on the fingers.
         torque_size: Whether torque sizes the joint spheres instead of colouring them.
-        torque_shrink: Sphere radius at no torque, in joint radii.
-        torque_growth: Sphere radius at the clip's 95th percentile of torque, in joint
-            radii.
+        torque_shrink: Sphere radius at no torque, as a multiple of the sphere's own
+            radius.
+        torque_growth: Sphere radius at the clip's 95th percentile of torque, as a
+            multiple of the sphere's own radius.
         force_display: How the contact forces are drawn, one of `FORCE_DISPLAYS`.
 
     Returns:
