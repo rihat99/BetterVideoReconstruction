@@ -253,3 +253,16 @@ def test_only_the_old_bounding_box_file_reads_with_pickle(tmp_path: Path) -> Non
     assert list(files.load_npz(tmp_path / "old.npz", "bvr-bboxes")["labels"]) == ["person", "person"]
     with pytest.raises(ValueError, match="allow_pickle"):
         files.load_npz(tmp_path / "old.npz", "bvr-kinematics")
+
+
+def test_a_dirty_library_checkout_is_named_by_its_diff(monkeypatch) -> None:
+    # A library installed from a local checkout, and git, stood in for.
+    library = SimpleNamespace(version="0.1.0", read_text=lambda name: '{"url": "file:///lib", "dir_info": {}}')
+    monkeypatch.setattr(manifest.importlib.metadata, "distribution", lambda name: library)
+    outputs = {"status": " M a.py", "rev-parse": "abc", "diff": "one edit"}
+    monkeypatch.setattr(manifest, "_git", lambda command, *rest, cwd: outputs[command])
+    first = manifest._library("better-robot")
+    outputs["diff"] = "another edit"
+    assert first.startswith("0.1.0@abc+dirty:") and manifest._library("better-robot") != first
+    outputs["status"] = ""
+    assert manifest._library("better-robot") == "0.1.0@abc"

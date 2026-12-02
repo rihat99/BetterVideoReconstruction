@@ -174,7 +174,8 @@ def dependencies() -> dict:
 
 
 def _library(name: str) -> str:
-    """``<version>@<commit>`` of an installed library; ``+dirty`` marks a modified checkout."""
+    """``<version>@<commit>`` of an installed library; ``+dirty:<sha256 of the diff, 12 digits>`` marks a modified
+    checkout, so that a resume sees one edit replace another."""
     distribution = importlib.metadata.distribution(name)
     origin = json.loads(distribution.read_text("direct_url.json") or "{}")
     if "vcs_info" in origin:
@@ -182,7 +183,9 @@ def _library(name: str) -> str:
     if "dir_info" not in origin:
         return distribution.version
     checkout = origin["url"].removeprefix("file://")
-    dirty = "+dirty" if _git("status", "--porcelain", cwd=checkout) else ""
+    dirty = ""
+    if _git("status", "--porcelain", cwd=checkout):
+        dirty = "+dirty:" + hashlib.sha256(_git("diff", "HEAD", cwd=checkout).encode()).hexdigest()[:12]
     return f"{distribution.version}@{_git('rev-parse', 'HEAD', cwd=checkout)}{dirty}"
 
 
