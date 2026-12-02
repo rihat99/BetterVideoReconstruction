@@ -440,6 +440,8 @@ def human_points(
             np.flatnonzero(keep & (limb == 0)),
             max(0, max_points - sum(map(len, chosen))),
         )
+
+        # The kept points, in their order, fill the front of the frame's row.
         kept = np.sort(np.concatenate((*chosen, rest)))
         cloud[frame, : len(kept)], counted[frame, : len(kept)] = (
             points[span][kept],
