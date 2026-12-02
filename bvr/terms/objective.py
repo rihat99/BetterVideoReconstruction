@@ -54,6 +54,11 @@ def kinematics_problem(
     ``Problem.with_(data=)`` or from a phase's ``on_start``.
     """
     human, penetration = identity.human, config["penetration"]
+    if start.shape[1] < 4 * time.stride + 1:
+        raise ValueError(
+            f"the clip has {start.shape[1]} frames; a fit needs at least {4 * time.stride + 1} at {time.fps:g} fps, "
+            "the frames its snap term reads"
+        )
     with torch.no_grad():
         start_body = identity.forward(start)
     problem = optim.Problem(

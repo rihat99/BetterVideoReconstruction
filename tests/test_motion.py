@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import better_human as bh
 import pytest
 import torch
 
-from bvr.terms import motion
+from bvr import body, config
+from bvr.terms import motion, objective
 from bvr.terms.motion import Time
 
 
@@ -40,3 +42,23 @@ def test_the_neighbour_term_is_zero_where_the_stride_is_one_frame(fps: float) ->
     pose = torch.randn(2, 9, 7, generator=torch.Generator().manual_seed(0))
     loss = motion.neighbour(None, Time(fps), torch.ones(2, 9, dtype=torch.bool), slice(0, 6))(pose)
     assert loss.tolist() == [0.0, 0.0]
+
+
+def test_a_clip_shorter_than_the_snap_stencil_is_refused_by_name(human: bh.HumanModel) -> None:
+    def build(frames: int) -> None:
+        settings = config.load()
+        objective.kinematics_problem(
+            body.bake(human, torch.zeros(1, 10)),
+            human.model.q_neutral.expand(1, frames, -1).clone(),
+            keypoints=torch.zeros(1, frames, 308, 2),
+            scores=torch.zeros(1, frames, 308),
+            tracked=torch.ones(1, frames, dtype=torch.bool),
+            cameras=(torch.eye(4).expand(frames, 4, 4), torch.eye(3).expand(frames, 3, 3)),
+            time=Time(30.0),
+            attraction=settings["auto_contact"],
+            config=settings,
+        )
+
+    build(5)  # the snap reads frames t to t + 4 at 30 fps
+    with pytest.raises(ValueError, match="has 4 frames; a fit needs at least 5"):
+        build(4)
