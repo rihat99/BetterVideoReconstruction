@@ -224,7 +224,8 @@ def read_mask(path: Path) -> np.ndarray:
         path: The image file.
 
     Returns:
-        (H, W) bool mask, true where the first channel is above 0.
+        (H, W) bool mask, true where the image (its first channel, if it has
+        channels) is above 0.
 
     Raises:
         FileNotFoundError: No image can be read at `path`.

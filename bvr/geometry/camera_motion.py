@@ -49,7 +49,8 @@ def image_motion(
         height: Image height in pixels.
         points: (P, 3) world points to watch: the fused scene cloud, or any single
             frame's depth map backprojected.
-        probe: About how many points to keep; the cloud is subsampled by a stride.
+        probe: The cloud is subsampled with a stride of `len(points) // probe`, at
+            least 1.
 
     Returns:
         The slide as a fraction of the image width, or nan when fewer than 20 points
