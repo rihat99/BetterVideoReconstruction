@@ -223,9 +223,10 @@ def code(save_dir: Path | None) -> dict:
 
 
 def environment() -> dict:
-    """Return the interpreter, torch, CUDA, lock file and library versions.
+    """Return the interpreter, torch and CUDA versions, and the dependencies.
 
-    The libraries and the submodules are named by their commits.
+    The lock file is named by its checksum, the libraries and the submodules by their
+    commits.
     """
     # Imported here, so that reading a manifest or printing a dry run does not load
     # torch.

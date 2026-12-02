@@ -1,13 +1,14 @@
 """What the video says about a body: keypoints, depth points and priors.
 
-The terms read the keypoints, the start pose's own projection, the depth points, and
-the priors. Each `Term` here is built once from a clip's evidence and returns a function
-of cached values of the fit (`body`, the HumanState of the trajectory, or `pose`, the
-trajectory itself) that gives one loss per person, (P,). Evidence carries people first
-and frames second, (P, T, ...); tracked (P, T) says on which frames a person is tracked,
-and an untracked frame carries no evidence. The terms average over a person's tracked
-frames, except the two priors, which divide by every frame of the clip, tracked or not.
-cameras is the pair (extrinsics (T, 4, 4), intrinsics (T, 3, 3)).
+The terms hold the body to the keypoints, the start pose's own projection and the depth
+points; two priors hold its rotations near the start. Each `Term` here is built once
+from a clip's evidence and returns a function of cached values of the fit (`body`, the
+HumanState of the trajectory, or `pose`, the trajectory itself) that gives one loss per
+person, (P,). Evidence carries people first and frames second, (P, T, ...); tracked
+(P, T) says on which frames a person is tracked, and an untracked frame carries no
+evidence. The terms average over a person's tracked frames, except the two priors,
+which divide by every frame of the clip, tracked or not. cameras is the pair
+(extrinsics (T, 4, 4), intrinsics (T, 3, 3)).
 
 The two reprojection terms are robust: a squared pixel error r2 costs r2 / (c^2 + r2),
 which grows like a square near 0 and levels off at 1, so a wrong detection cannot drag
@@ -378,7 +379,8 @@ def human_points(
         tracked: (T,) bool, whether the person is tracked in each frame.
         cameras: The pair (extrinsics (T, 4, 4), intrinsics (T, 3, 3)).
         conf_drop_q: Quantile of confidence dropped within each limb and the rest.
-        max_points: Points the rest fills up to.
+        max_points: Points a frame fills up to; the rest takes what the hands and
+            feet leave.
         limb_quota: Most points each hand and foot keeps.
 
     Returns:

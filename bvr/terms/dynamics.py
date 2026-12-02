@@ -1,7 +1,7 @@
 """Dynamics: contact forces, and the terms that make pose and forces agree.
 
-Inverse dynamics gives the generalised force a body needs, from its contacts, to move
-the way it does:
+Inverse dynamics gives the generalised force a body needs to move the way it does,
+once its contact forces f are counted:
 
     torques = M(q) a + b(q, v) + g(q) - sum over contact frames of J^T f
 

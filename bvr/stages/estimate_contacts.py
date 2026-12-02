@@ -71,8 +71,8 @@ def contacts(
         clip: The clip.
         human: The body model.
         config: The config tables.
-        bodies: Name of the body file to read.
-        written: Name of the contact file to write.
+        bodies: Path of the body file to read, relative to the clip.
+        written: Path of the contact file to write, relative to the clip.
     """
     options, gate, force = (
         config["contacts"],

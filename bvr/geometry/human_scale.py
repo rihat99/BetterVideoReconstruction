@@ -63,8 +63,7 @@ def combine_log_scales(
     Args:
         frame_log: (F,) log-scale `log(s_k)` of each frame, nan where a frame
             produced no estimate.
-        frame_weight: (F,) confidence weight of each frame, 0 or more: the summed
-            VGGT depth confidence of that frame's inlier vertices.
+        frame_weight: (F,) confidence weight of each frame, 0 or more.
         mad_k: Before averaging, reject a frame whose log-scale deviates from the
             median by more than `mad_k` median absolute deviations.
 

@@ -287,11 +287,11 @@ def _ground_text(
     top_k: int,
     min_area_frac: float,
 ) -> tuple[list[np.ndarray], list[str]]:
-    """Ground each comma-separated phrase; return masks, largest first.
+    """Ground each comma-separated phrase; return its masks, largest first.
 
-    The masks are those of every detection of each phrase, returned with their phrases.
-    Detections smaller than min_area_frac of the image are dropped (a crowd behind the
-    athlete); top_k > 0 keeps the largest top_k.
+    The masks are those of every detection of each phrase, returned with their phrases,
+    phrase by phrase. Detections smaller than min_area_frac of the image are dropped (a
+    crowd behind the athlete); top_k > 0 keeps the first top_k.
     """
     grounding.set_confidence_threshold(confidence)
     state = grounding.set_image(image)
@@ -507,7 +507,7 @@ def _overlay(
     for k, (mask, box, label) in enumerate(zip(masks, boxes, labels)):
         colour = _PALETTE[k % len(_PALETTE)]
 
-        # The mask at 40 %, outlined in white and in its colour.
+        # The mask's colour added at 40 %, then outlined in white and in its colour.
         if mask.any():
             fill = np.zeros_like(frame)
             fill[mask] = colour

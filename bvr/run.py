@@ -237,7 +237,7 @@ def chain(
     rewritten: set[str] = set()
     for step in selected:
         # A clip that failed a step runs no later one. With --skip-existing, a clip
-        # runs only where its manifest no longer vouches for the step, or where a
+        # runs only where its manifest does not vouch for the step, or where a
         # step before it would have rerun in this dry run.
         todo = [clip for clip in clips if clip.name not in failed]
         if skip_existing:
@@ -496,7 +496,11 @@ def stage(
 
 
 def _steps(names: Sequence[str]) -> list[Step]:
-    """Return the rows of `names`, steps of the chain in the chain's order."""
+    """Return the rows of `names`, which must be steps in the chain's order.
+
+    Raises:
+        ValueError: A name is no step, or the names are out of the chain's order.
+    """
     order = [step.name for step in STEPS]
     if unknown := [name for name in names if name not in order]:
         raise ValueError(
@@ -513,7 +517,10 @@ def _steps(names: Sequence[str]) -> list[Step]:
 
 
 def _config(step: Step, config: dict) -> dict:
-    """Return what `step` reads: its row's tables and `[run]` but its steps."""
+    """Return what `step` reads: its row's tables and `[run]` without `steps`.
+
+    A step with a mode also reads `mode`.
+    """
     selected = configuration.select(config, step.sections)
     selected["run"] = {
         key: value for key, value in config["run"].items() if key != "steps"

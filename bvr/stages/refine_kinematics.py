@@ -349,7 +349,8 @@ def smooth_fingers(q: torch.Tensor, tracked: np.ndarray, sigma: float) -> torch.
             if last - first < 3:
                 continue
 
-            # A Gaussian of 3 sigma either side, no wider than the run.
+            # A Gaussian of 3 sigma either side, its radius at most the run's length
+            # less one.
             radius = min(round(3.0 * sigma), last - first - 1)
             kernel = torch.exp(
                 -0.5

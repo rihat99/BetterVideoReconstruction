@@ -34,6 +34,8 @@ class Evidence:
         start: The arrays of the start file, with `valid_mask` and `object_ids`.
 
     Attributes:
+        human: The body model.
+        tensor: Turns an array into a tensor on the model's device.
         cameras: The clip's `(extrinsics (T, 4, 4), intrinsics (T, 3, 3))`.
         time: The clip's `motion.Time`.
         image_size: (2,) the frame's width and height in pixels.

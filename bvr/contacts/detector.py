@@ -364,17 +364,18 @@ def merge_spans(
 ) -> np.ndarray:
     """Fill a short gap between two spans where the contact frame never left.
 
-    A gap of at most `max_gap_frames` is detection flicker if the frame ends within
-    `merge_dist_m` of where it left and its guarded distance stayed under `gap_sdf_m`
-    throughout. The second test tells flicker from a hand that lets go, wanders and
-    takes the same hold again.
+    A gap shorter than `max_gap_frames` frames is detection flicker if the frame ends
+    within `merge_dist_m` of where it left and its guarded distance stayed under
+    `gap_sdf_m` throughout. The second test tells flicker from a hand that lets go,
+    wanders and takes the same hold again.
 
     Args:
         contact: (T, F) bool labels.
         points: (T, F, 3) positions of the contact frames.
         guarded: (T, F) guarded signed distance (m).
         merge_dist_m: Largest distance between where a frame left and came back.
-        max_gap_frames: Longest gap that can be filled.
+        max_gap_frames: Largest step from a span's last frame to the next span's
+            first; up to max_gap_frames - 1 frames between them are filled.
         gap_sdf_m: Bound on the guarded distance throughout the gap.
 
     Returns:
