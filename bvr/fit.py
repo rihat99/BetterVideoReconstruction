@@ -145,7 +145,9 @@ def adam(name: str, iterations: int, config: dict, **phase) -> optim.Phase:
             optimizer, [iterations // 2, 3 * iterations // 4], gamma=decay
         ),
     )
-    return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations), stop_every=0, **phase)
+    return optim.Phase(
+        solver, iterations, name=name, on_step=_report(name, iterations, stops=False), stop_every=0, **phase
+    )
 
 
 def lbfgs(
@@ -168,15 +170,19 @@ def lbfgs(
         line_search=search["lbfgs_line_search"],
         gradient_tolerance=gradient_tolerance,
     )
-    return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations), **phase)
+    return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations, stops=True), **phase)
 
 
-def _report(name: str, iterations: int) -> Callable[[optim.Problem, optim.State], None]:
-    """A phase's ``on_step``: log each person's loss and terms at every quarter of the phase and at its end."""
+def _report(name: str, iterations: int, *, stops: bool) -> Callable[[optim.Problem, optim.State], None]:
+    """A phase's ``on_step``: log each person's loss and terms at every quarter of the phase and at its end.
+
+    ``stops`` says whether the phase can end early: only then is ``state.done`` read, a host sync per step (a
+    ``TorchOptim`` phase never sets it).
+    """
 
     def on_step(problem: optim.Problem, state: optim.State) -> None:
         step = state.iteration - 1
-        if step % max(1, iterations // 4) == 0 or step == iterations - 1 or bool(state.done.all()):
+        if step % max(1, iterations // 4) == 0 or step == iterations - 1 or (stops and bool(state.done.all())):
             values = {term: loss / problem.weights[term] for term, loss in state.extra["terms"].items()}
             numbers = "  ".join(f"{term} {_numbers(value)}" for term, value in values.items())
             log.info("%-6s %4d  loss %s  %s", name, step, _numbers(state.loss), numbers)
