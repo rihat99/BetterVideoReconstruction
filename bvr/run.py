@@ -55,6 +55,8 @@ class Step:
 
 
 _GEOMETRY = (paths.TRANSFORM, paths.SCENE, paths.HUMAN)
+# The files, not the folder: a folder's checksum covers names and sizes, and an npz keeps its size when values change.
+_FUSED = tuple(f"{paths.FUSED}/{name}" for name in ("transform.npz", "scene.npz", "human.npz"))
 _KINEMATIC = (
     "optimizer",
     "chamfer",
@@ -92,7 +94,7 @@ STEPS = (
         "scale",
         "estimate_scale",
         ("scale",),
-        (paths.FUSED, paths.SAPIENS_POSE, paths.SMPLX_PARAMS),
+        (*_FUSED, paths.SAPIENS_POSE, paths.SMPLX_PARAMS),
         (*_GEOMETRY, paths.SCALE, paths.PREFIT),
     ),
     Step("gravity", "estimate_gravity", ("gravity",), (VIDEO, paths.TRANSFORM, paths.SCENE), (paths.GEOCALIB,)),

@@ -119,6 +119,31 @@ def test_resume_trusts_the_manifest_and_a_rerun_moves_the_old_output_to_the_tras
     assert calls[5:] == ["one", "two"]
 
 
+def test_resume_sees_a_fused_file_whose_values_changed(tmp_path: Path, arguments: list[str]) -> None:
+    # np.savez does not compress: new normals of the same shape leave every file's size as it was.
+    calls: list[str] = []
+
+    def scale(stage: run.Stage):
+        def process(clip: Clip) -> None:
+            calls.append(clip.name)
+            files.save_npz(clip.path(paths.SCALE), "bvr-scale", scale=np.float32(1.0))
+
+        return process
+
+    def fuse(name: str, normals: float) -> None:
+        folder = tmp_path / "out" / name / paths.FUSED
+        files.save_npz(folder / "scene.npz", "bvr-scene", points=np.zeros((4, 3)), normals=np.full((4, 3), normals))
+        files.save_npz(folder / "transform.npz", "bvr-transform", extrinsics=np.eye(4)[None])
+        files.save_npz(folder / "human.npz", "bvr-human-points", points=np.zeros((4, 3)))
+
+    fuse("one", 0.0)
+    fuse("two", 0.0)
+    run.stage("estimate_scale", scale, arguments)
+    fuse("two", 1.0)
+    run.stage("estimate_scale", scale, [*arguments, "--skip-existing"])
+    assert calls == ["one", "two", "two"]
+
+
 def test_a_clip_that_fails_is_recorded_and_the_others_run(tmp_path: Path, arguments: list[str]) -> None:
     calls: list[str] = []
     assert run.stage("estimate_gravity", gravity(calls, fail="one"), arguments) == 1
