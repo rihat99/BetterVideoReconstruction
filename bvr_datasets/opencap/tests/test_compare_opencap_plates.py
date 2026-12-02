@@ -1,5 +1,8 @@
-"""The plate comparison's summary rows: counts are summed, metrics averaged, and a run whose every clip has an
-uncertain sync still writes its summary."""
+"""The plate comparison's summary rows.
+
+Counts are summed, metrics averaged, and a run whose every clip has an uncertain sync
+still writes its summary.
+"""
 
 from __future__ import annotations
 
@@ -14,12 +17,16 @@ from bvr_datasets.opencap import compare_opencap_plates
 
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch) -> Path:
-    """A run root of three clips whose series and metrics are stood in for: the clips' files are not read."""
+    """A run root of three clips whose series and metrics are stood in for.
+
+    The clips' files are not read.
+    """
     clips = {
         "subject2_walking1": ("walking", "subject2", 10.0),
         "subject3_walking1": ("walking", "subject3", 30.0),
         "subject3_squats1": ("squats", "subject3", 20.0),
     }
+
     for clip in clips:
         (tmp_path / "run" / clip / Path(paths.KINDYN_1).parent).mkdir(parents=True)
         (
@@ -49,6 +56,11 @@ def run(tmp_path: Path, monkeypatch) -> Path:
 
 
 def rows(run: Path) -> dict:
+    """Return the summary rows that the comparison wrote.
+
+    Args:
+        run: The run root.
+    """
     with np.load(run / "_plates" / "metrics.npz", allow_pickle=True) as saved:
         return saved["rows"].item()
 
@@ -69,6 +81,7 @@ def test_a_run_whose_every_sync_is_uncertain_writes_its_summary(
         "clip_series",
         lambda *a: {**series(*a), "sync_uncertain": True},
     )
+
     assert compare_opencap_plates.main(["--save-dir", str(run)]) == 0
     assert list(rows(run)) == ["sync uncertain, excluded above"]
     assert rows(run)["sync uncertain, excluded above"]["stance frames"] == 60.0

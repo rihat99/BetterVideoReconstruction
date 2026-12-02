@@ -1,6 +1,9 @@
-"""The measurements of every climber but ``a`` stay out of the tracked code: ``bvr_datasets/peter/gt/shape.py`` reads
-them from a local file git ignores, and stops before any fit, naming the file and its format, when they are missing.
-The climber ``c`` and its numbers are made up."""
+"""The measurements of every climber but `a` stay out of the tracked code.
+
+`bvr_datasets/peter/gt/shape.py` reads them from a local file git ignores. When they
+are missing it stops before any fit, naming the file and its format. The climber `c`
+and its numbers are made up.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ def test_the_local_file_gives_a_climber_their_measurements(tmp_path, monkeypatch
     assert shape.measured("c") == (1.7, 60.5)
     with pytest.raises(LookupError):
         shape.measured("b")
+
     local.write_text("[c]\nheight_m = 1.7\n")
     with pytest.raises(LookupError):
         shape.measured("c")
