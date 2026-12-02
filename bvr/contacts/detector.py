@@ -30,6 +30,9 @@ import torch
 
 from bvr.terms.scene import Scene
 
+#: Entries of the box test's table per chunk of frames.
+_PAIRS = 4_000_000
+
 #: A foot's contact frames by side: it stands on its underside or hooks the top of its toes under a hold.
 _UNDERSIDE, _TOP = ("ball_inner", "ball_outer", "big_toe", "heel"), ("toe_above",)
 
@@ -63,16 +66,20 @@ def scene_signals(points: torch.Tensor, normals: torch.Tensor, scene: Scene, *, 
     """
     signed = points.new_full(points.shape[:2], torch.inf)
     nearest, confidence, facing = signed.clone(), torch.zeros_like(signed), -torch.ones_like(signed)
-    for frame, (point, normal) in enumerate(zip(points, normals)):
-        low, high = point.amin(dim=0) - prune_margin_m, point.amax(dim=0) + prune_margin_m
-        inside = ((scene.points >= low) & (scene.points <= high)).all(dim=-1)
-        if inside.any():
-            near = scene.points[inside]
-            nearest[frame], index = torch.cdist(point, near).min(dim=1)
-            surface = scene.normals[inside][index]
-            signed[frame] = ((point - near[index]) * surface).sum(dim=-1)
-            confidence[frame] = scene.confidence[inside][index]
-            facing[frame] = -(normal * surface).sum(dim=-1)
+    low, high = points.amin(dim=1) - prune_margin_m, points.amax(dim=1) + prune_margin_m
+    for frames in torch.arange(len(points)).split(max(1, _PAIRS // len(scene.points))):
+        boxes = ((scene.points >= low[frames, None]) & (scene.points <= high[frames, None])).all(dim=-1)
+        # The nearest-point search stays per frame, over its box's points in the cloud's order: torch.cdist's values
+        # depend on the table's width, so one padded table for many frames would move the distances in the last bit.
+        for frame, inside in zip(frames.tolist(), boxes):
+            found = inside.nonzero().squeeze(1)
+            if len(found):
+                near = scene.points[found]
+                nearest[frame], index = torch.cdist(points[frame], near).min(dim=1)
+                surface = scene.normals[found[index]]
+                signed[frame] = ((points[frame] - near[index]) * surface).sum(dim=-1)
+                confidence[frame] = scene.confidence[found[index]]
+                facing[frame] = -(normals[frame] * surface).sum(dim=-1)
     return Signals(signed, nearest, confidence, facing)
 
 
