@@ -1,32 +1,33 @@
-"""Per-frame human-cloud depth smear — is this frame's human depth trustworthy?
+"""Depth smear of each frame's human cloud, a test of its depth.
 
-VGGT's per-frame human depth has one characteristic catastrophic failure: fast
-motion (or fast zoom) smears the person's depth points ALONG THE VIEWING RAY,
-turning a ~0.3 m-deep body into a metres-long streak pointing at the camera
-(pommel_horse: streaks of 4+ m). Everything that consumes those points — the
-chamfer data term, the metric-scale ruler — then pulls the body toward garbage.
+Is this frame's human depth trustworthy? VGGT's per-frame human depth has one
+characteristic catastrophic failure: fast motion (or a fast zoom) smears the person's
+depth points along the viewing ray. A body about 0.3 m deep turns into a streak
+metres long that points at the camera (pommel_horse: streaks of 4 m and more).
+Everything that consumes those points, the chamfer data term and the metric-scale
+ruler, then pulls the body toward garbage.
 
-The detector is one scale-invariant ratio per frame::
+The detector is one scale-invariant ratio per frame:
 
     smear = (depth extent along the view ray) / (largest lateral extent)
 
-both as robust p90 − p10 extents about the cloud centroid. A real person seen
-from any angle has more lateral extent (height) than depth, so a healthy frame
-sits well below 1; a smeared frame reads several. Being a ratio it works in
-metric and in up-to-scale units alike, and in world or camera frame (pass the
-camera position as ``origin``; camera-frame points use the default origin 0).
+Both are robust p90 - p10 extents about the cloud centroid. A real person seen from
+any angle has more lateral extent (height) than depth, so a healthy frame sits well
+below 1, and a smeared frame reads several. Being a ratio, it works in metric and in
+up-to-scale units alike, and in the world or the camera frame (pass the camera
+position as `origin`; camera-frame points use the default origin 0).
 
-Measured on every processed clip (2026-08-24): all 13 annotated climbing scenes
-have max smear ≤ 1.6; pommel_horse has 88 % of frames above 2.5 (median 7.9),
-floor_exercise 45 %, high_jump 27 %, olympics_2 16 %. The weight law therefore
-has a **dead zone**: frames at or below :data:`SMEAR_STAR` = 2 keep weight
-exactly 1 (climbing behaviour is bit-identical), and only genuinely smeared
-frames are downweighted::
+Measured on every processed clip (2026-08-24): all 13 annotated climbing scenes have
+a largest smear of 1.6 or less. pommel_horse has 88 % of frames above 2.5 (median
+7.9), floor_exercise 45 %, high_jump 27 %, olympics_2 16 %. The weight law therefore
+has a dead zone: frames at or below `SMEAR_STAR` = 2 keep a weight of exactly 1
+(climbing behaviour is bit-identical), and only genuinely smeared frames are
+downweighted:
 
     weight = min(1, (SMEAR_STAR / smear) ** SMEAR_POWER)
 
-(≈ 0.4 at smear 2.5, 0.2 at 3, ~0.004 at 8). A frame with too few points to
-measure gets weight 1 — absence of a witness is not evidence of bad depth.
+That is about 0.4 at smear 2.5, 0.2 at 3 and 0.004 at 8. A frame with too few points
+to measure gets weight 1: the absence of a witness is no evidence of bad depth.
 """
 
 from __future__ import annotations
@@ -34,26 +35,34 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-#: Smear ratio at which downweighting starts (the dead-zone edge). All clean
-#: clips measured sit below it; the catastrophic ones sit far above.
+# Smear ratio at which downweighting starts (the dead-zone edge). All clean clips
+# measured sit below it; the catastrophic ones sit far above.
 SMEAR_STAR = 2.0
-#: Sharpness of the falloff beyond the dead zone.
+# Sharpness of the falloff beyond the dead zone.
 SMEAR_POWER = 4.0
-#: Fewer points than this and the frame's smear is unmeasurable (weight 1).
+# With fewer points than this, a frame's smear is unmeasurable (weight 1).
 MIN_POINTS = 30
 
 
 def alongray_smear(points: np.ndarray, origin: np.ndarray | None = None) -> float:
-    """One frame's smear ratio from its ``(n, 3)`` human points; NaN if unmeasurable.
+    """Measure one frame's smear ratio from its human points.
 
-    ``origin`` is the camera position in the same coordinates as ``points``
-    (``None`` = the origin, i.e. camera-frame points). The view ray is taken
-    through the cloud centroid — the camera is far relative to body size, so one
-    direction per frame is enough.
+    The view ray is taken through the cloud centroid: the camera is far relative to
+    the body's size, so one direction per frame is enough.
+
+    Args:
+        points: (n, 3) human points of the frame.
+        origin: (3,) camera position in the coordinates of `points`. None means the
+            origin, that is camera-frame points.
+
+    Returns:
+        The smear ratio, or NaN when it is unmeasurable.
     """
     points = np.asarray(points, dtype=np.float64)
     if points.shape[0] < MIN_POINTS:
         return float("nan")
+
+    # The extent along the ray through the centroid.
     center = points.mean(0)
     ray = center - (np.zeros(3) if origin is None else np.asarray(origin, np.float64))
     norm = float(np.linalg.norm(ray))
@@ -63,9 +72,10 @@ def alongray_smear(points: np.ndarray, origin: np.ndarray | None = None) -> floa
     offsets = points - center
     z = offsets @ ray
     ray_extent = float(np.percentile(z, 90) - np.percentile(z, 10))
-    lateral = offsets - z[:, None] * ray
+
     # Largest lateral extent: project onto the dominant eigenvector of the (rank-2)
-    # lateral covariance — for a person this is the height axis in view.
+    # lateral covariance. For a person this is the height axis in view.
+    lateral = offsets - z[:, None] * ray
     eigvals, eigvecs = np.linalg.eigh(np.cov(lateral.T))
     u = lateral @ eigvecs[:, -1]
     lat_extent = float(np.percentile(u, 90) - np.percentile(u, 10))
@@ -73,7 +83,14 @@ def alongray_smear(points: np.ndarray, origin: np.ndarray | None = None) -> floa
 
 
 def smear_weight(smear: float) -> float:
-    """The per-frame weight in ``(0, 1]``; NaN smear (unmeasurable) → 1."""
+    """Return the weight of a frame from its smear ratio.
+
+    Args:
+        smear: The frame's smear ratio, NaN when unmeasurable.
+
+    Returns:
+        The weight in (0, 1]: 1 at or below `SMEAR_STAR` and for a NaN smear.
+    """
     if not np.isfinite(smear) or smear <= SMEAR_STAR:
         return 1.0
     return float((SMEAR_STAR / smear) ** SMEAR_POWER)
@@ -81,11 +98,20 @@ def smear_weight(smear: float) -> float:
 
 @torch.no_grad()
 def padded_frame_weights(
-    cloud: torch.Tensor,  # (T, M, 3) padded per-frame points
-    valid: torch.Tensor,  # (T, M) bool — real (vs padding) points
-    origins: torch.Tensor | None = None,  # (T, 3) camera positions; None = origin
+    cloud: torch.Tensor,
+    valid: torch.Tensor,
+    origins: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Per-frame smear weights ``(T,)`` for a padded cloud, on ``cloud``'s device."""
+    """Compute the smear weight of each frame of a padded cloud.
+
+    Args:
+        cloud: (T, M, 3) padded points of each frame.
+        valid: (T, M) bool, true for real points and false for padding.
+        origins: (T, 3) camera positions. None means the origin.
+
+    Returns:
+        (T,) weights, on the device and with the dtype of `cloud`.
+    """
     pts = cloud.detach().cpu().numpy()
     ok = valid.detach().cpu().numpy()
     org = None if origins is None else origins.detach().cpu().numpy()
