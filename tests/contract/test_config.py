@@ -15,7 +15,13 @@ from bvr.run import STEPS
 
 
 def delta(tmp_path: Path, text: str, name: str = "delta.toml") -> Path:
-    """Write a config file of `text` under `tmp_path` and return its path."""
+    """Write a config file under `tmp_path` and return its path.
+
+    Args:
+        tmp_path: The test's folder.
+        text: The TOML text of the file.
+        name: The file's name.
+    """
     path = tmp_path / name
     path.write_text(text)
     return path

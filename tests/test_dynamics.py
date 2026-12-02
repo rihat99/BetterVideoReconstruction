@@ -78,6 +78,7 @@ def test_inverse_dynamics_count_only_where_the_whole_stencil_is_tracked() -> Non
         1,
         1,
     ]
+
     assert dynamics.stencil_rows(Time(60.0), tracked)[0].tolist() == [
         1,
         1,
