@@ -229,7 +229,7 @@ wheels = [
 [[package]]
 name = "better-human"
 version = "0.1.0"
-source = { git = "https://github.com/rihat99/BetterHuman?rev=01c8aec1046ae9a6c97bab54597ebb3d9068c1df#01c8aec1046ae9a6c97bab54597ebb3d9068c1df" }
+source = { git = "https://github.com/rihat99/BetterHuman?rev=45409c5d49c5e5c77b6e81b4c19baf15c779ca32#45409c5d49c5e5c77b6e81b4c19baf15c779ca32" }
 dependencies = [
     { name = "better-robot" },
     { name = "numpy" },
@@ -239,7 +239,7 @@ dependencies = [
 [[package]]
 name = "better-robot"
 version = "0.1.0"
-source = { git = "https://github.com/rihat99/BetterRobot?rev=81e5bf3907e127547f60cd4d7ff5b5b1f3a79d98#81e5bf3907e127547f60cd4d7ff5b5b1f3a79d98" }
+source = { git = "https://github.com/rihat99/BetterRobot?rev=46c3d97945406dfaa298d8c2e8d1ae7f3fecee38#46c3d97945406dfaa298d8c2e8d1ae7f3fecee38" }
 dependencies = [
     { name = "numpy" },
     { name = "torch" },
@@ -311,8 +311,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "appdirs" },
-    { name = "better-human", git = "https://github.com/rihat99/BetterHuman?rev=01c8aec1046ae9a6c97bab54597ebb3d9068c1df" },
-    { name = "better-robot", extras = ["viewer"], git = "https://github.com/rihat99/BetterRobot?rev=81e5bf3907e127547f60cd4d7ff5b5b1f3a79d98" },
+    { name = "better-human", git = "https://github.com/rihat99/BetterHuman?rev=45409c5d49c5e5c77b6e81b4c19baf15c779ca32" },
+    { name = "better-robot", extras = ["viewer"], git = "https://github.com/rihat99/BetterRobot?rev=46c3d97945406dfaa298d8c2e8d1ae7f3fecee38" },
     { name = "cython" },
     { name = "dill" },
     { name = "einops" },
