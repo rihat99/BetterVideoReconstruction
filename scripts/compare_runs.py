@@ -61,9 +61,10 @@ LABEL_FILES = ("contacts_1", "contacts_2", "kindyn_1")
 
 
 def _stats(x: np.ndarray) -> dict:
-    """Summarise the finite values of an array: count, mean, median, p95 and max."""
+    """Summarise an array's finite values: count, mean, median, p95, max."""
     x = np.asarray(x, np.float64).ravel()
     x = x[np.isfinite(x)]
+
     if not x.size:
         return {"n": 0, "mean": None, "median": None, "p95": None, "max": None}
     return {
@@ -81,7 +82,7 @@ def _f1(tp: int, fp: int, fn: int) -> float | None:
 
 
 def _people(a: dict, b: dict) -> tuple[list[int], list[int]]:
-    """Return the indices in each file of the people both hold, matched by object id."""
+    """Return each file's indices of the people both hold, by object id."""
     ids_a, ids_b = [int(o) for o in a["object_ids"]], [int(o) for o in b["object_ids"]]
     common = [o for o in ids_a if o in ids_b]
     return [ids_a.index(o) for o in common], [ids_b.index(o) for o in common]
@@ -104,7 +105,10 @@ def _root_acc(joints: np.ndarray, valid: np.ndarray, fps: float) -> np.ndarray:
 
 
 def _joints(human: bh.HumanModel, d: dict, people: list[int]) -> np.ndarray:
-    """Return the (P', N, 52, 3) float64 world joints of some people of a body file."""
+    """Return the world joints of some people of a body file.
+
+    The result is (P', N, 52, 3) float64.
+    """
     with torch.no_grad():
         state = body.bake(human, torch.as_tensor(d["betas"][people])).forward(
             torch.as_tensor(d["q"][people])
@@ -158,6 +162,7 @@ def compare_body(a: dict, b: dict, human: bh.HumanModel) -> tuple[dict, dict]:
         "acc_a": _root_acc(ja, valid, float(a["fps"])),
         "acc_b": _root_acc(jb, valid, float(b["fps"])),
     }
+
     record = {
         "people": len(ia),
         "frames": int(valid.sum()),
@@ -299,6 +304,7 @@ def compare_forces(a: dict, b: dict) -> tuple[dict, dict]:
         "fconf_clip_a": a["force_confidence_clip"][ia],
         "fconf_clip_b": b["force_confidence_clip"][ib],
     }
+
     record = {
         "mass_a_kg": [float(m) for m in a["total_mass"][ia]],
         "mass_b_kg": [float(m) for m in b["total_mass"][ib]],
@@ -338,7 +344,7 @@ def _fmt(value, spec: str = ".2f") -> str:
 
 
 def main() -> None:
-    """Compare the clips of two roots, print the table and write the JSON report."""
+    """Compare two roots and print the table; --json writes the report too."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root_a", type=Path)
     parser.add_argument("root_b", type=Path)
@@ -415,6 +421,7 @@ def main() -> None:
     # Pooled over the clips; a comparison that ended in an error has no raw values.
     for key, items in raws.items():
         items = [r for r in items if r]
+
         if key.endswith(".pose"):
             report["pooled"][key] = {
                 k: _pool_stats(items, k)
