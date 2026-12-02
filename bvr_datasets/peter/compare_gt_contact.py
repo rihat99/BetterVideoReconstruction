@@ -109,10 +109,11 @@ def gather(roots: dict[str, Path], clips: list[str]) -> dict[str, np.ndarray]:
             "estimated_on",
             *(f"{run}_force" for run in RUNS.values()),
             *(f"{run}_residual" for run in RUNS.values()),
+            "clip",
         )
     }
     aligned = True
-    for clip in clips:
+    for index, clip in enumerate(clips):
         estimated = roots["estimated"] / clip
         sensor = np.load(estimated / SENSOR_FORCES)
         boards = np.asarray(sensor["reaction_world"], float)
@@ -122,11 +123,14 @@ def gather(roots: dict[str, Path], clips: list[str]) -> dict[str, np.ndarray]:
         columns["board_on"].append(np.linalg.norm(boards[:n], axis=-1) > CONTACT_N)
         columns["measured"].append(np.isfinite(boards[:n]).all(-1))
         columns["estimated_on"].append(limb_labels(estimated / paths.CONTACTS_2, n))
+        columns["clip"].append(np.full(n, index))
         for run, root in roots.items():
             force, residual = limb_forces(root / clip / paths.KINDYN_1, n)
             columns[f"{run}_force"].append(force)
             columns[f"{run}_residual"].append(residual)
     data = {key: np.concatenate(parts) for key, parts in columns.items()}
+    # A frame-to-frame step of the pooled arrays counts only between two frames of one clip.
+    data["same_clip"] = data["clip"][1:] == data["clip"][:-1]
     data["world_aligned"] = np.bool_(aligned)
     return data
 
@@ -138,10 +142,16 @@ def hands_over_feet(size: np.ndarray, full: np.ndarray) -> float:
 
 
 def force_metrics(
-    boards: np.ndarray, ours: np.ndarray, residual: np.ndarray, contact: np.ndarray, world_aligned: bool = True
+    boards: np.ndarray,
+    ours: np.ndarray,
+    residual: np.ndarray,
+    contact: np.ndarray,
+    same_clip: np.ndarray,
+    world_aligned: bool = True,
 ) -> dict[str, float]:
     """One run's solved limb forces against the measured ones.
 
+    ``same_clip (N - 1,)`` says which pooled frame and the next belong to one clip: only their step is jitter.
     A limb-frame the rig did not measure is NaN in ``boards``; blanking our own vector
     there makes every number below skip it instead of scoring against nothing.
     """
@@ -151,7 +161,7 @@ def force_metrics(
     both = (measured > CONTACT_N) & (solved > CONTACT_N)  # NaN compares False, so it drops out
     cos = (boards * ours).sum(-1)[both] / (measured[both] * solved[both])
     share = lambda m: m / np.maximum(m.sum(1, keepdims=True), 1e-6)  # noqa: E731
-    step = np.linalg.norm(np.diff(ours, axis=0), axis=-1)[contact[1:] & contact[:-1]]
+    step = np.linalg.norm(np.diff(ours, axis=0), axis=-1)[contact[1:] & contact[:-1] & same_clip[:, None]]
     pair = np.isfinite(solved) & np.isfinite(measured)
     return {
         "limb MAE [N]": np.nanmean(np.abs(solved - measured)),
@@ -178,6 +188,7 @@ def force_table(title: str, data: dict[str, np.ndarray]) -> None:
             data[f"{run}_force"],
             data[f"{run}_residual"],
             claimed if run == "estimated" else truth,
+            data["same_clip"],
             aligned,
         )
         for name, run in RUNS.items()
@@ -189,7 +200,7 @@ def force_table(title: str, data: dict[str, np.ndarray]) -> None:
     for name, metrics in rows.items():
         print(f"  {name:28s}" + "".join(cell(metrics[k]) for k in keys))
     measured = np.linalg.norm(data["boards"], axis=-1)
-    step = np.linalg.norm(np.diff(data["boards"], axis=0), axis=-1)[truth[1:] & truth[:-1]]
+    step = np.linalg.norm(np.diff(data["boards"], axis=0), axis=-1)[truth[1:] & truth[:-1] & data["same_clip"][:, None]]
     print(
         f"  {'boards themselves':28s}"
         + " " * 80
