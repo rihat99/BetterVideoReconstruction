@@ -8,8 +8,12 @@ _KNOBS = dict(cam_depth_max=0.4, res_before_bw_max=2.5, smear_med_max=2.0)
 
 
 def test_camera_flag_needs_both_witnesses() -> None:
-    """A real handheld move (big cam ratio, coherent physics — boulder_1) passes;
-    a hallucinated dolly (big ratio AND inexplicable residual — 1FGkg) is flagged."""
+    """A camera flag needs both a big camera ratio and a large residual.
+
+    A real handheld move (big cam ratio, coherent physics: boulder_1) passes. A
+    hallucinated dolly (big ratio and inexplicable residual: 1FGkg) is flagged. A
+    residual alone is not.
+    """
     assert quality_flag(0.71, 1.0, 0.7, **_KNOBS) == ""
     assert quality_flag(0.68, 2.8, 0.7, **_KNOBS) == "camera"
     assert quality_flag(0.1, 7.7, 0.7, **_KNOBS) == "", (

@@ -1,4 +1,7 @@
-"""The rig comparison pools the frames of many clips: a frame-to-frame step must never span two clips."""
+"""The rig comparison pools the frames of many clips.
+
+A frame-to-frame step must never span two clips.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ def test_two_clips_at_different_steady_forces_have_no_jitter(tmp_path: Path) -> 
         boards[..., 2] = newtons  # each limb steady over its clip
         (roots["estimated"] / clip / SENSOR_FORCES).parent.mkdir(parents=True)
         np.savez(roots["estimated"] / clip / SENSOR_FORCES, reaction_world=boards)
+
         files.save_npz(
             roots["estimated"] / clip / paths.CONTACTS_2,
             "bvr-contacts",
@@ -26,6 +30,7 @@ def test_two_clips_at_different_steady_forces_have_no_jitter(tmp_path: Path) -> 
             ),
             frame_contact=np.ones((1, 6, 4), bool),
         )
+
         for root in roots.values():
             files.save_npz(
                 root / clip / paths.KINDYN_1,
@@ -40,6 +45,7 @@ def test_two_clips_at_different_steady_forces_have_no_jitter(tmp_path: Path) -> 
 
     data = compare_gt_contact.gather(roots, ["one", "two"])
     assert data["boards"].shape == (12, 4, 3)
+
     for run in ("estimated", "measured"):
         metrics = compare_gt_contact.force_metrics(
             data["boards"],
@@ -49,7 +55,9 @@ def test_two_clips_at_different_steady_forces_have_no_jitter(tmp_path: Path) -> 
             data["same_clip"],
         )
         assert metrics["|df| [N]"] == 0.0 and metrics["limb MAE [N]"] == 0.0
-    # Across the boundary each limb steps by 200 N: read as one clip, the pair would show jitter.
+
+    # Across the boundary each limb steps by 200 N: read as one clip, the pair would
+    # show jitter.
     spanning = compare_gt_contact.force_metrics(
         data["boards"],
         data["estimated_force"],

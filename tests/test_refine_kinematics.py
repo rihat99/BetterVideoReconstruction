@@ -1,4 +1,7 @@
-"""``bvr.stages.refine_kinematics``: the finger smoothing, which runs before any fit and that no fit corrects."""
+"""`bvr.stages.refine_kinematics`: the finger smoothing.
+
+It runs before any fit, and no fit corrects it.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,10 @@ from bvr.stages.refine_kinematics import BODY, smooth_fingers
 
 
 def _x_quats(angles: torch.Tensor) -> torch.Tensor:
-    """Unit quaternions (scalar last) of rotations by ``angles (T,)`` about x, ``(T, 1, 4)``."""
+    """Return (T, 1, 4) unit quaternions, scalar last, of rotations about x.
+
+    `angles` is (T,).
+    """
     zeros = torch.zeros_like(angles)
     return torch.stack(
         (torch.sin(angles / 2), zeros, zeros, torch.cos(angles / 2)), dim=-1
@@ -18,30 +24,35 @@ def _x_quats(angles: torch.Tensor) -> torch.Tensor:
 
 
 def _q_with_fingers(track: torch.Tensor) -> torch.Tensor:
-    """One person's pose ``(1, T, 211)`` at identity, with every finger quaternion set from ``track (T, 30, 4)``."""
+    """Return one person's (1, T, 211) pose at identity, with given fingers.
+
+    Every finger quaternion is set from `track` (T, 30, 4).
+    """
     q = torch.zeros(1, len(track), 211)
-    q[..., 6:BODY:4] = 1.0  # the scalar of the root and of each body joint quaternion
+    # The scalar of the root and of each body joint quaternion.
+    q[..., 6:BODY:4] = 1.0
     q[0, :, BODY:] = track.flatten(1)
     return q
 
 
 def _fingers(q: torch.Tensor) -> torch.Tensor:
+    """Return the (T, 30, 4) finger quaternions of the first person of `q`."""
     return q[0, :, BODY:].unflatten(-1, (30, 4))
 
 
 def _angle_deg(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """The angle between unit quaternions, the same for a quaternion and its negative."""
+    """Return the angle between unit quaternions, in degrees.
+
+    It is the same for a quaternion and its negative.
+    """
     return torch.rad2deg(2.0 * torch.arccos((a * b).sum(dim=-1).abs().clamp(max=1.0)))
 
 
 def test_a_still_hand_stays_still_when_half_its_quaternions_are_negated() -> None:
     still = _x_quats(torch.full((12,), 0.7))
     track = still.expand(12, 30, 4).clone()
-    track[
-        6:
-    ] *= (
-        -1.0
-    )  # the same rotations; averaging raw components across the flip would cancel them
+    # The same rotations; averaging raw components across the flip would cancel them.
+    track[6:] *= -1.0
     q = _q_with_fingers(track)
 
     smooth = smooth_fingers(q, np.ones((1, 12), bool), 2.0)
@@ -72,7 +83,8 @@ def test_jitter_goes_and_the_motion_stays() -> None:
 
 
 def test_a_tracking_gap_separates_what_is_smoothed() -> None:
-    # Two tracked runs at different hand poses; each is constant, so a filter that stays inside a run leaves it.
+    # Two tracked runs at different hand poses; each is constant, so a filter that stays
+    # inside a run leaves it.
     track = (
         _x_quats(torch.cat((torch.full((12,), 0.2), torch.full((8,), 1.4))))
         .expand(20, 30, 4)

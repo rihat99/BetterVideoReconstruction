@@ -1,4 +1,7 @@
-"""The viewer's dynamics body: torques and the root's wrench only where the inverse dynamics count."""
+"""The viewer's dynamics body where the inverse dynamics count or not.
+
+Torques and the root's wrench show only where the inverse dynamics count.
+"""
 
 from __future__ import annotations
 
@@ -17,12 +20,11 @@ def test_a_frame_whose_dynamics_do_not_count_shows_no_torque_and_no_residual(
     tmp_path: Path, human: bh.HumanModel
 ):
     frames = 4
-    counted = np.array(
-        [[False, True, True, False]]
-    )  # the stencil of the first and last frames reaches past the clip
-    root = np.where(
-        counted[..., None], 2.0, 0.0
-    )  # the stored residual is zero where nothing counts
+    # The stencil of the first and last frames reaches past the clip.
+    counted = np.array([[False, True, True, False]])
+    # The stored residual is zero where nothing counts.
+    root = np.where(counted[..., None], 2.0, 0.0)
+
     files.save_npz(
         tmp_path / "one" / paths.KINDYN_1,
         "bvr-kindyn",
@@ -30,15 +32,14 @@ def test_a_frame_whose_dynamics_do_not_count_shows_no_torque_and_no_residual(
         betas=np.zeros((1, 10), np.float32),
         valid_mask=np.ones((1, frames), bool),
         object_ids=np.array([0]),
-        contact_frame_names=np.array(
-            ["none"]
-        ),  # other frames than the body's: drawn without labels
-        joint_torques=np.full(
-            (1, frames, 159), 5.0, np.float32
-        ),  # the raw inverse dynamics, root rows included
+        # Other frames than the body's: drawn without labels.
+        contact_frame_names=np.array(["none"]),
+        # The raw inverse dynamics, root rows included.
+        joint_torques=np.full((1, frames, 159), 5.0, np.float32),
         base_wrench=np.repeat(root, 6, axis=-1).astype(np.float32),
         force_confidence=np.where(counted, 0.5, 0.0).astype(np.float32),
     )
+
     clip = Clip("one", tmp_path / "one.mp4", tmp_path / "one")
 
     bodies = clips.read_bodies(
@@ -50,6 +51,7 @@ def test_a_frame_whose_dynamics_do_not_count_shows_no_torque_and_no_residual(
         and (bodies.torques[0, counted[0], 6:] == 5.0).all()
     )
     assert np.array_equal(bodies.torques[0, :, :6], np.repeat(root[0], 6, axis=-1))
+
     placed = layers.body_layers(
         bodies,
         human,
