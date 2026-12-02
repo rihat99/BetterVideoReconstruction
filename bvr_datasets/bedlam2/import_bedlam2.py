@@ -531,6 +531,7 @@ def from_classic(betas: np.ndarray, **fields: np.ndarray):
     identity, q, _ = bh.from_classic(
         get_body(),
         bh.families.SMPLXClassic(betas=as_tensor(betas), **{name: as_tensor(value) for name, value in fields.items()}),
+        mass=False,  # the importer poses vertices and joints only
     )
     return identity, q
 
@@ -976,7 +977,7 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
         overlay = image.copy()
         inside, depths = [], []
         for person in range(int(smplx["num_people"])):
-            identity = get_body().bake(betas=torch.from_numpy(smplx["betas"][person]))
+            identity = get_body().bake(betas=torch.from_numpy(smplx["betas"][person]), mass=False)
             q = torch.from_numpy(smplx["q"][person, frame])
             vertices = identity.forward(q).vertices.detach().numpy().astype(np.float64)
             in_camera = vertices @ extrinsic[:3, :3].T + extrinsic[:3, 3]

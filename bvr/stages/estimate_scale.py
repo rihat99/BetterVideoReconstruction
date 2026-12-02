@@ -185,6 +185,7 @@ def _ruler(
                         for name in ("betas", *body.POSE_FIELDS)
                     }
                 ),
+                mass=False,  # the ruler reads vertices only: one bake per frame without the part inertias
             )
             mesh = identity.forward(q).vertices
             facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(dim=-1) < 0  # the camera is the origin
