@@ -132,7 +132,11 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             gt = truth[clip_dir.name]["joints"][:, gt_columns[clip_dir.name]].astype(np.float64)
             predicted, valid = predicted_joints(human, path, format)
-            keep = valid[: len(gt)] if len(valid) >= len(gt) else np.ones(len(gt), bool)
+            if len(predicted) < len(gt):
+                raise SystemExit(
+                    f"[parkour_pose] {path} has {len(predicted)} frames, the ground truth of {clip_dir.name} {len(gt)}"
+                )
+            keep = valid[: len(gt)]
             errors = procrustes_errors(predicted[: len(gt)][keep], gt[keep])
             clip_scores[clip_dir.name] = float(errors.mean())
             joint_totals.append(errors.mean(0))
