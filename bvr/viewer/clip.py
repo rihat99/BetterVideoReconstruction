@@ -209,6 +209,7 @@ def read_bodies(
         labels_file = (
             stored if labelled == path else files.load_npz(labelled, "bvr-contacts")
         )
+
         frame_names = list(labels_file["contact_frame_names"])
         if frame_names == list(human.contact_frames.names) and np.array_equal(
             labels_file["object_ids"], stored["object_ids"]
@@ -219,7 +220,8 @@ def read_bodies(
             forces = labels_file["frame_forces" if labelled == path else "frame_force"]
         else:
             log.warning(
-                "%s: other people or contact frames than its body; drawn without labels",
+                "%s: other people or contact frames than its body; "
+                "drawn without labels",
                 labelled,
             )
 

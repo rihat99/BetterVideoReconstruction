@@ -76,6 +76,7 @@ class App:
         sidebar = self.viewer.sidebar
         names = list(self.clips)
         sidebar.order(("Clip", "Timeline", "Images", "Body", "Layers", "Display"))
+
         if len(names) > 1:
             menu = sidebar.dropdown(
                 "Clip",
@@ -84,6 +85,7 @@ class App:
                 value=names[0],
                 on_change=lambda name: self.show(self.clips[name]),
             )
+
             for label, step in (("Previous", -1), ("Next", 1)):
                 sidebar.button(
                     "Clip",
@@ -175,6 +177,7 @@ class App:
                     "camera_scale",
                 )
             }
+
             placed = layers.scene_layers(data, **settings) + bodies
             for tag, layer, _ in placed:
                 if tag == "scene":
@@ -201,7 +204,8 @@ class App:
 
             # Seen from the filming camera's side. With neither bodies nor a scene the
             # cameras alone are framed, and their mean has no side.
-            cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
+            poses = layers.camera_poses(data.extrinsics)
+            cameras = poses[:, :3].mean(axis=0)
             self.view = self.viewer.aim(
                 look_from=cameras if bodies or data.scene is not None else None
             )
@@ -297,6 +301,7 @@ class App:
             return []
 
         bodies = clips_module.read_bodies(clip, source, self.human, data.extrinsics)
+
         return layers.body_layers(
             bodies,
             self.human,
