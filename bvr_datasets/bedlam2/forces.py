@@ -24,7 +24,7 @@ from pathlib import Path
 import better_human as bh
 import numpy as np
 import torch
-from better_robot import optim, terms
+from better_robot import optim
 
 from bvr import body
 from bvr.terms import dynamics, motion, objective
@@ -90,8 +90,6 @@ def scene_forces(
     identity = dynamics.under_gravity(
         body.bake(human, torch.as_tensor(meta["betas"], device=device)), torch.as_tensor(down, device=device)
     )
-    model = identity.human.model
-
     # The pyramids stand where the pose puts the skin.
     state = objective.posed(identity, q)
     edges = dynamics.cone_edges(body.frame_normals(body.contact_frames(state)), half_angle) * held[..., None, None]
@@ -101,13 +99,17 @@ def scene_forces(
     rows = dynamics.counted_rows(time, tracked, held)
     scale = 0.5 / (rows.sum(dim=1).clamp_min(1) * weight.square())
 
-    problem = optim.Problem({"q": q, "activation": q.new_zeros(*held.shape, 4)}, time=("q",))
-    problem.cached(terms.RobotManifold(model).project, name="pose", reads=("q",))
-    problem.cached(bh.terms.human_state(identity, q="pose"), name="body")
-    problem.cached(motion.velocity(model, time), name="velocity")
-    problem.cached(time.difference, name="acceleration", reads=("velocity",))
+    # The pose is fixed, so inverse dynamics runs once and the torques are affine in the forces (dynamics.balance).
+    problem = optim.Problem({"activation": q.new_zeros(*held.shape, 4)})
     dynamics.register(
-        problem, identity, edges=edges, held=held, tracked=tracked, time=time, multipliers=config["torque_multipliers"]
+        problem,
+        identity,
+        edges=edges,
+        held=held,
+        tracked=tracked,
+        time=time,
+        multipliers=config["torque_multipliers"],
+        fixed=state,
     )
     problem.scalar(
         "force_edge",
@@ -128,7 +130,6 @@ def scene_forces(
                 options["iterations"]["forces"],
                 name="forces",
                 weights=weights,
-                free={"q": torch.zeros(model.nq, dtype=torch.bool, device=device)},
             )
         ],
     )
