@@ -6,7 +6,11 @@ import torch
 
 
 def voxel_downsample(
-    points: torch.Tensor, voxel_size: float, *, shift: float = 0.0, origin: torch.Tensor | None = None
+    points: torch.Tensor,
+    voxel_size: float,
+    *,
+    shift: float = 0.0,
+    origin: torch.Tensor | None = None,
 ):
     """Collapse ``points`` ``(N, 3)`` sharing a ``voxel_size`` cell to their centroid.
 
@@ -26,7 +30,9 @@ def voxel_downsample(
     dims = ijk.amax(0) + 1
     keys = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]
     _, inverse, counts = torch.unique(keys, return_inverse=True, return_counts=True)
-    centroids = torch.zeros((counts.numel(), 3), dtype=points.dtype, device=points.device)
+    centroids = torch.zeros(
+        (counts.numel(), 3), dtype=points.dtype, device=points.device
+    )
     centroids.index_add_(0, inverse, points)
     coords = torch.zeros((counts.numel(), 3), dtype=torch.long, device=points.device)
     coords[inverse] = ijk  # members of a voxel share ijk, so any write wins
@@ -60,7 +66,13 @@ def large_component_mask(coords: torch.Tensor, min_voxels: int) -> torch.Tensor:
     lin_sorted = lin[order]
 
     # 13 forward neighbour offsets (half of 26-connectivity → each edge once).
-    offsets = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1) if (dx, dy, dz) > (0, 0, 0)]
+    offsets = [
+        (dx, dy, dz)
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+        for dz in (-1, 0, 1)
+        if (dx, dy, dz) > (0, 0, 0)
+    ]
     rows, cols = [], []
     for dx, dy, dz in offsets:
         neigh = lin + (dx * dims[1] + dy) * dims[2] + dz
@@ -77,7 +89,9 @@ def large_component_mask(coords: torch.Tensor, min_voxels: int) -> torch.Tensor:
     return torch.from_numpy(keep).to(coords.device)
 
 
-def group_reduce(values: torch.Tensor, inverse: torch.Tensor, m: int, op: str) -> torch.Tensor:
+def group_reduce(
+    values: torch.Tensor, inverse: torch.Tensor, m: int, op: str
+) -> torch.Tensor:
     """Reduce ``values`` ``(N,)`` into ``m`` voxel groups by ``op`` (amax|amin|mean|sum)."""
     init = {"amax": float("-inf"), "amin": float("inf"), "mean": 0.0, "sum": 0.0}[op]
     out = torch.full((m,), init, dtype=values.dtype, device=values.device)

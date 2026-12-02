@@ -25,7 +25,13 @@ def _unit(v: np.ndarray) -> np.ndarray:
 
 
 def fit_ground_plane(
-    points: np.ndarray, prior_down: np.ndarray, *, max_tilt_deg: float, iters: int, min_planarity: float, seed: int
+    points: np.ndarray,
+    prior_down: np.ndarray,
+    *,
+    max_tilt_deg: float,
+    iters: int,
+    min_planarity: float,
+    seed: int,
 ) -> tuple[np.ndarray, np.ndarray, float, int] | None:
     """RANSAC + TLS floor fit over a world-frame point cloud.
 
@@ -71,7 +77,9 @@ def fit_ground_plane(
         n = n / norm
         inl = np.abs((sub - a) @ n) < tau
         cnt = int(inl.sum())
-        if cnt > best and np.median(height[inl]) > mid_h:  # low half: floor, not ceiling
+        if (
+            cnt > best and np.median(height[inl]) > mid_h
+        ):  # low half: floor, not ceiling
             best_n, best_a, best = n, a, cnt
     if best_n is None:
         return None

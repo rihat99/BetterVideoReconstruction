@@ -50,9 +50,15 @@ RESIDUAL_FORCE, RESIDUAL_TORQUE = 0.5, 1.5
 LOAD_CAP = 3.0
 
 
-def report_joints(frame_parents: Sequence[int], joint_names: Sequence[str], parents: Sequence[int]) -> np.ndarray:
+def report_joints(
+    frame_parents: Sequence[int], joint_names: Sequence[str], parents: Sequence[int]
+) -> np.ndarray:
     """The joint each contact frame reports at, ``(F,)``: its parent joint, or the wrist for a frame of a hand."""
-    wrists = {joint for joint, name in enumerate(joint_names) if name in ("left_wrist", "right_wrist")}
+    wrists = {
+        joint
+        for joint, name in enumerate(joint_names)
+        if name in ("left_wrist", "right_wrist")
+    }
     reports = []
     for parent in frame_parents:
         joint = parent
@@ -62,7 +68,9 @@ def report_joints(frame_parents: Sequence[int], joint_names: Sequence[str], pare
     return np.array(reports, np.int64)
 
 
-def fold_contacts(frame_contact: np.ndarray, report_joint: np.ndarray, joints: int) -> np.ndarray:
+def fold_contacts(
+    frame_contact: np.ndarray, report_joint: np.ndarray, joints: int
+) -> np.ndarray:
     """Frame labels ``(..., F)`` on their report joints ``(..., joints)``: a joint touches where any frame does."""
     contact = np.zeros((*frame_contact.shape[:-1], joints), bool)
     for joint in np.unique(report_joint):
@@ -70,7 +78,9 @@ def fold_contacts(frame_contact: np.ndarray, report_joint: np.ndarray, joints: i
     return contact
 
 
-def fold_drift(frame_drift: np.ndarray, report_joint: np.ndarray, joints: int) -> np.ndarray:
+def fold_drift(
+    frame_drift: np.ndarray, report_joint: np.ndarray, joints: int
+) -> np.ndarray:
     """The smallest drift among a joint's frames, ``(..., joints)``: a hand whose palm held still was still.
 
     NaN where none of the joint's frames has a drift, and at joints that own no frame.
@@ -83,7 +93,9 @@ def fold_drift(frame_drift: np.ndarray, report_joint: np.ndarray, joints: int) -
     return drift
 
 
-def transition_seconds(joint_contact: np.ndarray, tracked: np.ndarray, fps: float) -> np.ndarray:
+def transition_seconds(
+    joint_contact: np.ndarray, tracked: np.ndarray, fps: float
+) -> np.ndarray:
     """Seconds from each frame to the nearest change of the joint's own label, ``(T, J)``.
 
     A change between two tracked neighbours sits halfway between them, so both are 0 s away. A tracking gap and
@@ -93,14 +105,23 @@ def transition_seconds(joint_contact: np.ndarray, tracked: np.ndarray, fps: floa
     both = tracked[1:] & tracked[:-1]
     seconds = np.full(joint_contact.shape, np.inf)
     for joint in range(joint_contact.shape[1]):
-        changes = np.flatnonzero(both & (joint_contact[1:, joint] != joint_contact[:-1, joint])) + 0.5
+        changes = (
+            np.flatnonzero(
+                both & (joint_contact[1:, joint] != joint_contact[:-1, joint])
+            )
+            + 0.5
+        )
         if len(changes):
             seconds[:, joint] = np.abs(frame[:, None] - changes).min(axis=1) - 0.5
     return (seconds / fps).astype(np.float32)
 
 
 def witness_features(
-    drift: np.ndarray, seconds: np.ndarray, *, drift_floor_m: float, transition_cap_s: float
+    drift: np.ndarray,
+    seconds: np.ndarray,
+    *,
+    drift_floor_m: float,
+    transition_cap_s: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The two fitted inputs of a head: the one place their transforms live, for the readout and the calibration."""
     with np.errstate(invalid="ignore"):
@@ -131,7 +152,10 @@ def label_confidence(
     confidence = np.full(joint_contact.shape, np.nan)
     for joint, name in enumerate(joint_names):
         if name in REPORT_GROUPS:
-            for head, rows in (("contact", joint_contact[:, joint]), ("free", ~joint_contact[:, joint])):
+            for head, rows in (
+                ("contact", joint_contact[:, joint]),
+                ("free", ~joint_contact[:, joint]),
+            ):
                 fitted = coefficients[head]
                 logit = (
                     fitted["intercept"]
@@ -145,7 +169,9 @@ def label_confidence(
     return confidence.astype(np.float32)
 
 
-def force_confidence(root: np.ndarray, forces: np.ndarray, counted: np.ndarray, weight: np.ndarray) -> np.ndarray:
+def force_confidence(
+    root: np.ndarray, forces: np.ndarray, counted: np.ndarray, weight: np.ndarray
+) -> np.ndarray:
     """How far to trust the solved forces of each person in each frame, ``(P, T)`` in ``[0, 1]``.
 
     ``root (P, T, 6)`` is the root residual after the solve (N, N m), ``forces (P, T, F, 3)`` the contact forces
@@ -156,10 +182,23 @@ def force_confidence(root: np.ndarray, forces: np.ndarray, counted: np.ndarray, 
     inverse dynamics did not count: there the solve balanced nothing, and a residual of zero says nothing.
     """
     weight = weight[:, None]
-    excess = np.maximum(np.linalg.norm(forces, axis=-1).sum(axis=-1) / weight - LOAD_CAP, 0.0)
+    excess = np.maximum(
+        np.linalg.norm(forces, axis=-1).sum(axis=-1) / weight - LOAD_CAP, 0.0
+    )
     confidence = 1.0 / (
-        (1.0 + np.square(np.linalg.norm(root[..., :3], axis=-1) / (weight * RESIDUAL_FORCE)))
-        * (1.0 + np.square(np.linalg.norm(root[..., 3:], axis=-1) / (weight * LEVER * RESIDUAL_TORQUE)))
+        (
+            1.0
+            + np.square(
+                np.linalg.norm(root[..., :3], axis=-1) / (weight * RESIDUAL_FORCE)
+            )
+        )
+        * (
+            1.0
+            + np.square(
+                np.linalg.norm(root[..., 3:], axis=-1)
+                / (weight * LEVER * RESIDUAL_TORQUE)
+            )
+        )
         * (1.0 + np.square(excess))
     )
     return np.where(counted, confidence, 0.0).astype(np.float32)

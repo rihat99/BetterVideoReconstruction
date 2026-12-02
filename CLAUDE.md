@@ -17,7 +17,7 @@ uv run pytest tests/contract -q                           # edge table, strict c
 CUDA_VISIBLE_DEVICES= uv run pytest tests -q              # every core test, CPU, about 11 s
 CUDA_VISIBLE_DEVICES= uv run pytest bvr_datasets -q       # the dataset tests, CPU, 11 s warm, 70 s cold
 uvx ruff check --select F,E9 bvr bvr_datasets scripts tests   # unused names and syntax
-uvx ruff format --check bvr bvr_datasets scripts tests       # the layout ([tool.ruff], 120 columns)
+uvx ruff format --check bvr bvr_datasets scripts tests       # the layout ([tool.ruff], 88 columns)
 
 uv run python scripts/pipeline.py --source <video|folder> --save-dir <root> --dry-run   # the step commands, 0.2 s
 uv run python scripts/pipeline.py --source <video|folder> --save-dir <root> --steps <a,b,...>

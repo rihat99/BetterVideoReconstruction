@@ -48,7 +48,9 @@ def pixel_masks(set_dir: Path, scene: np.lib.npyio.NpzFile) -> np.ndarray:
         conf = np.asarray(z["depth_conf"], np.float32)
         valid = np.isfinite(depth) & (depth > 0)
         n_view = int((scene["view_id"] == k).sum())
-        assert valid.sum() == n_view, f"{name}: {valid.sum()} depth pixels vs {n_view} scene points"
+        assert valid.sum() == n_view, (
+            f"{name}: {valid.sum()} depth pixels vs {n_view} scene points"
+        )
         keep = clean_depth(depth, edge_rtol=EDGE_RTOL)
         keep &= conf >= np.quantile(conf[valid], CONF_QUANTILE)
         n_edge = int((valid & ~clean_depth(depth, edge_rtol=EDGE_RTOL)).sum())
@@ -68,7 +70,13 @@ def inside_front_view(scene: np.lib.npyio.NpzFile, points: np.ndarray) -> np.nda
         w, h = (int(x) for x in scene["image_size"][k])
         cam = points @ e[:3, :3].T + e[:3, 3]
         uv = (cam @ K.T)[:, :2] / np.where(cam[:, 2:] > 0, cam[:, 2:], np.inf)
-        inside |= (cam[:, 2] > 0) & (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
+        inside |= (
+            (cam[:, 2] > 0)
+            & (uv[:, 0] >= 0)
+            & (uv[:, 0] < w)
+            & (uv[:, 1] >= 0)
+            & (uv[:, 1] < h)
+        )
     return inside
 
 
@@ -86,12 +94,16 @@ def clean(set_dir: Path) -> None:
     pts = scene["points"].astype(np.float64)
     side = scene["view_id"] == SIDE_VIEW
     redundant = side & inside_front_view(scene, pts)
-    print(f"  cam_3 inside the front pair's view: {int((redundant & keep).sum())} dropped")
+    print(
+        f"  cam_3 inside the front pair's view: {int((redundant & keep).sum())} dropped"
+    )
     keep &= ~redundant
     far = np.zeros(len(pts), bool)
     far[keep] = isolated(pts[keep])
     keep &= ~far
-    print(f"  isolated: {int(far.sum())}; kept {int(keep.sum())} of {len(pts)} ({100 * keep.mean():.1f} %)")
+    print(
+        f"  isolated: {int(far.sum())}; kept {int(keep.sum())} of {len(pts)} ({100 * keep.mean():.1f} %)"
+    )
     out = {key: scene[key] for key in scene.files}
     for key in ("points", "colors", "view_id", "conf"):
         out[key] = scene[key][keep]
@@ -101,8 +113,15 @@ def clean(set_dir: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
-    ap.add_argument("--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to clean")
+    ap.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the ground truth's root: <save-dir>/scene/<set>/",
+    )
+    ap.add_argument(
+        "--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to clean"
+    )
     args = ap.parse_args()
     for name in args.sets:
         clean(args.save_dir / "scene" / name)

@@ -83,14 +83,23 @@ def clips(source: Path, save_dir: Path, upstream: Path | None = None) -> list[Cl
     :param upstream: another run root that inputs may be read from.
     """
     if source.is_dir():
-        videos = sorted(path for path in source.iterdir() if path.suffix.lower() in VIDEO_SUFFIXES)
+        videos = sorted(
+            path for path in source.iterdir() if path.suffix.lower() in VIDEO_SUFFIXES
+        )
     elif source.suffix.lower() in VIDEO_SUFFIXES and source.is_file():
         videos = [source]
     else:
         videos = []
     if not videos:
-        raise FileNotFoundError(f"no video at {source} (a video is one of {', '.join(VIDEO_SUFFIXES)})")
-    return [Clip(video.stem, video, save_dir / video.stem, upstream and upstream / video.stem) for video in videos]
+        raise FileNotFoundError(
+            f"no video at {source} (a video is one of {', '.join(VIDEO_SUFFIXES)})"
+        )
+    return [
+        Clip(
+            video.stem, video, save_dir / video.stem, upstream and upstream / video.stem
+        )
+        for video in videos
+    ]
 
 
 def data_root() -> Path:

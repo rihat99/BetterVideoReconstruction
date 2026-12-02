@@ -54,7 +54,10 @@ from bvr_datasets._rigs import LIMBS, SENSOR_FORCES, limb_members, limb_of_frame
 CONTACT_N = 50.0
 
 #: The two runs, in table order, by the option that names their root.
-RUNS = {"Estimated contacts (video)": "estimated", "Measured contacts (boards)": "measured"}
+RUNS = {
+    "Estimated contacts (video)": "estimated",
+    "Measured contacts (boards)": "measured",
+}
 
 
 def limb_forces(kindyn_path: Path, num_frames: int) -> tuple[np.ndarray, np.ndarray]:
@@ -63,7 +66,12 @@ def limb_forces(kindyn_path: Path, num_frames: int) -> tuple[np.ndarray, np.ndar
     members = limb_members([str(x) for x in kindyn["joint_names"]])
     forces = np.asarray(kindyn["contact_forces_world"][0], float)[:num_frames]
     body_weight = float(np.asarray(kindyn["total_mass"], float)[0]) * GRAVITY
-    residual = np.linalg.norm(np.asarray(kindyn["base_wrench"][0], float)[:num_frames, :3], axis=-1) / body_weight
+    residual = (
+        np.linalg.norm(
+            np.asarray(kindyn["base_wrench"][0], float)[:num_frames, :3], axis=-1
+        )
+        / body_weight
+    )
     return np.stack([forces[:, m].sum(1) for m in members], 1), residual
 
 
@@ -73,7 +81,13 @@ def limb_labels(contacts_path: Path, num_frames: int) -> np.ndarray:
     names = [str(x) for x in contacts["contact_frame_names"]]
     frame_contact = np.asarray(contacts["frame_contact"][0], bool)[:num_frames]
     return np.stack(
-        [frame_contact[:, [c for c, n in enumerate(names) if limb_of_frame(n) == limb]].any(1) for limb in LIMBS], 1
+        [
+            frame_contact[
+                :, [c for c, n in enumerate(names) if limb_of_frame(n) == limb]
+            ].any(1)
+            for limb in LIMBS
+        ],
+        1,
     )
 
 
@@ -86,7 +100,9 @@ def rescued_share(clip: Path) -> float:
     """
     contacts = files.load_npz(clip / paths.CONTACTS_1, "bvr-contacts")
     labelled = np.asarray(contacts["frame_contact"][0], bool)
-    return float(np.asarray(contacts["frame_rescued"][0], bool).sum()) / max(labelled.sum(), 1)
+    return float(np.asarray(contacts["frame_rescued"][0], bool).sum()) / max(
+        labelled.sum(), 1
+    )
 
 
 def finished_clips(roots: dict[str, Path]) -> list[str]:
@@ -158,19 +174,30 @@ def force_metrics(
     ours = np.where(np.isfinite(boards), ours, np.nan)
     measured, solved = np.linalg.norm(boards, axis=-1), np.linalg.norm(ours, axis=-1)
     full = np.isfinite(measured).all(1)  # frames with all four limbs measured
-    both = (measured > CONTACT_N) & (solved > CONTACT_N)  # NaN compares False, so it drops out
+    both = (measured > CONTACT_N) & (
+        solved > CONTACT_N
+    )  # NaN compares False, so it drops out
     cos = (boards * ours).sum(-1)[both] / (measured[both] * solved[both])
     share = lambda m: m / np.maximum(m.sum(1, keepdims=True), 1e-6)  # noqa: E731
-    step = np.linalg.norm(np.diff(ours, axis=0), axis=-1)[contact[1:] & contact[:-1] & same_clip[:, None]]
+    step = np.linalg.norm(np.diff(ours, axis=0), axis=-1)[
+        contact[1:] & contact[:-1] & same_clip[:, None]
+    ]
     pair = np.isfinite(solved) & np.isfinite(measured)
     return {
         "limb MAE [N]": np.nanmean(np.abs(solved - measured)),
         "limb RMSE [N]": np.sqrt(np.nanmean((solved - measured) ** 2)),
         "total MAE [N]": np.nanmean(
-            np.abs(np.linalg.norm(ours.sum(1), axis=-1) - np.linalg.norm(boards.sum(1), axis=-1))
+            np.abs(
+                np.linalg.norm(ours.sum(1), axis=-1)
+                - np.linalg.norm(boards.sum(1), axis=-1)
+            )
         ),
         "corr": np.corrcoef(solved[pair], measured[pair])[0, 1],
-        "angle [deg]": (np.degrees(np.arccos(np.clip(cos, -1, 1))).mean() if world_aligned else np.nan),
+        "angle [deg]": (
+            np.degrees(np.arccos(np.clip(cos, -1, 1))).mean()
+            if world_aligned
+            else np.nan
+        ),
         "share err [pp]": 100 * np.nanmean(np.abs(share(solved) - share(measured))),
         "hands/feet": hands_over_feet(solved, full),
         "root resid [BW]": np.median(residual),
@@ -200,7 +227,9 @@ def force_table(title: str, data: dict[str, np.ndarray]) -> None:
     for name, metrics in rows.items():
         print(f"  {name:28s}" + "".join(cell(metrics[k]) for k in keys))
     measured = np.linalg.norm(data["boards"], axis=-1)
-    step = np.linalg.norm(np.diff(data["boards"], axis=0), axis=-1)[truth[1:] & truth[:-1] & data["same_clip"][:, None]]
+    step = np.linalg.norm(np.diff(data["boards"], axis=0), axis=-1)[
+        truth[1:] & truth[:-1] & data["same_clip"][:, None]
+    ]
     print(
         f"  {'boards themselves':28s}"
         + " " * 80
@@ -217,9 +246,14 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="run root of the estimated contacts, with each clip's sensor_forces.npz",
     )
-    ap.add_argument("--measured", type=Path, required=True, help="run root of the measured contacts")
     ap.add_argument(
-        "--clean", type=float, default=0.05, help="rescued share below which a clip counts as reconstructed on the wall"
+        "--measured", type=Path, required=True, help="run root of the measured contacts"
+    )
+    ap.add_argument(
+        "--clean",
+        type=float,
+        default=0.05,
+        help="rescued share below which a clip counts as reconstructed on the wall",
     )
     ap.add_argument(
         "--broken",
@@ -240,7 +274,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     print("\n  Estimated labels vs the boards")
-    print(f"  {'limb':12s} {'board f':>8s} {'ours f':>8s} {'prec':>6s} {'rec':>6s} {'F1':>6s}")
+    print(
+        f"  {'limb':12s} {'board f':>8s} {'ours f':>8s} {'prec':>6s} {'rec':>6s} {'F1':>6s}"
+    )
     for i, limb in enumerate([*LIMBS, "pooled"]):
         keep = measured[:, i] if limb != "pooled" else measured.ravel()
         t = (truth[:, i] if limb != "pooled" else truth.ravel())[keep]
@@ -248,14 +284,22 @@ def main(argv: list[str] | None = None) -> int:
         tp = float((t & c).sum())
         precision, recall = tp / max(c.sum(), 1), tp / max(t.sum(), 1)
         f1 = 2 * precision * recall / max(precision + recall, 1e-9)
-        print(f"  {limb:12s} {int(t.sum()):8d} {int(c.sum()):8d} {precision:6.3f} {recall:6.3f} {f1:6.3f}")
+        print(
+            f"  {limb:12s} {int(t.sum()):8d} {int(c.sum()):8d} {precision:6.3f} {recall:6.3f} {f1:6.3f}"
+        )
 
     force_table("all clips", data)
     # Measured contacts can only help a body that is in roughly the right place. Split on
     # exactly that, so a win on the good clips is not averaged away by the bad ones.
     for label, keep in (
-        (f"reconstruction ON the wall (rescued < {100 * args.clean:.0f}%)", lambda f: f < args.clean),
-        (f"reconstruction OFF the wall (rescued > {100 * args.broken:.0f}%)", lambda f: f > args.broken),
+        (
+            f"reconstruction ON the wall (rescued < {100 * args.clean:.0f}%)",
+            lambda f: f < args.clean,
+        ),
+        (
+            f"reconstruction OFF the wall (rescued > {100 * args.broken:.0f}%)",
+            lambda f: f > args.broken,
+        ),
     ):
         subset = [clip for clip in clips if keep(rescued_share(args.measured / clip))]
         if subset:

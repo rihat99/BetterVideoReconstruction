@@ -70,7 +70,12 @@ def velocity(model: Model, time: Time) -> Callable[[torch.Tensor], torch.Tensor]
     """
 
     def value(pose: torch.Tensor) -> torch.Tensor:
-        return kinematics.difference(model, pose[:, : -time.stride], pose[:, time.stride :]) * time.rate
+        return (
+            kinematics.difference(
+                model, pose[:, : -time.stride], pose[:, time.stride :]
+            )
+            * time.rate
+        )
 
     return value
 
@@ -116,7 +121,9 @@ def radial_velocity(time: Time, centers: torch.Tensor, tracked: torch.Tensor) ->
 
     def loss(body: bh.HumanState) -> torch.Tensor:
         joints = body.joint_translations
-        ray = torch.nn.functional.normalize(joints[:, : -time.stride] - centers[: -time.stride, None], dim=-1).detach()
+        ray = torch.nn.functional.normalize(
+            joints[:, : -time.stride] - centers[: -time.stride, None], dim=-1
+        ).detach()
         return _mean(((time.difference(joints) * ray).sum(dim=-1)).square(), rows)
 
     return loss
@@ -135,7 +142,12 @@ def contact_velocity(time: Time, *, angular_weight: float) -> Term:
     def loss(frames: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         held = time.rows(labels, 1)
         moved = time.difference(frames[..., :3]).square().sum(dim=-1)
-        turned = 1.0 - (frames[:, stride:, :, 3:] * frames[:, :-stride, :, 3:]).sum(dim=-1).square()
+        turned = (
+            1.0
+            - (frames[:, stride:, :, 3:] * frames[:, :-stride, :, 3:])
+            .sum(dim=-1)
+            .square()
+        )
         cost = moved + angular_weight * time.rate**2 * turned
         return (cost * held).sum(dim=(1, 2)) / held.sum(dim=(1, 2)).clamp_min(1)
 
@@ -144,4 +156,6 @@ def contact_velocity(time: Time, *, angular_weight: float) -> Term:
 
 def _mean(values: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
     """Per-person mean ``(P,)`` of ``values (P, R, C)`` over the rows ``(P, R)`` that count; 0 where none does."""
-    return (values * rows[..., None]).sum(dim=(1, 2)) / (rows.sum(dim=1) * values.shape[-1]).clamp_min(1)
+    return (values * rows[..., None]).sum(dim=(1, 2)) / (
+        rows.sum(dim=1) * values.shape[-1]
+    ).clamp_min(1)

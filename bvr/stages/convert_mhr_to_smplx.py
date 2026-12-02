@@ -42,7 +42,12 @@ from bvr import files, paths, run
 
 log = logging.getLogger(__name__)
 
-_POSES = {"global_orient": 3, "body_pose": 63, "left_hand_pose": 45, "right_hand_pose": 45}
+_POSES = {
+    "global_orient": 3,
+    "body_pose": 63,
+    "left_hand_pose": 45,
+    "right_hand_pose": 45,
+}
 _ZERO = {"jaw_pose": 3, "leye_pose": 3, "reye_pose": 3, "expression": 10}
 
 
@@ -53,7 +58,11 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     mhr = bh.load("mhr", device=device, density=None)
     smplx = bh.HumanModel.from_spec(
         bh.families.smplx(
-            gender=settings["gender"], num_betas=10, num_expression=10, flat_hand_mean=False, device=device
+            gender=settings["gender"],
+            num_betas=10,
+            num_expression=10,
+            flat_hand_mean=False,
+            device=device,
         ),
         density=None,
     )
@@ -62,13 +71,19 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     corners = mhr.spec.faces[triangles]  # (V, 3)
     edges = _edges(smplx.spec.faces)
 
-    def target(shape: torch.Tensor, parameters: torch.Tensor, translation: torch.Tensor) -> torch.Tensor:
+    def target(
+        shape: torch.Tensor, parameters: torch.Tensor, translation: torch.Tensor
+    ) -> torch.Tensor:
         """SMPL-X-mesh points ``(B, V, 3)`` of MHR bodies, in the camera frame (metres)."""
         with torch.no_grad():
-            identity, q, streams = bh.from_classic(mhr, MHRClassic(identity_coeffs=shape, model_parameters=parameters))
+            identity, q, streams = bh.from_classic(
+                mhr, MHRClassic(identity_coeffs=shape, model_parameters=parameters)
+            )
             vertices = identity.forward(q, streams).vertices
             # SAM 3D Body's camera frame is MHR's with y and z turned around.
-            vertices = vertices * vertices.new_tensor([1.0, -1.0, -1.0]) + translation[:, None]
+            vertices = (
+                vertices * vertices.new_tensor([1.0, -1.0, -1.0]) + translation[:, None]
+            )
             return (vertices[:, corners] * weights[..., None]).sum(dim=2)
 
     def process(clip: paths.Clip) -> None:
@@ -98,13 +113,18 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                 int(bodies["object_ids"][person]),
                 len(frames),
                 count,
-                1000 * float(np.nanmedian(fit_error[person])) if len(frames) else float("nan"),
+                1000 * float(np.nanmedian(fit_error[person]))
+                if len(frames)
+                else float("nan"),
             )
         files.save_npz(
             clip.path(paths.SMPLX_PARAMS),
             "bvr-smplx",
             **fitted,
-            **{name: np.zeros((people, count, size), np.float32) for name, size in _ZERO.items()},
+            **{
+                name: np.zeros((people, count, size), np.float32)
+                for name, size in _ZERO.items()
+            },
             fit_error=fit_error,
             cam_intrinsics=bodies["cam_intrinsics"].astype(np.float32),
             valid_mask=valid,
@@ -137,9 +157,13 @@ def _fit(
     centred = goal - centre
     goal_edges = centred[:, edges[:, 1]] - centred[:, edges[:, 0]]
     sizes = {"betas": 10, **_POSES, "transl": 3}
-    problem = optim.Problem({name: goal.new_zeros(len(goal), size) for name, size in sizes.items()})
+    problem = optim.Problem(
+        {name: goal.new_zeros(len(goal), size) for name, size in sizes.items()}
+    )
 
-    def vertices(betas, global_orient, body_pose, left_hand_pose, right_hand_pose, transl):
+    def vertices(
+        betas, global_orient, body_pose, left_hand_pose, right_hand_pose, transl
+    ):
         identity, q, streams = bh.from_classic(
             smplx,
             SMPLXClassic(
@@ -158,20 +182,34 @@ def _fit(
     def edge(vertices):
         if not with_edges[0]:
             return vertices.new_zeros(len(vertices))
-        return ((vertices[:, edges[:, 1]] - vertices[:, edges[:, 0]]) - goal_edges).abs().mean(dim=(1, 2))
+        return (
+            ((vertices[:, edges[:, 1]] - vertices[:, edges[:, 0]]) - goal_edges)
+            .abs()
+            .mean(dim=(1, 2))
+        )
 
     problem.cached(vertices, name="vertices")
     problem.scalar("edge", edge)
-    problem.scalar("vertex", lambda vertices: (vertices - centred).square().mean(dim=(1, 2)), weight=0.0)
+    problem.scalar(
+        "vertex",
+        lambda vertices: (vertices - centred).square().mean(dim=(1, 2)),
+        weight=0.0,
+    )
 
     def frozen(*names: str) -> dict[str, torch.Tensor]:
         return {
-            name: torch.zeros(problem.variables[name].shape[-1], dtype=torch.bool, device=goal.device) for name in names
+            name: torch.zeros(
+                problem.variables[name].shape[-1], dtype=torch.bool, device=goal.device
+            )
+            for name in names
         }
 
     def centre_translation(view: optim.Problem, x: dict) -> tuple[dict, dict]:
         with torch.no_grad():
-            return {**x, "transl": x["transl"] + (centred - vertices(**x)).mean(dim=1)}, {}
+            return {
+                **x,
+                "transl": x["transl"] + (centred - vertices(**x)).mean(dim=1),
+            }, {}
 
     coarse = optim.TorchOptim(lambda parameters: torch.optim.Adam(parameters, lr=0.1))
     iterations = settings["iterations"]
@@ -187,7 +225,9 @@ def _fit(
                 coarse,
                 settings["orient_iterations"],
                 stop_every=0,
-                free=frozen("betas", "body_pose", "transl", "left_hand_pose", "right_hand_pose"),
+                free=frozen(
+                    "betas", "body_pose", "transl", "left_hand_pose", "right_hand_pose"
+                ),
             ),
             optim.Phase(
                 coarse,
@@ -195,14 +235,21 @@ def _fit(
                 free=frozen("transl", "left_hand_pose", "right_hand_pose"),
                 stop_every=0,
             ),
-            optim.Phase(coarse, settings["hands_iterations"], free=frozen("transl"), stop_every=0),
+            optim.Phase(
+                coarse,
+                settings["hands_iterations"],
+                free=frozen("transl"),
+                stop_every=0,
+            ),
             optim.Phase(
                 fine,
                 iterations,
                 weights={"vertex": 1.0},
                 on_start=centre_translation,
                 stop_every=0,
-                on_step=lambda view, state: with_edges.__setitem__(0, state.iteration < 50),
+                on_step=lambda view, state: with_edges.__setitem__(
+                    0, state.iteration < 50
+                ),
             ),
         ],
     ).x
@@ -214,7 +261,12 @@ def _fit(
 
 def _edges(faces: torch.Tensor) -> torch.Tensor:
     """The unique undirected edges ``(E, 2)`` of a triangle mesh, each as sorted vertex ids."""
-    edges = torch.cat([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]).long().sort(dim=1).values
+    edges = (
+        torch.cat([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+        .long()
+        .sort(dim=1)
+        .values
+    )
     return torch.unique(edges, dim=0)
 
 

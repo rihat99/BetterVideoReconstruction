@@ -147,7 +147,9 @@ def _session_dir(subject: int, trial: str, camera: str) -> Path:
         path = SRC / f"subject{subject}" / "VideoData" / f"Session{session}"
         if (path / camera / trial).is_dir():
             return path
-    raise FileNotFoundError(f"subject{subject}/{trial}: no session has {camera}/{trial}")
+    raise FileNotFoundError(
+        f"subject{subject}/{trial}: no session has {camera}/{trial}"
+    )
 
 
 def subject_trials(subject: int, camera: str) -> list[str]:
@@ -174,7 +176,13 @@ def _load_trc(path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Marker names, times (s) and positions (T, M, 3) in metres."""
     lines = path.read_text().splitlines()
     names = [n for n in lines[3].split("\t")[2:] if n.strip()]
-    rows = np.array([[float(v) for v in line.split("\t") if v.strip()] for line in lines[6:] if line.strip()])
+    rows = np.array(
+        [
+            [float(v) for v in line.split("\t") if v.strip()]
+            for line in lines[6:]
+            if line.strip()
+        ]
+    )
     xyz = rows[:, 2 : 2 + 3 * len(names)].reshape(len(rows), len(names), 3) / 1000.0
     return names, rows[:, 1], xyz
 
@@ -184,7 +192,13 @@ def _load_mot(path: Path) -> tuple[list[str], np.ndarray]:
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.strip() == "endheader") + 1
     columns = [c for c in lines[start].split("\t") if c.strip()]
-    rows = np.array([[float(v) for v in line.split("\t") if v.strip()] for line in lines[start + 1 :] if line.strip()])
+    rows = np.array(
+        [
+            [float(v) for v in line.split("\t") if v.strip()]
+            for line in lines[start + 1 :]
+            if line.strip()
+        ]
+    )
     return columns, rows
 
 
@@ -284,19 +298,28 @@ def _frame_count(path: Path) -> int:
     return decoded
 
 
-def _resample_markers(times: np.ndarray, xyz: np.ndarray, n_frames: int, offset_s: float = 0.0) -> np.ndarray:
+def _resample_markers(
+    times: np.ndarray, xyz: np.ndarray, n_frames: int, offset_s: float = 0.0
+) -> np.ndarray:
     """Markers at the video frames: linear interpolation of the 100 Hz TRC.
 
     Video frame ``i`` is mocap time ``i / FPS + offset_s`` (see ``sync_opencap.py``).
     """
     want = np.arange(n_frames) / FPS + offset_s
     flat = xyz.reshape(len(times), -1)
-    out = np.stack([np.interp(want, times, flat[:, c]) for c in range(flat.shape[1])], 1)
+    out = np.stack(
+        [np.interp(want, times, flat[:, c]) for c in range(flat.shape[1])], 1
+    )
     return out.reshape(n_frames, *xyz.shape[1:]).astype(np.float32)
 
 
 def _resample_forces(
-    columns: list[str], rows: np.ndarray, n_frames: int, trial: str, offset_s: float = 0.0, mass_kg: float = 0.0
+    columns: list[str],
+    rows: np.ndarray,
+    n_frames: int,
+    trial: str,
+    offset_s: float = 0.0,
+    mass_kg: float = 0.0,
 ) -> tuple[np.ndarray, ...]:
     """Per-video-frame plate readings in :data:`~bvr_datasets._rigs.LIMBS` order (hands stay zero).
 
@@ -304,7 +327,9 @@ def _resample_forces(
     is what gets averaged; see the module docstring for both.
     """
     centres = np.arange(n_frames) / FPS + offset_s
-    edges = np.searchsorted(rows[:, 0], np.r_[centres - 0.5 / FPS, centres[-1] + 0.5 / FPS])
+    edges = np.searchsorted(
+        rows[:, 0], np.r_[centres - 0.5 / FPS, centres[-1] + 0.5 / FPS]
+    )
     empty = edges[:-1] == edges[1:]
     force = np.zeros((n_frames, 4, 3), np.float32)
     cop = np.full((n_frames, 4, 3), np.nan, np.float32)
@@ -315,7 +340,11 @@ def _resample_forces(
     loaded_any = np.zeros(len(rows), bool)
     for limb, side in ((2, "L"), (3, "R")):
         pick = lambda kind: [columns.index(f"{side}_ground_{kind}{a}") for a in "xyz"]  # noqa: E731
-        vec, pos, mom = rows[:, pick("force_v")], rows[:, pick("force_p")], rows[:, pick("torque_")]
+        vec, pos, mom = (
+            rows[:, pick("force_v")],
+            rows[:, pick("force_p")],
+            rows[:, pick("torque_")],
+        )
         loaded = vec[:, 1] > LOADED_N
         loaded_any |= loaded
         # An unloaded plate's COP is stale, so it contributes no moment; its force is ~0,
@@ -337,7 +366,9 @@ def _resample_forces(
         # The drop jump starts on a box no plate sees; the feet are only measured
         # from the landing on.
         if not loaded_any.any():
-            raise SystemExit(f"{trial}: no plate sample is loaded — the landing is missing")
+            raise SystemExit(
+                f"{trial}: no plate sample is loaded — the landing is missing"
+            )
         first = int(np.floor((rows[np.argmax(loaded_any), 0] - offset_s) * FPS))
         captured[: max(first, 0), 2:] = False
     if trial.startswith("static"):
@@ -356,23 +387,43 @@ def _resample_forces(
 def _project(points: np.ndarray, cam: dict, R: np.ndarray, t: np.ndarray) -> np.ndarray:
     """Mocap points (M, 3) -> pixels (M, 2) through mocap -> video -> camera -> K."""
     uv, _ = cv2.projectPoints(
-        (points @ R.T + t).reshape(-1, 1, 3), cv2.Rodrigues(cam["R"])[0], cam["t"].reshape(3, 1), cam["K"], cam["dist"]
+        (points @ R.T + t).reshape(-1, 1, 3),
+        cv2.Rodrigues(cam["R"])[0],
+        cam["t"].reshape(3, 1),
+        cam["K"],
+        cam["dist"],
     )
     return uv.reshape(-1, 2)
 
 
-def _overlay(video: Path, out_path: Path, markers: np.ndarray, cam: dict, R: np.ndarray, t: np.ndarray) -> float:
+def _overlay(
+    video: Path,
+    out_path: Path,
+    markers: np.ndarray,
+    cam: dict,
+    R: np.ndarray,
+    t: np.ndarray,
+) -> float:
     """Draw the projected markers on the first frames; return the fraction of all
     (frame, marker) projections that land inside the image."""
     reader = read_frames(str(video), pix_fmt="bgr24")
     width, height = next(reader)["size"]
-    writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (width, height))
+    writer = cv2.VideoWriter(
+        str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (width, height)
+    )
     inside = []
     for i, raw in enumerate(reader):
         if i >= len(markers):
             break
         uv = _project(markers[i], cam, R, t)
-        inside.append(((uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= 0) & (uv[:, 1] < height)).mean())
+        inside.append(
+            (
+                (uv[:, 0] >= 0)
+                & (uv[:, 0] < width)
+                & (uv[:, 1] >= 0)
+                & (uv[:, 1] < height)
+            ).mean()
+        )
         if i < OVERLAY_FRAMES:
             frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3).copy()
             for u, v in uv:
@@ -399,7 +450,9 @@ def _sync_offset_s(clip_dir: Path) -> float:
     return float(offsets[clip_dir.name]) / FPS
 
 
-def _import_clip(subject: int, trial: str, camera: str, *, resample_only: bool = False) -> None:
+def _import_clip(
+    subject: int, trial: str, camera: str, *, resample_only: bool = False
+) -> None:
     session = _session_dir(subject, trial, camera)
     avi = session / camera / trial / f"{trial}_syncdWithMocap.avi"
     # The whole trial is encoded once and counted strictly (the .avi's own timestamps are
@@ -410,9 +463,15 @@ def _import_clip(subject: int, trial: str, camera: str, *, resample_only: bool =
         _encode_video(avi, whole)
     n_total = _frame_count(whole)
 
-    meta_src = yaml.safe_load((SRC / f"subject{subject}" / "sessionMetadata.yaml").read_text())
-    names, times, xyz = _load_trc(SRC / f"subject{subject}" / "MarkerData" / "Mocap" / f"{trial}.trc")
-    columns, rows = _load_mot(SRC / f"subject{subject}" / "ForceData" / f"{trial}_forces.mot")
+    meta_src = yaml.safe_load(
+        (SRC / f"subject{subject}" / "sessionMetadata.yaml").read_text()
+    )
+    names, times, xyz = _load_trc(
+        SRC / f"subject{subject}" / "MarkerData" / "Mocap" / f"{trial}.trc"
+    )
+    columns, rows = _load_mot(
+        SRC / f"subject{subject}" / "ForceData" / f"{trial}_forces.mot"
+    )
 
     ranges = part_ranges(n_total)
     for k, (start, end) in enumerate(ranges):
@@ -486,7 +545,9 @@ def _write_clip(
                 _encode_part(whole, video, start, end)
         n_frames = _frame_count(video)
     if n_frames != end - start:
-        raise RuntimeError(f"{name}: video has {n_frames} frames, expected {end - start}")
+        raise RuntimeError(
+            f"{name}: video has {n_frames} frames, expected {end - start}"
+        )
 
     note = (
         "the chair is not instrumented — the seat reaction is missing from the plates while the subject is seated"
@@ -543,7 +604,9 @@ def _write_clip(
     R_vm, t_vm = _video_from_mocap(session)
     R_cm = cam["R"] @ R_vm
     t_cm = cam["R"] @ t_vm + cam["t"]
-    in_image = _overlay(video, clip_dir / "marker_overlay.mp4", markers, cam, R_vm, t_vm)
+    in_image = _overlay(
+        video, clip_dir / "marker_overlay.mp4", markers, cam, R_vm, t_vm
+    )
 
     (clip_dir / "meta.json").write_text(
         json.dumps(
@@ -575,7 +638,10 @@ def _write_clip(
                 "t_video_from_mocap": t_vm.tolist(),
                 "R_cam_from_mocap": R_cm.tolist(),
                 "t_cam_from_mocap": t_cm.tolist(),
-                "reprojection_check": {"markers_in_image_frac": round(in_image, 4), "overlay": "marker_overlay.mp4"},
+                "reprojection_check": {
+                    "markers_in_image_frac": round(in_image, 4),
+                    "overlay": "marker_overlay.mp4",
+                },
                 "reprojection_note": "Verified by projecting the TRC markers onto the syncd video (all five "
                 "cameras, both sessions): x_cam = R_cam_from_video @ x_video + "
                 "t_cam_from_video (pickle 'translation' is mm), x_video = "
@@ -605,7 +671,9 @@ def _write_clip(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--subjects", default=",".join(str(s) for s in SUBJECTS), help="comma-separated subject numbers"
+        "--subjects",
+        default=",".join(str(s) for s in SUBJECTS),
+        help="comma-separated subject numbers",
     )
     parser.add_argument(
         "--trials",
@@ -614,7 +682,11 @@ def main() -> int:
         "has a synced video and a force file for",
     )
     parser.add_argument("--camera", default=CAMERA, help="camera folder name")
-    parser.add_argument("--skip-existing", action="store_true", help="leave clips that already have forces.npz alone")
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="leave clips that already have forces.npz alone",
+    )
     parser.add_argument(
         "--resample-only",
         action="store_true",
@@ -637,7 +709,12 @@ def main() -> int:
         plan = [
             (s, t)
             for s, t in plan
-            if not any((DST / f"subject{s}_{t}{p}_{args.camera.lower()}" / "forces.npz").exists() for p in ("", "p1"))
+            if not any(
+                (
+                    DST / f"subject{s}_{t}{p}_{args.camera.lower()}" / "forces.npz"
+                ).exists()
+                for p in ("", "p1")
+            )
         ]
 
     print(f"[import_opencap] {len(plan)} clip(s) → {DST}")

@@ -105,7 +105,10 @@ def read(
     # Within a foot the split of load is not determined (a flat foot can stand on its ball alone), so a small
     # solved heel load says nothing: the heel is labelled by geometry only.
     priced[:, heels + knees] = 0.0
-    loaded = detector.hysteresis(priced > force["theta_bw"], priced > force["theta_hold_bw"]) & seen
+    loaded = (
+        detector.hysteresis(priced > force["theta_bw"], priced > force["theta_hold_bw"])
+        & seen
+    )
     loaded = one_toe_side(detector.min_span(loaded, raw), priced, names, raw)
 
     # Each witness drops its own short spans, but the union can leave a hole of a frame or two between a span of
@@ -115,11 +118,17 @@ def read(
     contact = detector.close_gaps((geometric | loaded) & seen, shortest) & seen
     contact = detector.min_span(contact, shortest, pressed) & seen
     # The witnesses each keep one side of a foot's toes, but not always the same one.
-    return Labels(one_toe_side(contact, load, names, raw, pressed), geometric & seen, loaded)
+    return Labels(
+        one_toe_side(contact, load, names, raw, pressed), geometric & seen, loaded
+    )
 
 
 def one_toe_side(
-    labels: np.ndarray, load: np.ndarray, names: Sequence[str], min_frames: int, keep: np.ndarray | None = None
+    labels: np.ndarray,
+    load: np.ndarray,
+    names: Sequence[str],
+    min_frames: int,
+    keep: np.ndarray | None = None,
 ) -> np.ndarray:
     """Give each foot one side of its toes per contact: the side the solved force loaded.
 
@@ -143,5 +152,7 @@ def one_toe_side(
             most_loaded = wins[int(load[run][:, wins].sum(axis=0).argmax())]
             labels[run, most_loaded] |= ~labels[run][:, wins].any(axis=1)
     toes = sorted(column for side in sides for part in side for column in part)
-    labels[:, toes] = detector.min_span(labels[:, toes], min_frames, None if keep is None else keep[:, toes])
+    labels[:, toes] = detector.min_span(
+        labels[:, toes], min_frames, None if keep is None else keep[:, toes]
+    )
     return labels

@@ -290,7 +290,9 @@ def build_plan() -> list[dict]:
             if db_row["testset"]:
                 skipped["testset"] += 1
                 continue
-            if not record["bodies"] or any(b["name"] not in released for b in record["bodies"]):
+            if not record["bodies"] or any(
+                b["name"] not in released for b in record["bodies"]
+            ):
                 skipped["incomplete"] += 1
                 continue
             if record["n_frames"] != db_row["num_images"]:
@@ -323,7 +325,8 @@ def build_plan() -> list[dict]:
     frames = sum(s["n_frames"] for s in plan)
     people = sum(len(s["bodies"]) for s in plan)
     print(
-        f"[plan] {len(plan):,} sequences  {frames:,} frames  {people:,} people  {frames / FPS / 3600:.1f} h", flush=True
+        f"[plan] {len(plan):,} sequences  {frames:,} frames  {people:,} people  {frames / FPS / 3600:.1f} h",
+        flush=True,
     )
     print(f"[plan] skipped: {skipped}", flush=True)
     return plan
@@ -350,7 +353,11 @@ def scene_mp4(scene_id: str) -> Path:
 
 def extract_job_videos(job: str, scenes: list[dict]) -> tuple[int, list[str]]:
     """Stream one ``<job>_mp4.tar`` and write out the selected sequences."""
-    wanted = {f"{job}/mp4/{s['seq']}.mp4": s for s in scenes if not scene_mp4(s["scene_id"]).is_file()}
+    wanted = {
+        f"{job}/mp4/{s['seq']}.mp4": s
+        for s in scenes
+        if not scene_mp4(s["scene_id"]).is_file()
+    }
     if not wanted:
         return 0, []
     failures: list[str] = []
@@ -385,7 +392,10 @@ def run_scenes(plan: list[dict], workers: int) -> None:
         by_job.setdefault(scene["job"], []).append(scene)
     total, failures = 0, []
     with ThreadPoolExecutor(workers) as pool:
-        futures = {pool.submit(extract_job_videos, job, scenes): job for job, scenes in by_job.items()}
+        futures = {
+            pool.submit(extract_job_videos, job, scenes): job
+            for job, scenes in by_job.items()
+        }
         for done, future in enumerate(as_completed(futures), 1):
             job = futures[future]
             try:
@@ -410,14 +420,18 @@ def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.nda
     """Per-frame camera-from-world extrinsics and pixel intrinsics, OpenCV axes."""
     width, height = SIZE_PORTRAIT if portrait else SIZE_LANDSCAPE
     sensor_w, sensor_h = SENSOR_PORTRAIT if portrait else SENSOR_LANDSCAPE
-    position = np.array([[row["x"], row["y"], row["z"]] for row in rows], dtype=np.float64)
+    position = np.array(
+        [[row["x"], row["y"], row["z"]] for row in rows], dtype=np.float64
+    )
     yaw = np.array([row["yaw"] for row in rows])
     pitch = np.array([row["pitch"] for row in rows])
     roll = np.array([row["roll"] for row in rows])
     focal = np.array([row["focal_length"] for row in rows])
 
     roll_image = -roll + 90.0 if portrait else -roll
-    rotation = axis_rotation(2, roll_image) * axis_rotation(0, -pitch) * axis_rotation(1, -yaw)
+    rotation = (
+        axis_rotation(2, roll_image) * axis_rotation(0, -pitch) * axis_rotation(1, -yaw)
+    )
     centre = unreal2cv2(position)
 
     n_frames = len(rows)
@@ -442,7 +456,9 @@ def camera_geometry(rows: list[sqlite3.Row], portrait: bool) -> dict[str, np.nda
     }
 
 
-def write_camera_npz(path: Path, geometry: dict, rows: list[sqlite3.Row], portrait: bool) -> None:
+def write_camera_npz(
+    path: Path, geometry: dict, rows: list[sqlite3.Row], portrait: bool
+) -> None:
     width, height = geometry["width"], geometry["height"]
     intrinsics_px = geometry["intrinsics_px"]
     n_frames = len(rows)
@@ -454,9 +470,17 @@ def write_camera_npz(path: Path, geometry: dict, rows: list[sqlite3.Row], portra
 
     centre = geometry["centre"]
     travel = float(np.linalg.norm(centre - centre[0], axis=1).max())
-    spin = float(np.degrees((geometry["rotation"][0].inv() * geometry["rotation"]).magnitude().max()))
+    spin = float(
+        np.degrees(
+            (geometry["rotation"][0].inv() * geometry["rotation"]).magnitude().max()
+        )
+    )
     focal_range = float(geometry["focal"].max() - geometry["focal"].min())
-    locked = travel < STATIC_TRANSLATION_M and spin < STATIC_ROTATION_DEG and focal_range < STATIC_FOCAL_MM
+    locked = (
+        travel < STATIC_TRANSLATION_M
+        and spin < STATIC_ROTATION_DEG
+        and focal_range < STATIC_FOCAL_MM
+    )
 
     save_npz(
         path,
@@ -471,7 +495,10 @@ def write_camera_npz(path: Path, geometry: dict, rows: list[sqlite3.Row], portra
         sensor_width_mm=np.float32(geometry["sensor"][0]),
         sensor_height_mm=np.float32(geometry["sensor"][1]),
         hfov_deg=np.array([row["hfov"] for row in rows], dtype=np.float32),
-        height_above_ground=np.array([row["height_above_ground"] for row in rows], dtype=np.float32) / 100.0,
+        height_above_ground=np.array(
+            [row["height_above_ground"] for row in rows], dtype=np.float32
+        )
+        / 100.0,
         image_width=np.int32(width),
         image_height=np.int32(height),
         num_frames=np.int32(n_frames),
@@ -530,7 +557,10 @@ def from_classic(betas: np.ndarray, **fields: np.ndarray):
     as_tensor = lambda array: torch.from_numpy(np.ascontiguousarray(array)).float()  # noqa: E731
     identity, q, _ = bh.from_classic(
         get_body(),
-        bh.families.SMPLXClassic(betas=as_tensor(betas), **{name: as_tensor(value) for name, value in fields.items()}),
+        bh.families.SMPLXClassic(
+            betas=as_tensor(betas),
+            **{name: as_tensor(value) for name, value in fields.items()},
+        ),
         mass=False,  # the importer poses vertices and joints only
     )
     return identity, q
@@ -539,7 +569,11 @@ def from_classic(betas: np.ndarray, **fields: np.ndarray):
 @lru_cache(maxsize=256)
 def load_motion(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     data = np.load(MOTION_DIR / f"{name}.npz")
-    return (data["poses"].astype(np.float64), data["trans"].astype(np.float64), data["betas"][:16].astype(np.float64))
+    return (
+        data["poses"].astype(np.float64),
+        data["trans"].astype(np.float64),
+        data["betas"][:16].astype(np.float64),
+    )
 
 
 @lru_cache(maxsize=4096)
@@ -566,7 +600,9 @@ def visible_fraction(identity, q: np.ndarray, geometry: dict) -> np.ndarray:
     for start in range(0, len(q), VISIBILITY_CHUNK):
         stop = min(start + VISIBILITY_CHUNK, len(q))
         with torch.no_grad():
-            vertices = identity.forward(torch.from_numpy(q[start:stop])).vertices.numpy()
+            vertices = identity.forward(
+                torch.from_numpy(q[start:stop])
+            ).vertices.numpy()
         rotation = extrinsics[start:stop, :3, :3]
         camera = np.einsum("fij,fvj->fvi", rotation, vertices.astype(np.float64))
         camera += extrinsics[start:stop, None, :3, 3]
@@ -575,7 +611,9 @@ def visible_fraction(identity, q: np.ndarray, geometry: dict) -> np.ndarray:
         block = intrinsics[start:stop]
         column = camera[..., 0] / safe * block[:, None, 0, 0] + block[:, None, 0, 2]
         row = camera[..., 1] / safe * block[:, None, 1, 1] + block[:, None, 1, 2]
-        inside = (depth > 0) & (column >= 0) & (column < width) & (row >= 0) & (row < height)
+        inside = (
+            (depth > 0) & (column >= 0) & (column < width) & (row >= 0) & (row < height)
+        )
         fraction[start:stop] = inside.mean(axis=1)
     return fraction
 
@@ -585,7 +623,8 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
     width, height = geometry["width"], geometry["height"]
     spec = get_body().spec
     mean_left, mean_right = (
-        spec.classic.hand_means[name].double().numpy() for name in ("left_hand_pose", "right_hand_pose")
+        spec.classic.hand_means[name].double().numpy()
+        for name in ("left_hand_pose", "right_hand_pose")
     )
     n_frames = scene["n_frames"]
     people = scene["bodies"]
@@ -620,7 +659,9 @@ def write_smplx_npz(path: Path, scene: dict, geometry: dict) -> None:
 
         shape10 = np.ascontiguousarray(betas[:NUM_BETAS])
         pelvis = pelvis_offset(shape10.tobytes())
-        placement = axis_rotation(1, person["yaw"] - 90.0) * Rotation.from_matrix(np.diag([1.0, -1.0, -1.0]))
+        placement = axis_rotation(1, person["yaw"] - 90.0) * Rotation.from_matrix(
+            np.diag([1.0, -1.0, -1.0])
+        )
         origin = unreal2cv2(np.array([person["x"], person["y"], person["z"]]))
 
         global_orient = (placement * Rotation.from_rotvec(poses[:, :3])).as_rotvec()
@@ -688,7 +729,9 @@ def build_features(scene: dict) -> str:
     ).fetchall()
     conn.close()
     if len(rows) != scene["n_frames"]:
-        raise ValueError(f"{scene['scene_id']}: {len(rows)} gt_camera rows, {scene['n_frames']} frames")
+        raise ValueError(
+            f"{scene['scene_id']}: {len(rows)} gt_camera rows, {scene['n_frames']} frames"
+        )
     portrait = bool(rows[0]["portrait_orientation"])
     geometry = camera_geometry(rows, portrait)
     write_camera_npz(out / "camera.npz", geometry, rows, portrait)
@@ -706,12 +749,17 @@ def _features_worker(scene: dict) -> tuple[str, str]:
 
 def run_features(plan: list[dict], workers: int, skip_existing: bool) -> None:
     todo = [
-        s for s in plan if not skip_existing or not (LAYOUT.feature_dir("gt", s["scene_id"]) / "smplx.npz").is_file()
+        s
+        for s in plan
+        if not skip_existing
+        or not (LAYOUT.feature_dir("gt", s["scene_id"]) / "smplx.npz").is_file()
     ]
     print(f"[features] {len(todo):,} of {len(plan):,} scenes to build", flush=True)
     failures: list[str] = []
     with ProcessPoolExecutor(workers) as pool:
-        for done, (scene_id, error) in enumerate(pool.map(_features_worker, todo, chunksize=8), 1):
+        for done, (scene_id, error) in enumerate(
+            pool.map(_features_worker, todo, chunksize=8), 1
+        ):
             if error:
                 failures.append(f"{scene_id}: {error}")
             if done % 500 == 0 or done == len(todo):
@@ -747,7 +795,11 @@ def _frames_worker(scene: dict) -> tuple[str, int, str]:
             if written >= expected:
                 capture.release()
                 raise ValueError(f"more than {expected} decodable frames")
-            if not cv2.imwrite(str(out / f"{written:06d}.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
+            if not cv2.imwrite(
+                str(out / f"{written:06d}.jpg"),
+                image,
+                [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
+            ):
                 raise ValueError(f"could not write frame {written}")
             written += 1
         capture.release()
@@ -759,15 +811,23 @@ def _frames_worker(scene: dict) -> tuple[str, int, str]:
 
 
 def run_frames(plan: list[dict], workers: int) -> None:
-    print(f"[frames] {len(plan):,} scenes, {sum(s['n_frames'] for s in plan):,} frames", flush=True)
+    print(
+        f"[frames] {len(plan):,} scenes, {sum(s['n_frames'] for s in plan):,} frames",
+        flush=True,
+    )
     total, failures = 0, []
     with ProcessPoolExecutor(workers) as pool:
-        for done, (scene_id, written, error) in enumerate(pool.map(_frames_worker, plan, chunksize=4), 1):
+        for done, (scene_id, written, error) in enumerate(
+            pool.map(_frames_worker, plan, chunksize=4), 1
+        ):
             total += written
             if error:
                 failures.append(f"{scene_id}: {error}")
             if done % 500 == 0 or done == len(plan):
-                print(f"  {done}/{len(plan)}  {total:,} frames written  ({len(failures)} failed)", flush=True)
+                print(
+                    f"  {done}/{len(plan)}  {total:,} frames written  ({len(failures)} failed)",
+                    flush=True,
+                )
     print(f"[frames] wrote {total:,} jpg; {len(failures)} failure(s)", flush=True)
     for line in failures[:20]:
         print(f"  FAIL {line}", flush=True)
@@ -920,8 +980,13 @@ def run_db(plan: list[dict], workers: int) -> None:
                 continue
             scenes_rows.append(result[0])
             bedlam_rows.append(result[1])
-    conn.executemany("INSERT OR REPLACE INTO scenes VALUES (" + ",".join("?" * 33) + ")", scenes_rows)
-    conn.executemany("INSERT OR REPLACE INTO bedlam2 VALUES (" + ",".join("?" * 13) + ")", bedlam_rows)
+    conn.executemany(
+        "INSERT OR REPLACE INTO scenes VALUES (" + ",".join("?" * 33) + ")", scenes_rows
+    )
+    conn.executemany(
+        "INSERT OR REPLACE INTO bedlam2 VALUES (" + ",".join("?" * 13) + ")",
+        bedlam_rows,
+    )
     environments = load_environment_codes()
     conn.executemany(
         "INSERT OR REPLACE INTO schema_meta VALUES (?, ?)",
@@ -949,7 +1014,10 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
     import torch
 
     rng = np.random.default_rng(seed)
-    picks = [plan[i] for i in rng.choice(len(plan), size=min(sample, len(plan)), replace=False)]
+    picks = [
+        plan[i]
+        for i in rng.choice(len(plan), size=min(sample, len(plan)), replace=False)
+    ]
     out_dir = DST / "_verify"
     out_dir.mkdir(parents=True, exist_ok=True)
     stats = []
@@ -977,13 +1045,20 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
         overlay = image.copy()
         inside, depths = [], []
         for person in range(int(smplx["num_people"])):
-            identity = get_body().bake(betas=torch.from_numpy(smplx["betas"][person]), mass=False)
+            identity = get_body().bake(
+                betas=torch.from_numpy(smplx["betas"][person]), mass=False
+            )
             q = torch.from_numpy(smplx["q"][person, frame])
             vertices = identity.forward(q).vertices.detach().numpy().astype(np.float64)
             in_camera = vertices @ extrinsic[:3, :3].T + extrinsic[:3, 3]
             depths.append(float(np.median(in_camera[:, 2])))
             uv = (intrinsic @ (in_camera / in_camera[:, 2:3]).T).T[:, :2]
-            visible = (uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= 0) & (uv[:, 1] < height)
+            visible = (
+                (uv[:, 0] >= 0)
+                & (uv[:, 0] < width)
+                & (uv[:, 1] >= 0)
+                & (uv[:, 1] < height)
+            )
             inside.append(float(visible.mean()))
             for point in uv[::12].astype(int):
                 if 0 <= point[0] < width and 0 <= point[1] < height:
@@ -1014,25 +1089,49 @@ def run_verify(plan: list[dict], sample: int, seed: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--step", default="all", choices=("plan", "scenes", "features", "frames", "db", "verify", "all")
+        "--step",
+        default="all",
+        choices=("plan", "scenes", "features", "frames", "db", "verify", "all"),
     )
-    parser.add_argument("--workers", type=int, default=0, help="0 picks a per-step default")
-    parser.add_argument("--limit", type=int, default=None, help="process only the first N scenes")
-    parser.add_argument("--scenes", default=None, help="comma-separated scene_ids, or <render job>[/<seq>] prefixes")
-    parser.add_argument("--sample", type=int, default=12, help="scenes to check in --step verify")
+    parser.add_argument(
+        "--workers", type=int, default=0, help="0 picks a per-step default"
+    )
+    parser.add_argument(
+        "--limit", type=int, default=None, help="process only the first N scenes"
+    )
+    parser.add_argument(
+        "--scenes",
+        default=None,
+        help="comma-separated scene_ids, or <render job>[/<seq>] prefixes",
+    )
+    parser.add_argument(
+        "--sample", type=int, default=12, help="scenes to check in --step verify"
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--skip-existing", action="store_true", help="features: leave scenes that already have smplx.npz alone"
+        "--skip-existing",
+        action="store_true",
+        help="features: leave scenes that already have smplx.npz alone",
     )
     args = parser.parse_args()
 
-    steps = ("plan", "scenes", "features", "frames", "db") if args.step == "all" else (args.step,)
+    steps = (
+        ("plan", "scenes", "features", "frames", "db")
+        if args.step == "all"
+        else (args.step,)
+    )
     defaults = {"scenes": 12, "features": 48, "frames": 64, "db": 32}
 
     plan = build_plan() if "plan" in steps else load_plan()
     if args.scenes:
         wanted = [token.strip() for token in args.scenes.split(",") if token.strip()]
-        plan = [s for s in plan if s["scene_id"] in wanted or s["job"] in wanted or f"{s['job']}/{s['seq']}" in wanted]
+        plan = [
+            s
+            for s in plan
+            if s["scene_id"] in wanted
+            or s["job"] in wanted
+            or f"{s['job']}/{s['seq']}" in wanted
+        ]
         print(f"[scenes] {len(plan)} selected", flush=True)
     if args.limit is not None:
         plan = plan[: args.limit]

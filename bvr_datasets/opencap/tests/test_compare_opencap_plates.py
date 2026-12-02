@@ -22,11 +22,22 @@ def run(tmp_path: Path, monkeypatch) -> Path:
     }
     for clip in clips:
         (tmp_path / "run" / clip / Path(paths.KINDYN_1).parent).mkdir(parents=True)
-        (tmp_path / "run" / clip / Path(paths.KINDYN_1).with_name("estimated_forces.npz")).touch()
+        (
+            tmp_path
+            / "run"
+            / clip
+            / Path(paths.KINDYN_1).with_name("estimated_forces.npz")
+        ).touch()
 
     def series(clip: Path, run_dir: Path) -> dict:
         kind, subject, frames = clips[clip.name]
-        return {"clip": clip.name, "type": kind, "subject": subject, "frames": frames, "sync_uncertain": False}
+        return {
+            "clip": clip.name,
+            "type": kind,
+            "subject": subject,
+            "frames": frames,
+            "sync_uncertain": False,
+        }
 
     def metrics(series: dict) -> dict:
         names = ("MAE V [%BW]", "r V", "CoP hip-aligned [mm]", "stance F1")
@@ -49,9 +60,15 @@ def test_the_pooled_rows_sum_the_stance_frames(run: Path) -> None:
     assert rows(run)["ALL (mean of clips)"]["MAE V [%BW]"] == 1.0
 
 
-def test_a_run_whose_every_sync_is_uncertain_writes_its_summary(run: Path, monkeypatch) -> None:
+def test_a_run_whose_every_sync_is_uncertain_writes_its_summary(
+    run: Path, monkeypatch
+) -> None:
     series = compare_opencap_plates.clip_series
-    monkeypatch.setattr(compare_opencap_plates, "clip_series", lambda *a: {**series(*a), "sync_uncertain": True})
+    monkeypatch.setattr(
+        compare_opencap_plates,
+        "clip_series",
+        lambda *a: {**series(*a), "sync_uncertain": True},
+    )
     assert compare_opencap_plates.main(["--save-dir", str(run)]) == 0
     assert list(rows(run)) == ["sync uncertain, excluded above"]
     assert rows(run)["sync uncertain, excluded above"]["stance frames"] == 60.0

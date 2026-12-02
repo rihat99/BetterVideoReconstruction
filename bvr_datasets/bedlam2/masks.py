@@ -70,7 +70,13 @@ PNG_LEVEL = 6
 PNG_THREADS = 4
 
 
-def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None, chunk: int = POSE_CHUNK) -> dict:
+def scene_masks(
+    gt_dir: Path,
+    *,
+    human: bh.HumanModel,
+    masks_dir: Path | None,
+    chunk: int = POSE_CHUNK,
+) -> dict:
     """Rasterise one BEDLAM2 scene and measure every person-frame.
 
     :param gt_dir: the scene's ``features/gt/<aa>/<bb>/<scene_id>`` directory.
@@ -109,8 +115,12 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None, c
         camera = torch.einsum("bij,pbvj->pbvi", extrinsics[start:stop, :3, :3], verts)
         camera = camera + extrinsics[start:stop, None, :3, 3]
         depth = camera[..., 2]
-        focal = torch.stack((intrinsics[start:stop, 0, 0], intrinsics[start:stop, 1, 1]), -1)
-        centre = torch.stack((intrinsics[start:stop, 0, 2], intrinsics[start:stop, 1, 2]), -1)
+        focal = torch.stack(
+            (intrinsics[start:stop, 0, 0], intrinsics[start:stop, 1, 1]), -1
+        )
+        centre = torch.stack(
+            (intrinsics[start:stop, 0, 2], intrinsics[start:stop, 1, 2]), -1
+        )
         uv = camera[..., :2] / depth.clamp_min(1e-6).unsqueeze(-1)
         uv = uv * focal[None, :, None, :] + centre[None, :, None, :]  # (P, B, V, 2)
 
@@ -127,7 +137,9 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None, c
         bbox_full[:, start:stop] = box.cpu().numpy()
 
         for i in range(stop - start):
-            ids, zbuf, dropped = instance_map(uv[:, i], depth[:, i], faces, height=height, width=width)
+            ids, zbuf, dropped = instance_map(
+                uv[:, i], depth[:, i], faces, height=height, width=width
+            )
             slivers += dropped
             painted = ids.cpu().numpy()
             if writer is not None:
@@ -147,7 +159,12 @@ def scene_masks(gt_dir: Path, *, human: bh.HumanModel, masks_dir: Path | None, c
                 if area:
                     rows = np.flatnonzero(own.any(1))
                     cols = np.flatnonzero(own.any(0))
-                    bbox_visible[person, start + i] = (cols[0], rows[0], cols[-1] + 1, rows[-1] + 1)
+                    bbox_visible[person, start + i] = (
+                        cols[0],
+                        rows[0],
+                        cols[-1] + 1,
+                        rows[-1] + 1,
+                    )
 
     if writer is not None:
         writer.shutdown(wait=True)  # every PNG on disk before we return

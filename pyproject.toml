@@ -77,7 +77,7 @@ build-backend = "setuptools.build_meta"
 include = ["bvr*", "bvr_datasets*"]
 
 [tool.ruff]
-line-length = 120
+line-length = 88
 # The authors' model code, kept unchanged.
 extend-exclude = ["third_party"]
 

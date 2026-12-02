@@ -57,7 +57,9 @@ class Step:
 
 _GEOMETRY = (paths.TRANSFORM, paths.SCENE, paths.HUMAN)
 # The files, not the folder: a folder's checksum covers names and sizes, and an npz keeps its size when values change.
-_FUSED = tuple(f"{paths.FUSED}/{name}" for name in ("transform.npz", "scene.npz", "human.npz"))
+_FUSED = tuple(
+    f"{paths.FUSED}/{name}" for name in ("transform.npz", "scene.npz", "human.npz")
+)
 _KINEMATIC = (
     "optimizer",
     "chamfer",
@@ -70,12 +72,25 @@ _KINEMATIC = (
     "auto_contact",
     "contact_gate",
 )
-_CONTACTS = ("contacts", "contact_force", "contact_gate", "contact_confidence", "quality", "friction")
+_CONTACTS = (
+    "contacts",
+    "contact_force",
+    "contact_gate",
+    "contact_confidence",
+    "quality",
+    "friction",
+)
 
 STEPS = (
     Step("sam3", "track_sam3", ("sam3",), (VIDEO,), (paths.SAM3,)),
     Step("vggt", "estimate_camera_vggt", ("vggt",), (VIDEO,), (paths.VGGT,)),
-    Step("sapiens", "estimate_sapiens", ("sapiens",), (VIDEO, paths.SAM3_BBOXES), (paths.SAPIENS,)),
+    Step(
+        "sapiens",
+        "estimate_sapiens",
+        ("sapiens",),
+        (VIDEO, paths.SAM3_BBOXES),
+        (paths.SAPIENS,),
+    ),
     Step(
         "sam3d",
         "estimate_body_sam3d",
@@ -83,12 +98,25 @@ STEPS = (
         (VIDEO, paths.SAM3, paths.SAM3_BBOXES, paths.VGGT_CAMERA),
         (paths.SAM3D_PARAMS, paths.SAM3D_OVERLAY),
     ),
-    Step("smplx", "convert_mhr_to_smplx", ("smplx",), (paths.SAM3D_PARAMS,), (paths.SMPLX_PARAMS,)),
+    Step(
+        "smplx",
+        "convert_mhr_to_smplx",
+        ("smplx",),
+        (paths.SAM3D_PARAMS,),
+        (paths.SMPLX_PARAMS,),
+    ),
     Step(
         "fuse",
         "fuse_geometry",
         ("fuse",),
-        (VIDEO, paths.VGGT_CAMERA, paths.VGGT_DEPTH, paths.SAM3, paths.SAM3_BBOXES, paths.SMPLX_PARAMS),
+        (
+            VIDEO,
+            paths.VGGT_CAMERA,
+            paths.VGGT_DEPTH,
+            paths.SAM3,
+            paths.SAM3_BBOXES,
+            paths.SMPLX_PARAMS,
+        ),
         (paths.FUSED,),
     ),
     Step(
@@ -98,7 +126,13 @@ STEPS = (
         (*_FUSED, paths.SAPIENS_POSE, paths.SMPLX_PARAMS),
         (*_GEOMETRY, paths.SCALE, paths.PREFIT),
     ),
-    Step("gravity", "estimate_gravity", ("gravity",), (VIDEO, paths.TRANSFORM, paths.SCENE), (paths.GEOCALIB,)),
+    Step(
+        "gravity",
+        "estimate_gravity",
+        ("gravity",),
+        (VIDEO, paths.TRANSFORM, paths.SCENE),
+        (paths.GEOCALIB,),
+    ),
     Step(
         "kinematics_1",
         "refine_kinematics",
@@ -131,7 +165,14 @@ STEPS = (
         "kindyn_1",
         "solve_dynamics",
         (*_KINEMATIC, "stages.kindyn_1", "torque_multipliers", "friction"),
-        (paths.KINEMATIC_2, paths.CONTACTS_2, paths.GRAVITY, paths.SAPIENS_POSE, paths.TRANSFORM, paths.SCENE),
+        (
+            paths.KINEMATIC_2,
+            paths.CONTACTS_2,
+            paths.GRAVITY,
+            paths.SAPIENS_POSE,
+            paths.TRANSFORM,
+            paths.SCENE,
+        ),
         (paths.KINDYN_1,),
     ),
 )
@@ -163,14 +204,27 @@ def chain(
     config = configuration.load(config_path)
     selected = _steps(config["run"]["steps"] if steps is None else steps)
     clips = paths.clips(source, save_dir, upstream)[shard[0] - 1 :: shard[1]]
-    code, dependencies = manifest.code(None if dry_run else save_dir), manifest.dependencies()
-    log.info("%d clip(s) -> %s; steps: %s", len(clips), save_dir, ", ".join(step.name for step in selected))
+    code, dependencies = (
+        manifest.code(None if dry_run else save_dir),
+        manifest.dependencies(),
+    )
+    log.info(
+        "%d clip(s) -> %s; steps: %s",
+        len(clips),
+        save_dir,
+        ", ".join(step.name for step in selected),
+    )
     failed: set[str] = set()
     rewritten: set[str] = set()
     for step in selected:
         todo = [clip for clip in clips if clip.name not in failed]
         if skip_existing:
-            todo = [clip for clip in todo if clip.name in rewritten or _stale(step, clip, config, code, dependencies)]
+            todo = [
+                clip
+                for clip in todo
+                if clip.name in rewritten
+                or _stale(step, clip, config, code, dependencies)
+            ]
         if not todo:
             log.info("%s: nothing to do", step.name)
             continue
@@ -197,7 +251,9 @@ def chain(
         subprocess.run(command, check=False)
         # Done means a manifest that vouches for this config, code, libraries and inputs: a stage that died before
         # writing one (a load that raised, a killed process) leaves the previous run's manifest in place.
-        failed.update(clip.name for clip in todo if _stale(step, clip, config, code, dependencies))
+        failed.update(
+            clip.name for clip in todo if _stale(step, clip, config, code, dependencies)
+        )
     for name in sorted(failed):
         log.error("%s failed; see %s", name, save_dir / name / "manifests")
     return 1 if failed else 0
@@ -244,15 +300,34 @@ def stage(
     if not steps:
         raise ValueError(f"bvr.stages.{module} has no row in bvr.run.STEPS")
     parser = argparse.ArgumentParser(prog=f"python -m bvr.stages.{module}")
-    parser.add_argument("--source", type=Path, required=True, help="a video, or a folder of videos")
-    parser.add_argument("--save-dir", type=Path, required=True, help="the run root: <save-dir>/<stem>/")
+    parser.add_argument(
+        "--source", type=Path, required=True, help="a video, or a folder of videos"
+    )
+    parser.add_argument(
+        "--save-dir", type=Path, required=True, help="the run root: <save-dir>/<stem>/"
+    )
     parser.add_argument("--config", type=Path, help="a delta over configs/bvr.toml")
-    parser.add_argument("--upstream", type=Path, help="a run root to read missing inputs from")
-    parser.add_argument("--step", choices=sorted(steps), required=len(steps) > 1, default=next(iter(steps)))
-    parser.add_argument("--clips", help="comma-separated clip names (default: every clip of the source)")
-    parser.add_argument("--skip-existing", action="store_true", help="skip clips whose manifest still holds")
+    parser.add_argument(
+        "--upstream", type=Path, help="a run root to read missing inputs from"
+    )
+    parser.add_argument(
+        "--step",
+        choices=sorted(steps),
+        required=len(steps) > 1,
+        default=next(iter(steps)),
+    )
+    parser.add_argument(
+        "--clips", help="comma-separated clip names (default: every clip of the source)"
+    )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="skip clips whose manifest still holds",
+    )
     options = parser.parse_args(arguments)
-    step = replace(steps[options.step], inputs=(*steps[options.step].inputs, *inputs), mode=mode)
+    step = replace(
+        steps[options.step], inputs=(*steps[options.step].inputs, *inputs), mode=mode
+    )
     config = configuration.load(options.config)
     clips = paths.clips(options.source, options.save_dir, options.upstream)
     if options.clips is not None:
@@ -261,12 +336,18 @@ def stage(
             parser.error(f"no clip named {', '.join(unknown)} at {options.source}")
         clips = [clip for clip in clips if clip.name in names]
     # A module started with ``python -m`` is ``__main__``: its own logger is outside ``bvr``.
-    loggers = [logging.getLogger(name) for name in {"bvr", load.__module__} if name == "bvr" or name[:4] != "bvr."]
+    loggers = [
+        logging.getLogger(name)
+        for name in {"bvr", load.__module__}
+        if name == "bvr" or name[:4] != "bvr."
+    ]
     for logger in loggers:
         _log_to_console(logger)
     code, environment = manifest.code(options.save_dir), manifest.environment()
     if options.skip_existing:
-        clips = [clip for clip in clips if _stale(step, clip, config, code, environment)]
+        clips = [
+            clip for clip in clips if _stale(step, clip, config, code, environment)
+        ]
     if not clips:
         log.info("%s: nothing to do", step.name)
         return 0
@@ -300,13 +381,23 @@ def stage(
         started, clock = datetime.now(UTC), time.monotonic()
         try:
             process(clip)
-            outputs = {name: manifest.checksum(clip.path(name)) for name in step.outputs}
+            outputs = {
+                name: manifest.checksum(clip.path(name)) for name in step.outputs
+            }
             if not any(outputs.values()):
-                raise FileNotFoundError(f"{step.name} wrote none of {', '.join(step.outputs)}")
+                raise FileNotFoundError(
+                    f"{step.name} wrote none of {', '.join(step.outputs)}"
+                )
             error = None
-        except Exception as raised:  # a clip that fails is data: it is recorded and the next one runs
+        except (
+            Exception
+        ) as raised:  # a clip that fails is data: it is recorded and the next one runs
             log.exception("%s: %s failed", step.name, clip.name)
-            outputs, error, failed = {}, f"{type(raised).__name__}: {raised}", failed + 1
+            outputs, error, failed = (
+                {},
+                f"{type(raised).__name__}: {raised}",
+                failed + 1,
+            )
         manifest.write(
             clip.manifest(step.name),
             manifest.record(
@@ -321,7 +412,9 @@ def stage(
                 code=code,
                 environment=environment,
                 seed=settings["seed"],
-                device=f"{device} ({torch.cuda.get_device_name(device)})" if on_gpu else str(device),
+                device=f"{device} ({torch.cuda.get_device_name(device)})"
+                if on_gpu
+                else str(device),
                 peak_gpu_bytes=torch.cuda.max_memory_allocated(device) if on_gpu else 0,
                 inputs=inputs,
                 outputs=outputs,
@@ -337,17 +430,23 @@ def _steps(names: Sequence[str]) -> list[Step]:
     """The rows of ``names``, which must be steps of the chain in its order."""
     order = [step.name for step in STEPS]
     if unknown := [name for name in names if name not in order]:
-        raise ValueError(f"unknown step(s) {', '.join(unknown)}; the chain is {', '.join(order)}")
+        raise ValueError(
+            f"unknown step(s) {', '.join(unknown)}; the chain is {', '.join(order)}"
+        )
     places = [order.index(name) for name in names]
     if any(first >= second for first, second in zip(places, places[1:])):
-        raise ValueError(f"steps must follow the chain's order {', '.join(order)}; got {', '.join(names)}")
+        raise ValueError(
+            f"steps must follow the chain's order {', '.join(order)}; got {', '.join(names)}"
+        )
     return [STEPS[place] for place in places]
 
 
 def _config(step: Step, config: dict) -> dict:
     """What ``step`` reads: the tables of its row, and ``[run]`` without the chain selection."""
     selected = configuration.select(config, step.sections)
-    selected["run"] = {key: value for key, value in config["run"].items() if key != "steps"}
+    selected["run"] = {
+        key: value for key, value in config["run"].items() if key != "steps"
+    }
     if step.mode:
         selected["mode"] = step.mode
     return selected
@@ -355,8 +454,13 @@ def _config(step: Step, config: dict) -> dict:
 
 def _inputs(step: Step, clip: Clip) -> dict:
     """Where each input of ``step`` is read for ``clip``, with its checksum (``None`` if absent)."""
-    found = {name: clip.video if name == VIDEO else clip.find(name) for name in step.inputs}
-    return {name: {"path": str(path), "checksum": manifest.checksum(path)} for name, path in found.items()}
+    found = {
+        name: clip.video if name == VIDEO else clip.find(name) for name in step.inputs
+    }
+    return {
+        name: {"path": str(path), "checksum": manifest.checksum(path)}
+        for name, path in found.items()
+    }
 
 
 def _stale(step: Step, clip: Clip, config: dict, code: dict, environment: dict) -> bool:
@@ -375,7 +479,9 @@ def _clear(step: Step, clip: Clip) -> None:
     """Move what a rerun of ``step`` replaces to the trash: outputs, stagings and the manifest."""
     label = f"{step.name}_{time.strftime('%Y%m%d-%H%M%S')}"
     trash, attempt = clip.trash(label), 1
-    while trash.exists():  # a second rerun within the same second: nothing in the trash is overwritten
+    while (
+        trash.exists()
+    ):  # a second rerun within the same second: nothing in the trash is overwritten
         attempt += 1
         trash = clip.trash(f"{label}_{attempt}")
     replaced = [clip.manifest(step.name)]

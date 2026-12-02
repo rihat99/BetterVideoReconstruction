@@ -96,17 +96,32 @@ def keypoint_reprojection(
     """
     spec = human.spec
     landmarks = KEYPOINT_LANDMARKS | (KEYPOINT_FINGERTIPS if include_hands else {})
-    joints = torch.tensor([spec.joint_id(name) for name in KEYPOINT_JOINTS], device=spec.device)
-    vertices = spec.landmarks.vertex_ids[[spec.landmarks.names.index(name) for name in landmarks]]
-    named = torch.tensor([*KEYPOINT_JOINTS.values(), *landmarks.values()], device=spec.device)
+    joints = torch.tensor(
+        [spec.joint_id(name) for name in KEYPOINT_JOINTS], device=spec.device
+    )
+    vertices = spec.landmarks.vertex_ids[
+        [spec.landmarks.names.index(name) for name in landmarks]
+    ]
+    named = torch.tensor(
+        [*KEYPOINT_JOINTS.values(), *landmarks.values()], device=spec.device
+    )
     weight = torch.nan_to_num(scores[..., named]) * tracked[..., None]
     weight = torch.where(weight >= score_thresh, weight, 0.0)
-    target = smooth(torch.nan_to_num(keypoints[..., named, :]), weight > 0, window_s=smooth_window_s, fps=fps)
+    target = smooth(
+        torch.nan_to_num(keypoints[..., named, :]),
+        weight > 0,
+        window_s=smooth_window_s,
+        fps=fps,
+    )
 
     def loss(body: bh.HumanState) -> torch.Tensor:
-        points = torch.cat((body.joint_translations[..., joints, :], body.points(vertices)), dim=-2)
+        points = torch.cat(
+            (body.joint_translations[..., joints, :], body.points(vertices)), dim=-2
+        )
         error = (camera.project(points, *cameras) - target).square().sum(dim=-1)
-        return (weight * _saturating(error, gm_scale_px)).sum(dim=(1, 2)) / weight.sum(dim=(1, 2)).clamp_min(1.0)
+        return (weight * _saturating(error, gm_scale_px)).sum(dim=(1, 2)) / weight.sum(
+            dim=(1, 2)
+        ).clamp_min(1.0)
 
     return loss
 
@@ -161,20 +176,32 @@ def chamfer(
     no gradient.
     """
     spec, (extrinsics, _) = human.spec, cameras
-    sample = (torch.arange(vertex_subsample, device=spec.device) * (spec.num_vertices / vertex_subsample)).long()
+    sample = (
+        torch.arange(vertex_subsample, device=spec.device)
+        * (spec.num_vertices / vertex_subsample)
+    ).long()
     sample = torch.unique(sample.clamp_max(spec.num_vertices - 1))
-    emphasis = vertex_emphasis(human, low=emphasis_lo, high=emphasis_hi, radius=emphasis_radius)[sample]
+    emphasis = vertex_emphasis(
+        human, low=emphasis_lo, high=emphasis_hi, radius=emphasis_radius
+    )[sample]
     people, frames = counted.shape[:2]
     frame_weight = padded_frame_weights(
-        cloud.flatten(0, 1), counted.flatten(0, 1), camera.centers(extrinsics).repeat(people, 1)
+        cloud.flatten(0, 1),
+        counted.flatten(0, 1),
+        camera.centers(extrinsics).repeat(people, 1),
     )
     points, real = cloud.flatten(0, 1), counted.flatten(0, 1)
 
     @torch.no_grad()
     def visible(body: bh.HumanState) -> torch.Tensor:
         mesh = body.vertices
-        normals = vertex_normals(mesh, spec.faces)[..., sample, :] @ extrinsics[:, :3, :3].mT
-        return ((normals * camera.to_camera(mesh[..., sample, :], extrinsics)).sum(dim=-1) < 0).flatten(0, 1)
+        normals = (
+            vertex_normals(mesh, spec.faces)[..., sample, :] @ extrinsics[:, :3, :3].mT
+        )
+        return (
+            (normals * camera.to_camera(mesh[..., sample, :], extrinsics)).sum(dim=-1)
+            < 0
+        ).flatten(0, 1)
 
     def loss(body: bh.HumanState) -> torch.Tensor:
         vertices, facing = body.points(sample).flatten(0, 1), visible(body)
@@ -185,15 +212,26 @@ def chamfer(
             with torch.no_grad():  # a hidden vertex or a padded point is nobody's nearest, and its own match is unused
                 distance = torch.cdist(v, p).masked_fill_(~seen[:, :, None], torch.inf)
                 distance.masked_fill_(~there[:, None, :], torch.inf)
-                to_cloud, to_body = distance.min(dim=2).indices, distance.min(dim=1).indices
-            outward = _saturated((v - _take(p, to_cloud)).norm(dim=-1), sat_m) * seen * emphasis
+                to_cloud, to_body = (
+                    distance.min(dim=2).indices,
+                    distance.min(dim=1).indices,
+                )
+            outward = (
+                _saturated((v - _take(p, to_cloud)).norm(dim=-1), sat_m)
+                * seen
+                * emphasis
+            )
             inward = _saturated((p - _take(v, to_body)).norm(dim=-1), sat_m) * there
             rows.append(
                 outward.sum(dim=1) / (seen * emphasis).sum(dim=1).clamp_min(1e-6)
                 + inward.sum(dim=1) / there.sum(dim=1).clamp_min(1)
             )
-        weight = (frame_weight * (facing.any(dim=1) & real.any(dim=1))).view(people, frames)
-        return (torch.cat(rows).view(people, frames) * weight).sum(dim=1) / weight.sum(dim=1).clamp_min(1e-6)
+        weight = (frame_weight * (facing.any(dim=1) & real.any(dim=1))).view(
+            people, frames
+        )
+        return (torch.cat(rows).view(people, frames) * weight).sum(dim=1) / weight.sum(
+            dim=1
+        ).clamp_min(1e-6)
 
     return loss
 
@@ -208,7 +246,9 @@ def pose_prior(start: torch.Tensor) -> Term:
 
     def loss(pose: torch.Tensor) -> torch.Tensor:
         aligned = (_joint_quaternions(pose) * _joint_quaternions(start)).sum(dim=-1)
-        return (1.0 - aligned[..., : BODY_JOINTS - 1].square()).sum(dim=(1, 2)) / aligned[0].numel()
+        return (1.0 - aligned[..., : BODY_JOINTS - 1].square()).sum(
+            dim=(1, 2)
+        ) / aligned[0].numel()
 
     return loss
 
@@ -218,7 +258,9 @@ def orientation_prior(start: torch.Tensor) -> Term:
     tracked or not."""
 
     def loss(pose: torch.Tensor) -> torch.Tensor:
-        return (1.0 - (pose[..., 3:7] * start[..., 3:7]).sum(dim=-1).square()).mean(dim=1)
+        return (1.0 - (pose[..., 3:7] * start[..., 3:7]).sum(dim=-1).square()).mean(
+            dim=1
+        )
 
     return loss
 
@@ -250,44 +292,83 @@ def human_points(
     nearest = []
     for part in torch.arange(len(points)).split(2**20):
         frame = torch.as_tensor(frame_ids[part], device=start_pixels.device)
-        extrinsics, intrinsics = (matrix[frame] for matrix in cameras)  # every point in the camera of its own frame
-        pixels = camera.project(torch.as_tensor(points[part, None], device=frame.device), extrinsics, intrinsics)
-        nearest.append((pixels - start_pixels[frame]).square().sum(dim=-1).argmin(dim=-1).cpu().numpy())
+        extrinsics, intrinsics = (
+            matrix[frame] for matrix in cameras
+        )  # every point in the camera of its own frame
+        pixels = camera.project(
+            torch.as_tensor(points[part, None], device=frame.device),
+            extrinsics,
+            intrinsics,
+        )
+        nearest.append(
+            (pixels - start_pixels[frame])
+            .square()
+            .sum(dim=-1)
+            .argmin(dim=-1)
+            .cpu()
+            .numpy()
+        )
     limbs = _limbs(human.spec.joint_names)[np.concatenate(nearest)]
     bounds = np.searchsorted(frame_ids, np.arange(len(tracked) + 1))
-    cloud = np.zeros((len(tracked), max(max_points, len(_LIMBS) * limb_quota), 3), np.float32)
+    cloud = np.zeros(
+        (len(tracked), max(max_points, len(_LIMBS) * limb_quota), 3), np.float32
+    )
     counted = np.zeros(cloud.shape[:2], bool)
     for frame in np.flatnonzero(tracked & (bounds[1:] > bounds[:-1])):
         span = slice(bounds[frame], bounds[frame + 1])
         limb, trust = limbs[span], confidence[span]
         keep = np.ones(len(limb), bool)
         for group in np.unique(limb):
-            keep &= (limb != group) | (trust >= np.quantile(trust[limb == group], conf_drop_q))
-        chosen = [_strided(np.flatnonzero(keep & (limb == group)), limb_quota) for group in range(1, len(_LIMBS) + 1)]
-        rest = _strided(np.flatnonzero(keep & (limb == 0)), max(0, max_points - sum(map(len, chosen))))
+            keep &= (limb != group) | (
+                trust >= np.quantile(trust[limb == group], conf_drop_q)
+            )
+        chosen = [
+            _strided(np.flatnonzero(keep & (limb == group)), limb_quota)
+            for group in range(1, len(_LIMBS) + 1)
+        ]
+        rest = _strided(
+            np.flatnonzero(keep & (limb == 0)),
+            max(0, max_points - sum(map(len, chosen))),
+        )
         kept = np.sort(np.concatenate((*chosen, rest)))
-        cloud[frame, : len(kept)], counted[frame, : len(kept)] = points[span][kept], True
+        cloud[frame, : len(kept)], counted[frame, : len(kept)] = (
+            points[span][kept],
+            True,
+        )
     return cloud, counted
 
 
-def vertex_emphasis(human: bh.HumanModel, *, low: float, high: float, radius: float) -> torch.Tensor:
+def vertex_emphasis(
+    human: bh.HumanModel, *, low: float, high: float, radius: float
+) -> torch.Tensor:
     """A weight per vertex ``(V,)``: ``high`` on the hands and feet, ``low`` at ``radius`` metres from them and beyond.
 
     The distance is along the surface of the template mesh, to the nearest vertex skinned mostly to a hand or foot
     joint. Between the two ends the weight moves geometrically, so halfway it is ``sqrt(low high)``.
     """
     spec = human.spec
-    vertices, faces = spec.template_vertices.double().cpu().numpy(), spec.faces.cpu().numpy()
-    tail, head = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]).T
+    vertices, faces = (
+        spec.template_vertices.double().cpu().numpy(),
+        spec.faces.cpu().numpy(),
+    )
+    tail, head = np.concatenate(
+        [faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]
+    ).T
     lengths = np.linalg.norm(vertices[tail] - vertices[head], axis=1)
     graph = csr_matrix((lengths, (tail, head)), shape=(len(vertices), len(vertices)))
-    on_limb = _limbs(spec.joint_names)[human.skin_matrix.argmax(dim=1).cpu().numpy()] > 0
-    distance = dijkstra(graph, directed=False, indices=np.flatnonzero(on_limb), min_only=True)
+    on_limb = (
+        _limbs(spec.joint_names)[human.skin_matrix.argmax(dim=1).cpu().numpy()] > 0
+    )
+    distance = dijkstra(
+        graph, directed=False, indices=np.flatnonzero(on_limb), min_only=True
+    )
     weight = low * (high / low) ** np.clip(1.0 - distance / radius, 0.0, 1.0)
     return torch.as_tensor(weight, dtype=spec.dtype, device=spec.device)
 
 
-def smooth(tracks: torch.Tensor, counted: torch.Tensor, *, window_s: float, fps: float) -> torch.Tensor:
+def smooth(
+    tracks: torch.Tensor, counted: torch.Tensor, *, window_s: float, fps: float
+) -> torch.Tensor:
     """Pixel tracks ``(P, T, K, 2)`` smoothed over about ``window_s`` seconds, within each run of counted frames.
 
     A quadratic Savitzky-Golay fit, so accelerating motion survives and frame-to-frame noise does not. It never
@@ -297,12 +378,18 @@ def smooth(tracks: torch.Tensor, counted: torch.Tensor, *, window_s: float, fps:
     window, order = round(window_s * fps) | 1, 2
     values, runs = tracks.cpu().numpy().copy(), counted.cpu().numpy()
     for person, point in np.ndindex(runs.shape[0], runs.shape[2]):
-        edges = np.flatnonzero(np.diff(runs[person, :, point].astype(np.int8), prepend=0, append=0))
+        edges = np.flatnonzero(
+            np.diff(runs[person, :, point].astype(np.int8), prepend=0, append=0)
+        )
         for first, last in zip(edges[::2], edges[1::2]):
             width = min(window, (last - first - 1) | 1)
             if width > order:
                 values[person, first:last, point] = savgol_filter(
-                    values[person, first:last, point], width, order, axis=0, mode="interp"
+                    values[person, first:last, point],
+                    width,
+                    order,
+                    axis=0,
+                    mode="interp",
                 )
     return torch.as_tensor(values, device=tracks.device)
 
@@ -330,7 +417,12 @@ def _limbs(joint_names: tuple[str, ...]) -> np.ndarray:
     """The limb of each joint ``(J,)``: 1 to 4 for the hands and feet of :data:`_LIMBS`, 0 for the rest."""
     limbs = np.zeros(len(joint_names), int)
     for limb, (side, parts) in enumerate(_LIMBS, start=1):
-        limbs[[name.startswith(side) and any(part in name for part in parts) for name in joint_names]] = limb
+        limbs[
+            [
+                name.startswith(side) and any(part in name for part in parts)
+                for name in joint_names
+            ]
+        ] = limb
     return limbs
 
 

@@ -56,7 +56,13 @@ def image_motion(
     z = cam[..., 2]
     uv = np.einsum("fij,fpj->fpi", K, cam / np.clip(z, 1e-6, None)[..., None])[..., :2]
     home = np.median(uv, axis=0)  # (P, 2) usual pixel
-    seen = (z > 1e-3).all(0) & (home[:, 0] > 0) & (home[:, 0] < width) & (home[:, 1] > 0) & (home[:, 1] < height)
+    seen = (
+        (z > 1e-3).all(0)
+        & (home[:, 0] > 0)
+        & (home[:, 0] < width)
+        & (home[:, 1] > 0)
+        & (home[:, 1] < height)
+    )
     if int(seen.sum()) < 20:
         return float("nan")
     slide = np.linalg.norm(uv[:, seen] - home[seen], axis=-1)  # (F, P) pixels

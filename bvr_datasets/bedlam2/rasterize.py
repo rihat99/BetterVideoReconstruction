@@ -58,9 +58,15 @@ def instance_map(
     """
     device = verts_px.device
     P = verts_px.shape[0]
-    zbuf = torch.full((P * height * width,), float("inf"), dtype=torch.float32, device=device)
+    zbuf = torch.full(
+        (P * height * width,), float("inf"), dtype=torch.float32, device=device
+    )
     if P == 0:
-        return (torch.zeros((height, width), dtype=torch.uint8, device=device), zbuf.view(P, height, width), 0)
+        return (
+            torch.zeros((height, width), dtype=torch.uint8, device=device),
+            zbuf.view(P, height, width),
+            0,
+        )
 
     corner = verts_px[:, faces]  # (P, T, 3, 2)
     zcorner = depth[:, faces]  # (P, T, 3)
@@ -98,13 +104,21 @@ def instance_map(
         # Nothing survives when every body is out of shot — 5.3% of BEDLAM2's
         # person-frames are, because the renderer gives crowd members ground truth
         # whether or not the camera can see them. An empty image is the right answer.
-        return (torch.zeros((height, width), dtype=torch.uint8, device=device), zbuf.view(P, height, width), dropped)
+        return (
+            torch.zeros((height, width), dtype=torch.uint8, device=device),
+            zbuf.view(P, height, width),
+            dropped,
+        )
 
     # Triangles are chunked so the flattened candidate list stays bounded: a body
     # whose feet graze the lens can otherwise ask for billions of samples at once.
     edge = torch.cumsum(count, 0)
-    chunk_at = torch.searchsorted(edge, torch.arange(0, int(edge[-1]) + max_samples, max_samples, device=device))
-    bounds = torch.unique(torch.cat([chunk_at, torch.tensor([len(count)], device=device)]))
+    chunk_at = torch.searchsorted(
+        edge, torch.arange(0, int(edge[-1]) + max_samples, max_samples, device=device)
+    )
+    bounds = torch.unique(
+        torch.cat([chunk_at, torch.tensor([len(count)], device=device)])
+    )
     start = 0
     for stop in bounds.tolist():
         if stop <= start:
@@ -113,10 +127,14 @@ def instance_map(
         start = stop
         n = count[sl]
         tri = torch.repeat_interleave(torch.arange(n.shape[0], device=device), n)
-        within = torch.arange(int(n.sum()), device=device) - (torch.cumsum(n, 0) - n)[tri]
+        within = (
+            torch.arange(int(n.sum()), device=device) - (torch.cumsum(n, 0) - n)[tri]
+        )
         w = boxw[sl][tri]
         px = (x0[sl][tri] + within % w).to(torch.float32)
-        py = (y0[sl][tri] + torch.div(within, w, rounding_mode="floor")).to(torch.float32)
+        py = (y0[sl][tri] + torch.div(within, w, rounding_mode="floor")).to(
+            torch.float32
+        )
 
         a, b, c = (corner[sl][tri, i] for i in range(3))
         # Edge functions about the sample point: positive on one winding, negative on
@@ -125,7 +143,9 @@ def instance_map(
         e1 = (c[:, 0] - b[:, 0]) * (py - b[:, 1]) - (c[:, 1] - b[:, 1]) * (px - b[:, 0])
         e2 = (a[:, 0] - c[:, 0]) * (py - c[:, 1]) - (a[:, 1] - c[:, 1]) * (px - c[:, 0])
         area = e0 + e1 + e2
-        inside = (((e0 >= 0) & (e1 >= 0) & (e2 >= 0)) | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))) & (area != 0)
+        inside = (
+            ((e0 >= 0) & (e1 >= 0) & (e2 >= 0)) | ((e0 <= 0) & (e1 <= 0) & (e2 <= 0))
+        ) & (area != 0)
         if not bool(inside.any()):
             continue
 
@@ -140,6 +160,8 @@ def instance_map(
     stack = zbuf.view(P, height, width)
     best, who = stack.min(dim=0)
     ids = torch.where(
-        torch.isfinite(best), (who + 1).to(torch.uint8), torch.zeros((), dtype=torch.uint8, device=device)
+        torch.isfinite(best),
+        (who + 1).to(torch.uint8),
+        torch.zeros((), dtype=torch.uint8, device=device),
     )
     return ids, stack, dropped

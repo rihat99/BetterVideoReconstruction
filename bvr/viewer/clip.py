@@ -44,15 +44,25 @@ class ClipData:
     extrinsics: np.ndarray  #: (T, 4, 4) world to camera (x right, y down, z forward)
     intrinsics: np.ndarray  #: (T, 3, 3) camera to pixels of the video frame
     size: tuple[int, int]  #: video frame (width, height) in pixels
-    scene: tuple[np.ndarray, np.ndarray] | None  #: points (N, 3), colours (N, 3) uint8; None without the file
-    spacing: float | None  #: the scene's sample spacing (fuse's voxel) in metres; None where not recorded
+    scene: (
+        tuple[np.ndarray, np.ndarray] | None
+    )  #: points (N, 3), colours (N, 3) uint8; None without the file
+    spacing: (
+        float | None
+    )  #: the scene's sample spacing (fuse's voxel) in metres; None where not recorded
     #: reads the human depth points per frame: points (N_t, 3), colours (N_t, 3) uint8; None without the file
     human: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]] | None
     gravity: np.ndarray | None  #: (3,) unit vector down, in the world
     gravity_source: str  #: "geocalib", "ground" or "fallback_down"
-    ground: tuple[np.ndarray, np.ndarray, float] | None  #: the fitted floor: centroid (3,), up normal (3,), extent
-    sources: tuple[str, ...]  #: the body sources the clip holds, a subset of SOURCES in its order
-    written: tuple[str, ...]  #: those of them that the clip's own tree holds, not the upstream run's
+    ground: (
+        tuple[np.ndarray, np.ndarray, float] | None
+    )  #: the fitted floor: centroid (3,), up normal (3,), extent
+    sources: tuple[
+        str, ...
+    ]  #: the body sources the clip holds, a subset of SOURCES in its order
+    written: tuple[
+        str, ...
+    ]  #: those of them that the clip's own tree holds, not the upstream run's
     video: VideoFrames
 
 
@@ -60,11 +70,15 @@ class ClipData:
 class Bodies:
     """The people of one body source. ``P`` people, ``T`` frames, ``F`` contact frames."""
 
-    q: np.ndarray  #: (P, T, 211) world poses; an untracked frame holds the nearest tracked one
+    q: (
+        np.ndarray
+    )  #: (P, T, 211) world poses; an untracked frame holds the nearest tracked one
     betas: np.ndarray  #: (P, 10)
     tracked: np.ndarray  #: (P, T) bool
     object_ids: np.ndarray  #: (P,)
-    contact: np.ndarray | None  #: (P, T, F) bool, in the order of the body's contact frames
+    contact: (
+        np.ndarray | None
+    )  #: (P, T, F) bool, in the order of the body's contact frames
     forces: np.ndarray | None  #: (P, T, F, 3) world contact forces in newtons
     #: (P, T, 159) generalised forces, NaN where the inverse dynamics do not count; the first six are the root's
     #: residual wrench (``base_wrench``), zero there
@@ -90,9 +104,16 @@ def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> Clip
     gravity, source, ground = None, "", None
     if clip.find(paths.GRAVITY).exists():
         stored = files.load_npz(clip.find(paths.GRAVITY), "bvr-gravity")
-        gravity, source = stored["gravity_world"] / np.linalg.norm(stored["gravity_world"]), str(stored["source"])
+        gravity, source = (
+            stored["gravity_world"] / np.linalg.norm(stored["gravity_world"]),
+            str(stored["source"]),
+        )
         if stored["ground_accepted"]:
-            ground = stored["ground_centroid"], stored["ground_normal"], float(stored["ground_extent"])
+            ground = (
+                stored["ground_centroid"],
+                stored["ground_normal"],
+                float(stored["ground_extent"]),
+            )
 
     return ClipData(
         name=clip.name,
@@ -106,13 +127,19 @@ def read(clip: paths.Clip, *, human_max_points: int, conf_drop_q: float) -> Clip
         gravity=gravity,
         gravity_source=source,
         ground=ground,
-        sources=tuple(name for name, (file, _, _) in SOURCES.items() if clip.find(file).exists()),
-        written=tuple(name for name, (file, _, _) in SOURCES.items() if clip.path(file).exists()),
+        sources=tuple(
+            name for name, (file, _, _) in SOURCES.items() if clip.find(file).exists()
+        ),
+        written=tuple(
+            name for name, (file, _, _) in SOURCES.items() if clip.path(file).exists()
+        ),
         video=VideoFrames(clip.video, frames),
     )
 
 
-def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics: np.ndarray) -> Bodies:
+def read_bodies(
+    clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics: np.ndarray
+) -> Bodies:
     """The people of ``source`` (a key of :data:`SOURCES`) in the world; a converter or pre-fit body, which is in
     the camera frame, moves to the world through ``extrinsics (T, 4, 4)``.
 
@@ -126,20 +153,30 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
         q, betas = stored["q"], stored["betas"]
     else:  # classic parameters per frame, in the camera
         with torch.no_grad():
-            betas, q = (part.numpy() for part in body.from_classic(human, stored, tracked, torch.as_tensor(extrinsics)))
+            betas, q = (
+                part.numpy()
+                for part in body.from_classic(
+                    human, stored, tracked, torch.as_tensor(extrinsics)
+                )
+            )
 
     labelled = path.parents[1] / labels if labels else None
     contact = forces = None
     if labelled is not None and labelled.exists():
-        labels_file = stored if labelled == path else files.load_npz(labelled, "bvr-contacts")
-        if list(labels_file["contact_frame_names"]) == list(human.contact_frames.names) and np.array_equal(
-            labels_file["object_ids"], stored["object_ids"]
-        ):
+        labels_file = (
+            stored if labelled == path else files.load_npz(labelled, "bvr-contacts")
+        )
+        if list(labels_file["contact_frame_names"]) == list(
+            human.contact_frames.names
+        ) and np.array_equal(labels_file["object_ids"], stored["object_ids"]):
             # A contacts file holds its witness's forces as frame_force; kindyn_1 its solved ones as frame_forces.
             contact = labels_file["frame_contact"].astype(bool)
             forces = labels_file["frame_forces" if labelled == path else "frame_force"]
         else:
-            log.warning("%s: other people or contact frames than its body; drawn without labels", labelled)
+            log.warning(
+                "%s: other people or contact frames than its body; drawn without labels",
+                labelled,
+            )
     torques = stored.get("joint_torques")
     if torques is not None:
         # Where the inverse dynamics do not count (force confidence 0: a stencil that reaches an untracked frame, a
@@ -158,7 +195,9 @@ def read_bodies(clip: paths.Clip, source: str, human: bh.HumanModel, extrinsics:
     )
 
 
-def _human_points(path: Path, frames: int, cap: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
+def _human_points(
+    path: Path, frames: int, cap: int
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """The human depth points of ``path`` as one array per frame, at most ``cap`` per frame and person, drawn at
     random."""
     human = files.load_npz(path, "bvr-human-points")
@@ -168,11 +207,15 @@ def _human_points(path: Path, frames: int, cap: int) -> tuple[list[np.ndarray], 
         group = (frame * (person.max(initial=0) + 1) + person)[order]
         order = order[np.argsort(group, kind="stable")]
         group = np.sort(group, kind="stable")
-        rank = np.arange(len(group)) - np.searchsorted(group, group)  # place of each point in its group
+        rank = np.arange(len(group)) - np.searchsorted(
+            group, group
+        )  # place of each point in its group
         order = order[rank < cap]
     order = order[np.argsort(frame[order], kind="stable")]
     cuts = np.cumsum(np.bincount(frame[order], minlength=frames))[:-1]
-    return np.split(human["points"][order], cuts), np.split(human["colors"][order], cuts)
+    return np.split(human["points"][order], cuts), np.split(
+        human["colors"][order], cuts
+    )
 
 
 class VideoFrames:
@@ -205,6 +248,8 @@ class VideoFrames:
             if not decoded:
                 return np.zeros((2, 2, 3), np.uint8)
             scale = min(1.0, self.max_side / max(image.shape[:2]))
-            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            image = cv2.resize(
+                image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA
+            )
             self._kept[index] = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         return self._kept[index]

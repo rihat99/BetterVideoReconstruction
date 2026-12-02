@@ -30,13 +30,29 @@ class Evidence:
     their tracked frames; ``cameras`` and ``time`` are the clip's, ``scene`` its static cloud.
     """
 
-    def __init__(self, clip: paths.Clip, human: bh.HumanModel, config: dict, start: dict[str, np.ndarray]) -> None:
-        self.clip, self.human, self.config, device = clip, human, config, human.spec.device
+    def __init__(
+        self,
+        clip: paths.Clip,
+        human: bh.HumanModel,
+        config: dict,
+        start: dict[str, np.ndarray],
+    ) -> None:
+        self.clip, self.human, self.config, device = (
+            clip,
+            human,
+            config,
+            human.spec.device,
+        )
         self.tensor = lambda array: torch.as_tensor(array, device=device)
         transform = files.load_npz(clip.find(paths.TRANSFORM), "bvr-transform")
-        self.cameras = self.tensor(transform["extrinsics"]), self.tensor(transform["intrinsics_px_orig"])
+        self.cameras = (
+            self.tensor(transform["extrinsics"]),
+            self.tensor(transform["intrinsics_px_orig"]),
+        )
         self.time = motion.Time(float(transform["fps"]))
-        self.image_size = self.tensor([int(transform["image_width"]), int(transform["image_height"])])
+        self.image_size = self.tensor(
+            [int(transform["image_width"]), int(transform["image_height"])]
+        )
         self.scene = scene.Scene(
             *load_scene_cloud(
                 files.load_npz(clip.find(paths.SCENE), "bvr-scene"),
@@ -46,16 +62,31 @@ class Evidence:
         )
         self.keypoints = files.load_npz(clip.find(paths.SAPIENS_POSE), "bvr-keypoints")
         tracked = start["valid_mask"].astype(bool)
-        self.people = np.flatnonzero(tracked.any(axis=1) & np.isin(start["object_ids"], self.keypoints["object_ids"]))
-        self.object_ids, self.tracked = start["object_ids"][self.people], self.tensor(tracked[self.people])
+        self.people = np.flatnonzero(
+            tracked.any(axis=1)
+            & np.isin(start["object_ids"], self.keypoints["object_ids"])
+        )
+        self.object_ids, self.tracked = (
+            start["object_ids"][self.people],
+            self.tensor(tracked[self.people]),
+        )
 
-    def depth_points(self, identity: bh.Identity, start: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def depth_points(
+        self, identity: bh.Identity, start: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Each person's depth points for the chamfer, ``(P, T, M, 3)`` and their mask, sampled around ``start``."""
         points = files.load_npz(self.clip.find(paths.HUMAN), "bvr-human-points")
-        pixels = camera.project(objective.posed(identity, start).joint_translations, *self.cameras)
-        sampling = {key: self.config["chamfer"][key] for key in ("conf_drop_q", "max_points", "limb_quota")}
+        pixels = camera.project(
+            objective.posed(identity, start).joint_translations, *self.cameras
+        )
+        sampling = {
+            key: self.config["chamfer"][key]
+            for key in ("conf_drop_q", "max_points", "limb_quota")
+        }
         clouds = []
-        for person, start_pixels, seen in zip(self.object_ids, pixels, self.tracked.cpu().numpy()):
+        for person, start_pixels, seen in zip(
+            self.object_ids, pixels, self.tracked.cpu().numpy()
+        ):
             own = points["obj_id"] == person
             clouds.append(
                 visual.human_points(
@@ -71,12 +102,17 @@ class Evidence:
             )
         return tuple(self.tensor(np.stack(part)) for part in zip(*clouds))
 
-    def problem(self, identity: bh.Identity, start: torch.Tensor, attraction: dict, **more) -> optim.Problem:
+    def problem(
+        self, identity: bh.Identity, start: torch.Tensor, attraction: dict, **more
+    ) -> optim.Problem:
         """The kinematic problem of the people, whose bodies are ``identity`` and start at ``start (P, T, 211)``.
 
         ``more`` is ``cloud=`` or ``variables=`` of :func:`bvr.terms.objective.kinematics_problem`.
         """
-        rows = [list(self.keypoints["object_ids"]).index(person) for person in self.object_ids]
+        rows = [
+            list(self.keypoints["object_ids"]).index(person)
+            for person in self.object_ids
+        ]
         return objective.kinematics_problem(
             identity,
             start,
@@ -92,7 +128,15 @@ class Evidence:
 
     def scene_refresh(self, identity: bh.Identity, labels: torch.Tensor | None = None):
         """A phase's ``on_start`` on this clip's scene and cameras (:func:`scene_refresh`)."""
-        return scene_refresh(identity, self.scene, self.tracked, self.cameras, self.image_size, self.config, labels)
+        return scene_refresh(
+            identity,
+            self.scene,
+            self.tracked,
+            self.cameras,
+            self.image_size,
+            self.config,
+            labels,
+        )
 
     def header(self, start: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         """The arrays every body file of the clip carries beside the bodies."""
@@ -120,16 +164,29 @@ def scene_refresh(
     ``tracked (P, T)`` are the people's tracked frames, ``image_size`` the frame's (width, height) in pixels and
     ``labels (P, T, F)`` the contact labels whose patches on ``cloud`` the ``cameras`` see.
     """
-    prune = {key: config["penetration"][key] for key in ("prune_margin_m", "max_candidates")}
-    patch = {key: config["contact_acquisition"][key] for key in ("radius_px", "patch_k", "conf_thresh")}
+    prune = {
+        key: config["penetration"][key] for key in ("prune_margin_m", "max_candidates")
+    }
+    patch = {
+        key: config["contact_acquisition"][key]
+        for key in ("radius_px", "patch_k", "conf_thresh")
+    }
 
-    def on_start(problem: optim.Problem, x: dict[str, torch.Tensor]) -> tuple[dict, dict]:
+    def on_start(
+        problem: optim.Problem, x: dict[str, torch.Tensor]
+    ) -> tuple[dict, dict]:
         state = objective.posed(identity, x["q"])
-        data = {"scene": scene.candidates(cloud, objective.reach(state), tracked, **prune)}
+        data = {
+            "scene": scene.candidates(cloud, objective.reach(state), tracked, **prune)
+        }
         if labels is not None:
-            data["patches"] = scene.patches(cloud, body.contact_frames(state), labels, cameras, image_size, **patch)
+            data["patches"] = scene.patches(
+                cloud, body.contact_frames(state), labels, cameras, image_size, **patch
+            )
             log.info(
-                "contact patches: %d of %d labelled contacts resolved", len(data["patches"].person), int(labels.sum())
+                "contact patches: %d of %d labelled contacts resolved",
+                len(data["patches"].person),
+                int(labels.sum()),
             )
         return x, data
 
@@ -138,7 +195,10 @@ def scene_refresh(
 
 def adam(name: str, iterations: int, config: dict, **phase) -> optim.Phase:
     """A phase of Adam at the config's learning rate, cut by its decay at one half and at three quarters."""
-    rate, decay = config["optimizer"]["learning_rate"], config["optimizer"]["learning_rate_decay"]
+    rate, decay = (
+        config["optimizer"]["learning_rate"],
+        config["optimizer"]["learning_rate_decay"],
+    )
     solver = optim.TorchOptim(
         lambda parameters: torch.optim.Adam(parameters, lr=rate),
         scheduler=lambda optimizer: torch.optim.lr_scheduler.MultiStepLR(
@@ -146,7 +206,12 @@ def adam(name: str, iterations: int, config: dict, **phase) -> optim.Phase:
         ),
     )
     return optim.Phase(
-        solver, iterations, name=name, on_step=_report(name, iterations, stops=False), stop_every=0, **phase
+        solver,
+        iterations,
+        name=name,
+        on_step=_report(name, iterations, stops=False),
+        stop_every=0,
+        **phase,
     )
 
 
@@ -170,10 +235,18 @@ def lbfgs(
         line_search=search["lbfgs_line_search"],
         gradient_tolerance=gradient_tolerance,
     )
-    return optim.Phase(solver, iterations, name=name, on_step=_report(name, iterations, stops=True), **phase)
+    return optim.Phase(
+        solver,
+        iterations,
+        name=name,
+        on_step=_report(name, iterations, stops=True),
+        **phase,
+    )
 
 
-def _report(name: str, iterations: int, *, stops: bool) -> Callable[[optim.Problem, optim.State], None]:
+def _report(
+    name: str, iterations: int, *, stops: bool
+) -> Callable[[optim.Problem, optim.State], None]:
     """A phase's ``on_step``: log each person's loss and terms at every quarter of the phase and at its end.
 
     ``stops`` says whether the phase can end early: only then is ``state.done`` read, a host sync per step (a
@@ -182,9 +255,18 @@ def _report(name: str, iterations: int, *, stops: bool) -> Callable[[optim.Probl
 
     def on_step(problem: optim.Problem, state: optim.State) -> None:
         step = state.iteration - 1
-        if step % max(1, iterations // 4) == 0 or step == iterations - 1 or (stops and bool(state.done.all())):
-            values = {term: loss / problem.weights[term] for term, loss in state.extra["terms"].items()}
-            numbers = "  ".join(f"{term} {_numbers(value)}" for term, value in values.items())
+        if (
+            step % max(1, iterations // 4) == 0
+            or step == iterations - 1
+            or (stops and bool(state.done.all()))
+        ):
+            values = {
+                term: loss / problem.weights[term]
+                for term, loss in state.extra["terms"].items()
+            }
+            numbers = "  ".join(
+                f"{term} {_numbers(value)}" for term, value in values.items()
+            )
             log.info("%-6s %4d  loss %s  %s", name, step, _numbers(state.loss), numbers)
 
     return on_step

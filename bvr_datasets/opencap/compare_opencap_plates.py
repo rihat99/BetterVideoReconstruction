@@ -112,7 +112,10 @@ STANCE_BW = 0.05
 FOOT_MARKERS = {"left_foot": ("L_calc", "L_toe"), "right_foot": ("r_calc", "r_toe")}
 
 #: Our heel and toe contact frames, per foot — the same midpoint on our body.
-FOOT_FRAMES = {"left_foot": ("heel_left", "big_toe_left"), "right_foot": ("heel_right", "big_toe_right")}
+FOOT_FRAMES = {
+    "left_foot": ("heel_left", "big_toe_left"),
+    "right_foot": ("heel_right", "big_toe_right"),
+}
 
 #: Mocap hip-joint-centre markers against our hip joints: the same anatomical point on
 #: both sides, used for the per-clip translation alignment.
@@ -146,10 +149,20 @@ def hold_edges(force: np.ndarray, keep: np.ndarray) -> np.ndarray:
         kept = np.flatnonzero(keep[:, foot])
         if kept.size == 0:
             continue
-        nearest = kept[np.clip(np.searchsorted(kept, np.arange(len(force))), 0, kept.size - 1)]
-        before = np.clip(np.searchsorted(kept, np.arange(len(force)), side="right") - 1, 0, kept.size - 1)
+        nearest = kept[
+            np.clip(np.searchsorted(kept, np.arange(len(force))), 0, kept.size - 1)
+        ]
+        before = np.clip(
+            np.searchsorted(kept, np.arange(len(force)), side="right") - 1,
+            0,
+            kept.size - 1,
+        )
         prev, nxt = kept[before], nearest
-        pick = np.where(np.abs(np.arange(len(force)) - prev) <= np.abs(nxt - np.arange(len(force))), prev, nxt)
+        pick = np.where(
+            np.abs(np.arange(len(force)) - prev) <= np.abs(nxt - np.arange(len(force))),
+            prev,
+            nxt,
+        )
         out[:, foot] = force[pick, foot]
     return out
 
@@ -191,9 +204,18 @@ def clip_series(clip: Path, run_dir: Path) -> dict:
     frames = to_mocap(frame_positions(kindyn)[:n])
     frame_names = list(map(str, kindyn["contact_frame_names"]))
     our_foot = np.stack(
-        [frames[:, [frame_names.index(a), frame_names.index(b)]].mean(1) for a, b in FOOT_FRAMES.values()], 1
+        [
+            frames[:, [frame_names.index(a), frame_names.index(b)]].mean(1)
+            for a, b in FOOT_FRAMES.values()
+        ],
+        1,
     )
-    offsets = np.concatenate([(hips[:, i] - mk[:, marker_names.index(m)])[valid] for i, (_, m) in enumerate(HIP_PAIRS)])
+    offsets = np.concatenate(
+        [
+            (hips[:, i] - mk[:, marker_names.index(m)])[valid]
+            for i, (_, m) in enumerate(HIP_PAIRS)
+        ]
+    )
     sync = clip / "sync.json"
     return {
         "clip": clip.name,
@@ -202,15 +224,23 @@ def clip_series(clip: Path, run_dir: Path) -> dict:
         "fps": fps,
         "mass_kg": float(gt["mass_kg"]),
         "mass_ours": mass_ours,
-        "sync_uncertain": bool(json.loads(sync.read_text())["uncertain"]) if sync.exists() else False,
+        "sync_uncertain": bool(json.loads(sync.read_text())["uncertain"])
+        if sync.exists()
+        else False,
         "watched": watched,
         "gt_force": lowpass(
-            hold_edges(np.asarray(gt["force"], float)[:n, feet], np.asarray(gt["captured"], bool)[:n, feet]),
+            hold_edges(
+                np.asarray(gt["force"], float)[:n, feet],
+                np.asarray(gt["captured"], bool)[:n, feet],
+            ),
             CUTOFF_HZ[kind],
             fps,
         ),
         "our_force": lowpass(
-            hold_edges(np.asarray(ours["force"], float)[:n, our_cols], np.repeat(valid[:, None], 2, 1)),
+            hold_edges(
+                np.asarray(ours["force"], float)[:n, our_cols],
+                np.repeat(valid[:, None], 2, 1),
+            ),
             CUTOFF_HZ[kind],
             fps,
         ),
@@ -225,7 +255,11 @@ def clip_series(clip: Path, run_dir: Path) -> dict:
         "hip_offset": np.nanmedian(offsets, 0),
         "our_foot": our_foot,
         "gt_foot": np.stack(
-            [mk[:, [marker_names.index(a), marker_names.index(b)]].mean(1) for a, b in FOOT_MARKERS.values()], 1
+            [
+                mk[:, [marker_names.index(a), marker_names.index(b)]].mean(1)
+                for a, b in FOOT_MARKERS.values()
+            ],
+            1,
         ),
     }
 
@@ -248,17 +282,27 @@ def pearson(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def foot_metrics(
-    gt: np.ndarray, ours: np.ndarray, watched: np.ndarray, body_weight: float, body_weight_ours: float
+    gt: np.ndarray,
+    ours: np.ndarray,
+    watched: np.ndarray,
+    body_weight: float,
+    body_weight_ours: float,
 ) -> dict[str, float]:
     """The GRF block for one foot: ``(N, 3)`` forces in N, the watched mask, BWs in N."""
     stance = watched & (gt[:, 1] > STANCE_BW * body_weight)
     g, o = gt[stance] / body_weight * 100.0, ours[stance] / body_weight * 100.0  # %BW
     out = {"stance frames": float(stance.sum())}
     for k, axis in enumerate(AXES):
-        out[f"MAE {axis} [%BW]"] = float(np.mean(np.abs(o[:, k] - g[:, k]))) if stance.any() else np.nan
+        out[f"MAE {axis} [%BW]"] = (
+            float(np.mean(np.abs(o[:, k] - g[:, k]))) if stance.any() else np.nan
+        )
     own = ours[stance] / body_weight_ours * 100.0
-    for k, axis in enumerate(AXES):  # our force in OUR body weights = the measured-mass reading
-        out[f"MAE {axis} own-BW [%BW]"] = float(np.mean(np.abs(own[:, k] - g[:, k]))) if stance.any() else np.nan
+    for k, axis in enumerate(
+        AXES
+    ):  # our force in OUR body weights = the measured-mass reading
+        out[f"MAE {axis} own-BW [%BW]"] = (
+            float(np.mean(np.abs(own[:, k] - g[:, k]))) if stance.any() else np.nan
+        )
     out["fit gain"] = (
         float((o[:, 1] * g[:, 1]).sum() / (o[:, 1] * o[:, 1]).sum())
         if stance.any() and (o[:, 1] * o[:, 1]).sum() > 0
@@ -266,10 +310,22 @@ def foot_metrics(
     )
     for k, axis in enumerate(AXES):  # Uhlrich 2023 scores whole trials
         out[f"MAE {axis} all [%BW]"] = (
-            float(np.mean(np.abs(ours[watched, k] - gt[watched, k]))) / body_weight * 100.0 if watched.any() else np.nan
+            float(np.mean(np.abs(ours[watched, k] - gt[watched, k])))
+            / body_weight
+            * 100.0
+            if watched.any()
+            else np.nan
         )
         out[f"MAE {axis} all own-BW [%BW]"] = (
-            float(np.mean(np.abs(ours[watched, k] / body_weight_ours - gt[watched, k] / body_weight))) * 100.0
+            float(
+                np.mean(
+                    np.abs(
+                        ours[watched, k] / body_weight_ours
+                        - gt[watched, k] / body_weight
+                    )
+                )
+            )
+            * 100.0
             if watched.any()
             else np.nan
         )
@@ -277,7 +333,9 @@ def foot_metrics(
     out["rRMSE V [%]"] = relative_rmse(o[:, 1], g[:, 1])
     out["r V"] = pearson(o[:, 1], g[:, 1])
     out["peak V err [%BW]"] = (
-        float(abs(ours[watched, 1].max() - gt[watched, 1].max())) / body_weight * 100.0 if watched.any() else np.nan
+        float(abs(ours[watched, 1].max() - gt[watched, 1].max())) / body_weight * 100.0
+        if watched.any()
+        else np.nan
     )
     return out
 
@@ -296,14 +354,19 @@ def cop_errors(series: dict) -> dict[str, np.ndarray]:
     )
     gt_cop, our_cop = series["gt_cop"][loaded], series["our_cop"][loaded]
     floor = lambda v: v[..., [0, 2]]  # noqa: E731  AP, ML on the floor
-    in_foot = floor((our_cop - series["our_foot"][loaded]) - (gt_cop - series["gt_foot"][loaded]))
+    in_foot = floor(
+        (our_cop - series["our_foot"][loaded]) - (gt_cop - series["gt_foot"][loaded])
+    )
     return {
         "raw": np.linalg.norm(floor(our_cop - gt_cop), axis=-1),
-        "aligned": np.linalg.norm(floor(our_cop - series["hip_offset"] - gt_cop), axis=-1),
+        "aligned": np.linalg.norm(
+            floor(our_cop - series["hip_offset"] - gt_cop), axis=-1
+        ),
         "in_foot": np.linalg.norm(in_foot, axis=-1),
         "in_foot_ap": np.abs(in_foot[:, 0]),
         "in_foot_ml": np.abs(in_foot[:, 1]),
-        "torque": series["our_torque"][loaded][:, 1] - series["gt_torque"][loaded][:, 1],
+        "torque": series["our_torque"][loaded][:, 1]
+        - series["gt_torque"][loaded][:, 1],
     }
 
 
@@ -317,7 +380,11 @@ def cop_metrics(errors: dict[str, np.ndarray]) -> dict[str, float]:
         "CoP in-foot [mm]": mm("in_foot", np.mean),
         "CoP in-foot AP [mm]": mm("in_foot_ap", np.mean),
         "CoP in-foot ML [mm]": mm("in_foot_ml", np.mean),
-        "free moment RMSE [N·m]": (float(np.sqrt(np.mean(errors["torque"] ** 2))) if len(errors["torque"]) else np.nan),
+        "free moment RMSE [N·m]": (
+            float(np.sqrt(np.mean(errors["torque"] ** 2)))
+            if len(errors["torque"])
+            else np.nan
+        ),
     }
 
 
@@ -349,7 +416,9 @@ def clip_metrics(series: dict) -> dict[str, float]:
         for i in range(2)
     ]
     out = {
-        k: float(np.nanmean([f[k] for f in per_foot])) if np.isfinite([f[k] for f in per_foot]).any() else np.nan
+        k: float(np.nanmean([f[k] for f in per_foot]))
+        if np.isfinite([f[k] for f in per_foot]).any()
+        else np.nan
         for k in per_foot[0]
     }
     out["stance frames"] = float(sum(f["stance frames"] for f in per_foot))
@@ -361,14 +430,18 @@ def clip_metrics(series: dict) -> dict[str, float]:
     return out
 
 
-def mean_over_subjects(rows: list[dict[str, float]], subjects: list[str]) -> dict[str, float]:
+def mean_over_subjects(
+    rows: list[dict[str, float]], subjects: list[str]
+) -> dict[str, float]:
     """Mean per subject, then mean across subjects; ``… SD`` columns carry the spread."""
     keys = list(rows[0])
     per_subject = {}
     for s in sorted(set(subjects)):
         mine = [r for r, subj in zip(rows, subjects) if subj == s]
         per_subject[s] = {
-            k: float(np.nanmean([r[k] for r in mine])) if np.isfinite([r[k] for r in mine]).any() else np.nan
+            k: float(np.nanmean([r[k] for r in mine]))
+            if np.isfinite([r[k] for r in mine]).any()
+            else np.nan
             for k in keys
         }
     out = {}
@@ -379,7 +452,9 @@ def mean_over_subjects(rows: list[dict[str, float]], subjects: list[str]) -> dic
             continue
         out[k] = float(np.nanmean(values)) if np.isfinite(values).any() else np.nan
         if k in ("MAE V [%BW]", "CoP hip-aligned [mm]"):
-            out[f"{k} SD"] = float(np.nanstd(values)) if np.isfinite(values).sum() > 1 else np.nan
+            out[f"{k} SD"] = (
+                float(np.nanstd(values)) if np.isfinite(values).sum() > 1 else np.nan
+            )
     out["subjects"] = float(len(per_subject))
     out["clips"] = float(len(rows))
     return out
@@ -390,7 +465,11 @@ def cell(value: float, key: str) -> str:
         return "—"
     if key.endswith("frames") or key in ("subjects", "clips"):
         return f"{value:.0f}"
-    if key.startswith("r ") or key.startswith("stance") or key in ("fit gain", "mass gt/ours"):
+    if (
+        key.startswith("r ")
+        or key.startswith("stance")
+        or key in ("fit gain", "mass gt/ours")
+    ):
         return f"{value:.2f}"
     return f"{value:.1f}"
 
@@ -398,7 +477,11 @@ def cell(value: float, key: str) -> str:
 def table(rows: dict[str, dict[str, float]], keys: list[str], first: str) -> list[str]:
     out = [f"| {first} | " + " | ".join(keys) + " |", "|" + "---|" * (len(keys) + 1)]
     for name, values in rows.items():
-        out.append(f"| {name} | " + " | ".join(cell(values.get(k, np.nan), k) for k in keys) + " |")
+        out.append(
+            f"| {name} | "
+            + " | ".join(cell(values.get(k, np.nan), k) for k in keys)
+            + " |"
+        )
     return out
 
 
@@ -463,7 +546,9 @@ CLIP_KEYS = [
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--source", type=Path, default=PROCESSED, help="the processed clip root")
+    ap.add_argument(
+        "--source", type=Path, default=PROCESSED, help="the processed clip root"
+    )
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root")
     ap.add_argument(
         "--clips",
@@ -492,7 +577,9 @@ def main(argv: list[str] | None = None) -> int:
             f"[compare_plates] {len(wanted) - len(clips)} listed clips have no "
             f"{estimate}: {sorted(wanted - {c.name for c in clips})}"
         )
-    compare_dir = args.save_dir / ("_plates" + (f"_{args.clips.stem}" if args.clips else ""))
+    compare_dir = args.save_dir / (
+        "_plates" + (f"_{args.clips.stem}" if args.clips else "")
+    )
     compare_dir.mkdir(parents=True, exist_ok=True)
 
     all_series = []
@@ -528,16 +615,22 @@ def main(argv: list[str] | None = None) -> int:
             for k in next(iter(type_rows.values()))
         }
         rows["ALL (mean of clips)"] = {
-            k: float(pool(k)([s["metrics"][k] for s in synced])) for k in synced[0]["metrics"]
+            k: float(pool(k)([s["metrics"][k] for s in synced]))
+            for k in synced[0]["metrics"]
         }
         rows["ALL (mean of activities)"]["clips"] = float(len(synced))
-        rows["ALL (mean of activities)"]["subjects"] = float(len({s["subject"] for s in synced}))
+        rows["ALL (mean of activities)"]["subjects"] = float(
+            len({s["subject"] for s in synced})
+        )
         rows["ALL (mean of clips)"]["clips"] = float(len(synced))
     rows.update(type_rows)
     if unsure:
         rows["sync uncertain, excluded above"] = aggregate(unsure)
 
-    clip_rows = {(f"{s['clip']} *" if s["sync_uncertain"] else s["clip"]): s["metrics"] for s in all_series}
+    clip_rows = {
+        (f"{s['clip']} *" if s["sync_uncertain"] else s["clip"]): s["metrics"]
+        for s in all_series
+    }
     lines = [
         f"# OpenCap LabValidation — plate-format comparison ({len(clips)} clips, run `{args.save_dir}`)",
         "",

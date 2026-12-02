@@ -57,13 +57,26 @@ FIT_NOTE = "2026-09-12 — annotated ClimbingVideos scenes after the manual-labe
 def scene_split(paths: ScenePaths) -> dict[str, tuple[str, str]]:
     """``scene_id`` → (video_id, dataset_split) from the scene database."""
     with paths.connect() as db:
-        rows = db.execute("select scene_id, video_id, dataset_split from scenes").fetchall()
+        rows = db.execute(
+            "select scene_id, video_id, dataset_split from scenes"
+        ).fetchall()
     return {r[0]: (str(r[1]), str(r[2] or "none")) for r in rows}
 
 
 #: One row per (person, video frame, annotated joint). ``video_id`` and ``split``
 #: come from the scene database, everything else from the scene's own two files.
-COLUMNS = ("scene", "video_id", "split", "group", "drift", "x_drift", "x_trans", "auto", "manual", "correct")
+COLUMNS = (
+    "scene",
+    "video_id",
+    "split",
+    "group",
+    "drift",
+    "x_drift",
+    "x_trans",
+    "auto",
+    "manual",
+    "correct",
+)
 
 
 def scene_rows(
@@ -73,8 +86,12 @@ def scene_rows(
 
     ``confidence`` is ``[contact_confidence]`` of ``configs/bvr.toml``: its floor and cap shape the witnesses.
     """
-    ann = np.load(paths.feature_dir("annotation", scene) / "annotation.npz", allow_pickle=True)
-    pred = files.load_npz(paths.feature_dir("human_optim", scene) / f"contacts_{tag}.npz", "bvr-contacts")
+    ann = np.load(
+        paths.feature_dir("annotation", scene) / "annotation.npz", allow_pickle=True
+    )
+    pred = files.load_npz(
+        paths.feature_dir("human_optim", scene) / f"contacts_{tag}.npz", "bvr-contacts"
+    )
     notes: list[str] = []
 
     ann_names = [str(n) for n in ann["joint_names"]]
@@ -92,11 +109,17 @@ def scene_rows(
     fps = float(pred["fps"])
     num_frames = int(pred["frame_contact"].shape[1])
     if ann_contacts.shape[1] != num_frames:
-        raise ValueError(f"frame-count mismatch pred={num_frames} ann={ann_contacts.shape[1]}")
+        raise ValueError(
+            f"frame-count mismatch pred={num_frames} ann={ann_contacts.shape[1]}"
+        )
 
     # The same fold and the same feature transforms the stage runs.
-    joint_contact = fold_contacts(pred["frame_contact"].astype(bool), report_joint, len(parents))
-    joint_drift = fold_drift(np.asarray(pred["frame_drift_m"]), report_joint, len(parents))
+    joint_contact = fold_contacts(
+        pred["frame_contact"].astype(bool), report_joint, len(parents)
+    )
+    joint_drift = fold_drift(
+        np.asarray(pred["frame_drift_m"]), report_joint, len(parents)
+    )
 
     rows: list[dict] = []
     for person, object_id in enumerate([int(o) for o in pred["object_ids"]]):
@@ -126,11 +149,15 @@ def scene_rows(
             j = int(reports[0])
             group = REPORT_GROUPS.get(joint_names[j])
             if group is None:
-                notes.append(f"{scene}: {name} reports at uncalibrated {joint_names[j]} — skipped")
+                notes.append(
+                    f"{scene}: {name} reports at uncalibrated {joint_names[j]} — skipped"
+                )
                 continue
 
             labels = ann_contacts[ap][:, ann_col[name]]
-            keep = (labels >= 0) & valid[person] & np.isfinite(joint_drift[person, :, j])
+            keep = (
+                (labels >= 0) & valid[person] & np.isfinite(joint_drift[person, :, j])
+            )
             if not keep.any():
                 continue
             auto, manual = joint_contact[person][keep, j], labels[keep] == 1
@@ -153,7 +180,10 @@ def scene_rows(
 
 def build_table(paths: ScenePaths, tag: str, confidence: dict) -> dict[str, np.ndarray]:
     """Every annotated scene folded into one flat table."""
-    scenes = sorted(p.parent.name for p in (paths.features_root / "annotation").glob("*/*/*/annotation.npz"))
+    scenes = sorted(
+        p.parent.name
+        for p in (paths.features_root / "annotation").glob("*/*/*/annotation.npz")
+    )
     split = scene_split(paths)
     rows: list[dict] = []
     notes, failed = [], []
@@ -163,13 +193,18 @@ def build_table(paths: ScenePaths, tag: str, confidence: dict) -> dict[str, np.n
             notes.append(f"{scene}: no dataset_split in the scene DB — skipped")
             continue
         try:
-            scene_parts, scene_notes = scene_rows(scene, paths, tag, video_id, dataset_split, confidence)
+            scene_parts, scene_notes = scene_rows(
+                scene, paths, tag, video_id, dataset_split, confidence
+            )
         except Exception as error:  # a broken scene must not kill the fit
             failed.append(f"{scene}: {type(error).__name__}: {error}")
             continue
         rows += scene_parts
         notes += scene_notes
-    table = {k: np.concatenate([r[k] for r in rows]) if rows else np.zeros(0) for k in COLUMNS}
+    table = {
+        k: np.concatenate([r[k] for r in rows]) if rows else np.zeros(0)
+        for k in COLUMNS
+    }
     print(
         f"annotated scenes: {len(scenes)}   used: {len(np.unique(table['scene']))}   "
         f"videos: {len(np.unique(table['video_id']))}   rows: {len(table['correct'])}"
@@ -201,7 +236,9 @@ def _logistic(**kwargs) -> LogisticRegression:
     determined by the data, and a group with no rows in this class (contact at a knee)
     keeps a coefficient of exactly zero.
     """
-    return LogisticRegression(C=1e3, solver="lbfgs", tol=1e-8, max_iter=5000, fit_intercept=False, **kwargs)
+    return LogisticRegression(
+        C=1e3, solver="lbfgs", tol=1e-8, max_iter=5000, fit_intercept=False, **kwargs
+    )
 
 
 def fit_head(x: np.ndarray, y: np.ndarray) -> dict[str, float]:
@@ -215,10 +252,16 @@ def fit_head(x: np.ndarray, y: np.ndarray) -> dict[str, float]:
     }
 
 
-def cross_validated(table: dict[str, np.ndarray], mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def cross_validated(
+    table: dict[str, np.ndarray], mask: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """Out-of-fold probabilities from a video-grouped K-fold fit, and the constant
     baseline (the training folds' accuracy) held out the same way."""
-    x, y, groups = design(table, mask), table["correct"][mask].astype(float), table["video_id"][mask]
+    x, y, groups = (
+        design(table, mask),
+        table["correct"][mask].astype(float),
+        table["video_id"][mask],
+    )
     out, constant = np.full(y.shape, np.nan), np.full(y.shape, np.nan)
     for train, test in GroupKFold(n_splits=FOLDS).split(x, y, groups):
         constant[test] = y[train].mean()
@@ -243,7 +286,13 @@ def brier(p: np.ndarray, y: np.ndarray) -> float:
 def ece(p: np.ndarray, y: np.ndarray) -> float:
     """Expected calibration error: how far the stated probability is from the truth."""
     bins = np.clip(np.digitize(p, np.linspace(0.0, 1.0, NBINS + 1)[1:-1]), 0, NBINS - 1)
-    return float(sum(m.mean() * abs(p[m].mean() - y[m].mean()) for m in (bins == k for k in range(NBINS)) if m.any()))
+    return float(
+        sum(
+            m.mean() * abs(p[m].mean() - y[m].mean())
+            for m in (bins == k for k in range(NBINS))
+            if m.any()
+        )
+    )
 
 
 def metrics_line(name: str, p: np.ndarray, y: np.ndarray) -> str:
@@ -259,7 +308,9 @@ def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> 
     classes = {"contact": table["auto"] == 1, "free": table["auto"] == 0}
 
     print("\nrows per split and joint group")
-    print(f"{'split':8s} {'group':8s} {'rows':>8s} {'manual=1':>9s} {'auto=1':>8s} {'agree':>8s}")
+    print(
+        f"{'split':8s} {'group':8s} {'rows':>8s} {'manual=1':>9s} {'auto=1':>8s} {'agree':>8s}"
+    )
     for split in ("test", "train", "none"):
         for group in GROUP_NAMES + ("ALL",):
             m = table["split"] == split
@@ -276,10 +327,14 @@ def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> 
     for name, cls in classes.items():
         for group in GROUP_NAMES:
             m = cls & (table["group"] == group)
-            print(f"{name:8s} {group:8s} {int(m.sum()):8d} {correct[m].mean() if m.any() else float('nan'):8.3f}")
+            print(
+                f"{name:8s} {group:8s} {int(m.sum()):8d} {correct[m].mean() if m.any() else float('nan'):8.3f}"
+            )
 
     out_of_fold = np.full(correct.shape, np.nan)
-    print(f"\nvideo-grouped {FOLDS}-fold cross-validation (out-of-fold, {len(np.unique(table['video_id']))} videos)")
+    print(
+        f"\nvideo-grouped {FOLDS}-fold cross-validation (out-of-fold, {len(np.unique(table['video_id']))} videos)"
+    )
     print(f"{'':30s} {'AUROC':>8s} {'Brier':>9s} {'ECE':>8s}")
     for name, cls in classes.items():
         p, constant = cross_validated(table, cls)
@@ -290,8 +345,12 @@ def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> 
     print(metrics_line("both classes pooled", out_of_fold, correct))
 
     print("\nreliability of the fitted confidence (out-of-fold, both classes)")
-    print(f"    {'bin':12s} {'rows':>8s} {'share':>7s} {'stated':>8s} {'actual':>8s} {'gap':>8s}")
-    bins = np.clip(np.digitize(out_of_fold, np.linspace(0.0, 1.0, NBINS + 1)[1:-1]), 0, NBINS - 1)
+    print(
+        f"    {'bin':12s} {'rows':>8s} {'share':>7s} {'stated':>8s} {'actual':>8s} {'gap':>8s}"
+    )
+    bins = np.clip(
+        np.digitize(out_of_fold, np.linspace(0.0, 1.0, NBINS + 1)[1:-1]), 0, NBINS - 1
+    )
     for k in range(NBINS):
         m = bins == k
         low, high = k / NBINS, (k + 1) / NBINS
@@ -304,7 +363,9 @@ def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> 
             f"{out_of_fold[m].mean() - correct[m].mean():8.3f}"
         )
 
-    print(f"\nagreement and stated confidence by stillness (still = drift < {STILL_M} m over the window)")
+    print(
+        f"\nagreement and stated confidence by stillness (still = drift < {STILL_M} m over the window)"
+    )
     print(f"{'cell':22s} {'rows':>8s} {'share':>7s} {'agree':>8s} {'conf':>9s}")
     still = table["drift"] < STILL_M
     for is_still in (True, False):
@@ -313,7 +374,9 @@ def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> 
             if not m.any():
                 continue
             cell = f"{'still' if is_still else 'moving'} & {'contact' if is_contact else 'free'}"
-            print(f"{cell:22s} {int(m.sum()):8d} {m.mean():7.3f} {correct[m].mean():8.3f} {out_of_fold[m].mean():9.3f}")
+            print(
+                f"{cell:22s} {int(m.sum()):8d} {m.mean():7.3f} {correct[m].mean():8.3f} {out_of_fold[m].mean():9.3f}"
+            )
 
     print(
         "\nfitted coefficients (all annotated scenes). `intercept` is 0 by construction: "
@@ -345,8 +408,16 @@ fit = "{note}"
 
 def toml_block(heads: dict[str, dict[str, float]], confidence: dict) -> str:
     """The ``[contact_confidence]`` section to write into a config; floor and cap stay ``confidence``'s."""
-    body = {name: "\n".join(f"{k} = {v:.6f}" for k, v in head.items()) for name, head in heads.items()}
-    return _BLOCK.format(floor=confidence["drift_floor_m"], cap=confidence["transition_cap_s"], note=FIT_NOTE, **body)
+    body = {
+        name: "\n".join(f"{k} = {v:.6f}" for k, v in head.items())
+        for name, head in heads.items()
+    }
+    return _BLOCK.format(
+        floor=confidence["drift_floor_m"],
+        cap=confidence["transition_cap_s"],
+        note=FIT_NOTE,
+        **body,
+    )
 
 
 def write_config(path: Path, block: str) -> None:
@@ -364,8 +435,12 @@ def write_config(path: Path, block: str) -> None:
             out.pop()
         while out and not out[-1].strip():
             out.pop()
-        end = next((k for k in range(i + 1, len(lines)) if _HEADER.match(lines[k])), len(lines))
-        while end > i + 1 and (lines[end - 1].startswith("#") or not lines[end - 1].strip()):
+        end = next(
+            (k for k in range(i + 1, len(lines)) if _HEADER.match(lines[k])), len(lines)
+        )
+        while end > i + 1 and (
+            lines[end - 1].startswith("#") or not lines[end - 1].strip()
+        ):
             end -= 1  # …belongs to whatever comes next
         if not inserted:
             out.append("\n" + block)
@@ -386,7 +461,9 @@ def main(argv: list[str] | None = None) -> int:
         default=[config.BASE],
         help="config TOML(s) whose [contact_confidence] tables to replace",
     )
-    ap.add_argument("--contacts", default="1", choices=("1", "2"), help="contacts_<tag>.npz")
+    ap.add_argument(
+        "--contacts", default="1", choices=("1", "2"), help="contacts_<tag>.npz"
+    )
     ap.add_argument("--write", action="store_true", help="rewrite the given TOMLs")
     args = ap.parse_args(argv)
 
@@ -401,7 +478,10 @@ def main(argv: list[str] | None = None) -> int:
     table = build_table(paths, args.contacts, confidence)
     heads = {
         name: fit_head(design(table, mask), table["correct"][mask].astype(float))
-        for name, mask in (("contact", table["auto"] == 1), ("free", table["auto"] == 0))
+        for name, mask in (
+            ("contact", table["auto"] == 1),
+            ("free", table["auto"] == 0),
+        )
     }
     report(table, heads)
 

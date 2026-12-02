@@ -27,14 +27,37 @@ from bvr.config import ConfigError
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source", type=Path, required=True, help="a video, or a folder of videos (each a clip)")
-    parser.add_argument("--save-dir", type=Path, required=True, help="the run root: <save-dir>/<stem>/ per clip")
+    parser.add_argument(
+        "--source",
+        type=Path,
+        required=True,
+        help="a video, or a folder of videos (each a clip)",
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the run root: <save-dir>/<stem>/ per clip",
+    )
     parser.add_argument("--config", type=Path, help="a delta over configs/bvr.toml")
-    parser.add_argument("--steps", help=f"comma-separated steps, in chain order: {','.join(s.name for s in run.STEPS)}")
-    parser.add_argument("--upstream", type=Path, help="a run root to read missing inputs from")
-    parser.add_argument("--skip-existing", action="store_true", help="skip steps whose manifest still holds")
-    parser.add_argument("--shard", default="1/1", help="'i/n': every n-th clip, starting at the i-th")
-    parser.add_argument("--dry-run", action="store_true", help="log the commands and touch nothing")
+    parser.add_argument(
+        "--steps",
+        help=f"comma-separated steps, in chain order: {','.join(s.name for s in run.STEPS)}",
+    )
+    parser.add_argument(
+        "--upstream", type=Path, help="a run root to read missing inputs from"
+    )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="skip steps whose manifest still holds",
+    )
+    parser.add_argument(
+        "--shard", default="1/1", help="'i/n': every n-th clip, starting at the i-th"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="log the commands and touch nothing"
+    )
     options = parser.parse_args()
     index, _, count = options.shard.partition("/")
     if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):

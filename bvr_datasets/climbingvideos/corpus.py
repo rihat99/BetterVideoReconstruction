@@ -38,7 +38,13 @@ CONFIG = Path(__file__).resolve().parent / "configs" / "corpus.toml"
 STAGES = ("sam3", "vggt", "sapiens", "sam3d", "geometry", "geocalib", "human_optim")
 
 
-def view(paths: scene_db.ScenePaths, rows: list, root: Path, *, create: set[str] = frozenset()) -> None:
+def view(
+    paths: scene_db.ScenePaths,
+    rows: list,
+    root: Path,
+    *,
+    create: set[str] = frozenset(),
+) -> None:
     """Link the scenes of ``rows`` into ``root`` as a run root: a video and the stage folders it has, per scene.
 
     A stage of ``create`` that a scene does not have yet gets its folder in the feature tree, for a step to write
@@ -62,16 +68,39 @@ def view(paths: scene_db.ScenePaths, rows: list, root: Path, *, create: set[str]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--steps", help="steps to run, in chain order (default: only build the view)")
-    parser.add_argument("--save-dir", type=Path, help="a run root of its own (default: write into the corpus)")
+    parser.add_argument(
+        "--steps", help="steps to run, in chain order (default: only build the view)"
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        help="a run root of its own (default: write into the corpus)",
+    )
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--scenes", help="comma-separated scene ids; --scenes=<ids> when the first starts with -")
-    selection.add_argument("--sample", type=int, help="a random subset of this many scenes, drawn with [corpus].seed")
+    selection.add_argument(
+        "--scenes",
+        help="comma-separated scene ids; --scenes=<ids> when the first starts with -",
+    )
+    selection.add_argument(
+        "--sample",
+        type=int,
+        help="a random subset of this many scenes, drawn with [corpus].seed",
+    )
     selection.add_argument("--limit", type=int, help="the first scenes, in id order")
     parser.add_argument("--config", type=Path, help="a delta over configs/bvr.toml")
-    parser.add_argument("--skip-existing", action="store_true", help="skip a step whose manifest still holds")
-    parser.add_argument("--shard", default="1/1", help="i/n: every n-th scene from the i-th")
-    parser.add_argument("--dry-run", action="store_true", help="build the view, log the commands, run nothing")
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="skip a step whose manifest still holds",
+    )
+    parser.add_argument(
+        "--shard", default="1/1", help="i/n: every n-th scene from the i-th"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="build the view, log the commands, run nothing",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     corpus = config.load(defaults=CONFIG)["corpus"]
@@ -80,9 +109,17 @@ def main(argv: list[str] | None = None) -> int:
         rows = scene_db.select_targets(
             connection,
             categories=tuple(corpus["categories"]),
-            rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"],
+            rope_supported=None
+            if corpus["rope_supported"] < 0
+            else corpus["rope_supported"],
         )
-    rows = scene_db.resolve_rows(rows, scenes=args.scenes, sample=args.sample, limit=args.limit, seed=corpus["seed"])
+    rows = scene_db.resolve_rows(
+        rows,
+        scenes=args.scenes,
+        sample=args.sample,
+        limit=args.limit,
+        seed=corpus["seed"],
+    )
     index, count = (int(part) for part in args.shard.split("/"))
     rows = rows[index - 1 :: count]  # shards link and run disjoint scenes
     if not rows:
@@ -93,9 +130,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"no step named {', '.join(unknown)}")
     steps = [step for step in run.STEPS if step.name in names]
     if args.save_dir is None:
-        if folders := [step.name for step in steps if any("/" not in output for output in step.outputs)]:
-            parser.error(f"{', '.join(folders)} write whole stage folders; run them with --save-dir")
-        root, written = CLIMBING / "bvr", {output.split("/")[0] for step in steps for output in step.outputs}
+        if folders := [
+            step.name
+            for step in steps
+            if any("/" not in output for output in step.outputs)
+        ]:
+            parser.error(
+                f"{', '.join(folders)} write whole stage folders; run them with --save-dir"
+            )
+        root, written = (
+            CLIMBING / "bvr",
+            {output.split("/")[0] for step in steps for output in step.outputs},
+        )
     else:
         root, written = args.save_dir / "_corpus", set()
     view(paths, rows, root, create=set() if args.dry_run else written)

@@ -42,7 +42,15 @@ from bvr.terms import dynamics, motion, objective
 log = logging.getLogger(__name__)
 
 #: What a body file hands on to the next one beside the bodies.
-HEADER = ("object_ids", "valid_mask", "fps", "video_width", "video_height", "drift_pre", "auto_labels")
+HEADER = (
+    "object_ids",
+    "valid_mask",
+    "fps",
+    "video_width",
+    "video_height",
+    "drift_pre",
+    "auto_labels",
+)
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
@@ -57,24 +65,37 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     contacts = files.load_npz(clip.find(paths.CONTACTS_2), "bvr-contacts")
     down = files.load_npz(clip.find(paths.GRAVITY), "bvr-gravity")["gravity_world"]
     if list(contacts["contact_frame_names"]) != list(human.contact_frames.names):
-        raise ValueError(f"{clip.find(paths.CONTACTS_2)} names other contact frames than the body; rerun contacts_2")
+        raise ValueError(
+            f"{clip.find(paths.CONTACTS_2)} names other contact frames than the body; rerun contacts_2"
+        )
     evidence = fit.Evidence(clip, human, config, start)
     tensor, time, people = evidence.tensor, evidence.time, evidence.people
 
     q, tracked = tensor(start["q"]), tensor(start["valid_mask"].astype(bool))
-    identity = dynamics.under_gravity(body.bake(human, tensor(start["betas"])), tensor(down))
+    identity = dynamics.under_gravity(
+        body.bake(human, tensor(start["betas"])), tensor(down)
+    )
     listed = {object_id: row for row, object_id in enumerate(contacts["object_ids"])}
-    held = torch.zeros(*tracked.shape, len(human.contact_frames.names), dtype=torch.bool, device=device)
+    held = torch.zeros(
+        *tracked.shape, len(human.contact_frames.names), dtype=torch.bool, device=device
+    )
     for person in people:
         if (row := listed.get(start["object_ids"][person])) is not None:
-            held[person] = tensor(contacts["frame_contact"][row]) & tracked[person, :, None]
+            held[person] = (
+                tensor(contacts["frame_contact"][row]) & tracked[person, :, None]
+            )
     # The pyramids stand where the starting pose puts the skin.
     skin = body.frame_normals(body.contact_frames(objective.posed(identity, q)))
-    edges = dynamics.cone_edges(skin, config["friction"]["half_angle_deg"]) * held[..., None, None]
+    edges = (
+        dynamics.cone_edges(skin, config["friction"]["half_angle_deg"])
+        * held[..., None, None]
+    )
     activation = torch.zeros(*held.shape, 4, device=device)
 
     if len(people):
-        fitted = dynamics.under_gravity(body.bake(human, tensor(start["betas"])[people]), tensor(down))
+        fitted = dynamics.under_gravity(
+            body.bake(human, tensor(start["betas"])[people]), tensor(down)
+        )
         physics = {
             "edges": edges[people],
             "held": held[people],
@@ -83,7 +104,12 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
             "multipliers": config["torque_multipliers"],
         }
         warm = warm_forces(fitted, q[people], physics, config)
-        problem = evidence.problem(fitted, q[people], config["contact_attraction"], variables={"activation": warm})
+        problem = evidence.problem(
+            fitted,
+            q[people],
+            config["contact_attraction"],
+            variables={"activation": warm},
+        )
         dynamics.register(problem, fitted, **physics)
         result = optim.run(
             problem.with_(data={"labels": held[people]}),
@@ -97,12 +123,17 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
                 )
             ],
         )
-        q[people], activation[people] = objective.posed(fitted, result.x["q"]).q, result.x["activation"]
+        q[people], activation[people] = (
+            objective.posed(fitted, result.x["q"]).q,
+            result.x["activation"],
+        )
 
     save(clip, start, identity, q, activation, edges, held, down, time)
 
 
-def warm_forces(identity: bh.Identity, q: torch.Tensor, physics: dict, config: dict) -> torch.Tensor:
+def warm_forces(
+    identity: bh.Identity, q: torch.Tensor, physics: dict, config: dict
+) -> torch.Tensor:
     """The solve ``forces``: activations ``(P, T, F, 4)`` that carry the bodies of ``identity`` at ``q (P, T, 211)``.
 
     The pose is held and the forces start at zero. ``physics`` is what :func:`bvr.terms.dynamics.register` takes
@@ -142,19 +173,30 @@ def save(
     ``start`` is the body file the solve started from, whose :data:`HEADER` passes on; ``identity`` the bodies under
     the clip's gravity ``down (3,)``; ``edges`` and ``held`` the pyramids and labels the forces were solved with.
     """
-    human, tracked = identity.human, torch.as_tensor(start["valid_mask"].astype(bool), device=q.device)
+    human, tracked = (
+        identity.human,
+        torch.as_tensor(start["valid_mask"].astype(bool), device=q.device),
+    )
     state, weight = objective.posed(identity, q), dynamics.weight(identity)
     counted = dynamics.counted_rows(time, tracked, held)
     forces, torques, root, sizes = dynamics.readout(
         state, activation, edges, time=time, tracked=tracked, counted=counted
     )
-    parents = torch.as_tensor(np.array(human.contact_frames.parent_joints), device=q.device)
+    parents = torch.as_tensor(
+        np.array(human.contact_frames.parent_joints), device=q.device
+    )
     joints = len(human.spec.joint_names)
     trust = confidence.force_confidence(
-        root.cpu().numpy(), forces.cpu().numpy(), counted.cpu().numpy(), weight.cpu().numpy()
+        root.cpu().numpy(),
+        forces.cpu().numpy(),
+        counted.cpu().numpy(),
+        weight.cpu().numpy(),
     )
     clip_trust = np.array(
-        [values[rows].mean() if rows.any() else np.nan for values, rows in zip(trust, tracked.cpu().numpy())],
+        [
+            values[rows].mean() if rows.any() else np.nan
+            for values, rows in zip(trust, tracked.cpu().numpy())
+        ],
         np.float32,
     )
     residual = (root[..., :3].norm(dim=-1) / weight[:, None]).cpu().numpy()
@@ -176,8 +218,13 @@ def save(
         frame_forces=forces.cpu().numpy(),
         frame_contact=held.cpu().numpy(),
         contact_frame_parents=parents.cpu().numpy(),
-        contact_forces_world=forces.new_zeros(*tracked.shape, joints, 3).index_add(2, parents, forces).cpu().numpy(),
-        joint_contact=confidence.fold_contacts(held.cpu().numpy(), parents.cpu().numpy(), joints),
+        contact_forces_world=forces.new_zeros(*tracked.shape, joints, 3)
+        .index_add(2, parents, forces)
+        .cpu()
+        .numpy(),
+        joint_contact=confidence.fold_contacts(
+            held.cpu().numpy(), parents.cpu().numpy(), joints
+        ),
         joint_torques=torques.cpu().numpy(),
         torque_mag=sizes.cpu().numpy(),
         base_wrench=root.cpu().numpy(),

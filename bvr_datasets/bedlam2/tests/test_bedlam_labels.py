@@ -42,7 +42,9 @@ def _quad(x0: float, y0: float, x1: float, y1: float) -> torch.Tensor:
 
 def test_a_quad_covers_exactly_the_pixels_it_spans():
     """Sample points are pixel centres at integer coordinates — no half-pixel drift."""
-    ids, zbuf, dropped = instance_map(_quad(10, 20, 50, 60), torch.full((1, 4), 3.0), _QUAD, height=80, width=80)
+    ids, zbuf, dropped = instance_map(
+        _quad(10, 20, 50, 60), torch.full((1, 4), 3.0), _QUAD, height=80, width=80
+    )
 
     covered = ids > 0
     assert int(covered.sum()) == (50 - 10 + 1) * (60 - 20 + 1)
@@ -82,7 +84,13 @@ def test_depth_is_interpolated_in_inverse_z():
 
 def test_geometry_closer_than_the_near_plane_is_dropped():
     """A vertex grazing the lens projects to nonsense; it must not paint anything."""
-    ids, _z, _d = instance_map(_quad(10, 10, 50, 50), torch.full((1, 4), NEAR_M / 2.0), _QUAD, height=80, width=80)
+    ids, _z, _d = instance_map(
+        _quad(10, 10, 50, 50),
+        torch.full((1, 4), NEAR_M / 2.0),
+        _QUAD,
+        height=80,
+        width=80,
+    )
 
     assert int((ids > 0).sum()) == 0
 
@@ -136,7 +144,13 @@ def _normals(frames: int, tilt_deg: float) -> torch.Tensor:
 
 def _label(track: torch.Tensor, tilt_deg: float = 0.0, **knobs) -> np.ndarray:
     out = contact_from_floor(
-        track, _velocity(track), _normals(len(track), tilt_deg), up=_UP, centroid=_FLOOR, fps=_FPS, **(_KNOBS | knobs)
+        track,
+        _velocity(track),
+        _normals(len(track), tilt_deg),
+        up=_UP,
+        centroid=_FLOOR,
+        fps=_FPS,
+        **(_KNOBS | knobs),
     )
     return out["contact"][:, 0].numpy()
 
@@ -243,7 +257,9 @@ def test_a_foot_swinging_through_the_contact_band_is_not_labelled():
     centimetre of the floor at well over a metre a second."""
     track = torch.zeros(120, 1, 3)
     track[:, 0, 0] = torch.arange(120, dtype=torch.float32) * (1.5 / _FPS)
-    track[:, 0, 1] = torch.where((torch.arange(120) - 60).abs() < 3, torch.tensor(-0.01), torch.tensor(-0.30))
+    track[:, 0, 1] = torch.where(
+        (torch.arange(120) - 60).abs() < 3, torch.tensor(-0.01), torch.tensor(-0.30)
+    )
 
     assert _label(track).sum() == 0
 
@@ -259,10 +275,15 @@ def test_the_frame_velocity_is_the_derivative_of_the_frame_position():
     frames, fps = 12, 30.0
     q = torch.zeros(frames, human.model.nq)
     q[:, 3:7] = torch.tensor([0.0, 0.0, 0.0, 1.0])
-    q[:, 7:] = torch.tensor([0.0, 0.0, 0.0, 1.0]).repeat(len(human.spec.joint_names) - 1)
+    q[:, 7:] = torch.tensor([0.0, 0.0, 0.0, 1.0]).repeat(
+        len(human.spec.joint_names) - 1
+    )
     t = torch.arange(frames, dtype=torch.float32) / fps
     q[:, 0] = 0.8 * t  # 0.8 m/s along x
-    q[:, 3], q[:, 6] = torch.sin(0.5 * t), torch.cos(0.5 * t)  # turning about x, 1 rad/s
+    q[:, 3], q[:, 6] = (
+        torch.sin(0.5 * t),
+        torch.cos(0.5 * t),
+    )  # turning about x, 1 rad/s
     hip = 7 + 4 * 0  # first joint after the root
     q[:, hip], q[:, hip + 3] = torch.sin(1.0 * t), torch.cos(1.0 * t)
     up, centroid = torch.tensor([0.0, -1.0, 0.0]), torch.zeros(3)

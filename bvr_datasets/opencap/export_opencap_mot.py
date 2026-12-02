@@ -71,7 +71,9 @@ from bvr_datasets.opencap.sensor_forces import PROCESSED, world_from_mocap
 COLUMNS = ["time"] + [
     f"{side}_ground_{field}"
     for side in ("R", "L")
-    for field in [f"force_v{a}" for a in "xyz"] + [f"force_p{a}" for a in "xyz"] + [f"torque_{a}" for a in "xyz"]
+    for field in [f"force_v{a}" for a in "xyz"]
+    + [f"force_p{a}" for a in "xyz"]
+    + [f"torque_{a}" for a in "xyz"]
 ]
 
 #: ``.mot`` side prefix -> the limb name the force files use.
@@ -96,7 +98,9 @@ def plate_triple(
     undefined = carrying & ~defined
     if undefined.any():
         cop[undefined] = fallback[undefined]
-        torque[undefined] = vertical_free_torque(fallback[undefined], force[undefined], moment[undefined])
+        torque[undefined] = vertical_free_torque(
+            fallback[undefined], force[undefined], moment[undefined]
+        )
     gate = (defined | undefined)[:, None]
     return force * gate, cop * gate, torque * gate, int(undefined.sum())
 
@@ -108,7 +112,10 @@ def frame_positions(kindyn: dict) -> np.ndarray:
     rig = human("cpu", names)
     if list(rig.contact_frames.names) != names:
         raise SystemExit("the body's contact frames do not match the run's")
-    state = objective.posed(body.bake(rig, torch.as_tensor(kindyn["betas"][:1])), torch.as_tensor(kindyn["q"][:1]))
+    state = objective.posed(
+        body.bake(rig, torch.as_tensor(kindyn["betas"][:1])),
+        torch.as_tensor(kindyn["q"][:1]),
+    )
     return body.contact_frames(state)[0, ..., :3].numpy().astype(np.float64)
 
 
@@ -143,7 +150,9 @@ def foot_wrenches(
         if not cols:
             raise SystemExit(f"the run has no contact frame on the {limb}")
         weight = np.linalg.norm(forces_mocap[:, cols], axis=-1)[..., None]  # (N, C, 1)
-        centre = (points_mocap[:, cols] * weight).sum(1) / np.maximum(weight.sum(1), 1e-9)
+        centre = (points_mocap[:, cols] * weight).sum(1) / np.maximum(
+            weight.sum(1), 1e-9
+        )
         centre[:, 1] = y0
         out[side] = (
             forces_mocap[:, cols].sum(1),
@@ -210,12 +219,18 @@ def export(clip: Path, run_dir: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--source", type=Path, default=PROCESSED, help="the processed clip root")
+    ap.add_argument(
+        "--source", type=Path, default=PROCESSED, help="the processed clip root"
+    )
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root")
     args = ap.parse_args(argv)
 
     written = 0
-    for clip in sorted(p for p in args.source.iterdir() if (p / "forces.npz").exists() and (p / "meta.json").exists()):
+    for clip in sorted(
+        p
+        for p in args.source.iterdir()
+        if (p / "forces.npz").exists() and (p / "meta.json").exists()
+    ):
         run_dir = (args.save_dir / clip.name / paths.KINDYN_1).parent
         if not (run_dir / "kindyn_1.npz").exists():
             print(f"{clip.name}: no kindyn_1.npz, skipped")

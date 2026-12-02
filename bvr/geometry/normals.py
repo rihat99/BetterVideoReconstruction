@@ -32,7 +32,9 @@ def estimate_point_normals(
     penetration loss read "behind the surface" as a negative signed distance.
     """
     dev = points.device
-    pts = np.ascontiguousarray(points.detach().cpu().numpy(), dtype=np.float64)  # (M, 3)
+    pts = np.ascontiguousarray(
+        points.detach().cpu().numpy(), dtype=np.float64
+    )  # (M, 3)
     if pts.shape[0] == 0:
         return torch.zeros((0, 3), dtype=torch.float32, device=dev)
     cams = np.ascontiguousarray(camera_centers.detach().cpu().numpy(), dtype=np.float64)

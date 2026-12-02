@@ -37,7 +37,12 @@ from bvr_datasets.paths import PARKOUR
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--source", type=Path, default=PARKOUR / "processed", help="the processed clip root")
+    ap.add_argument(
+        "--source",
+        type=Path,
+        default=PARKOUR / "processed",
+        help="the processed clip root",
+    )
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root")
     args = ap.parse_args(argv)
 
@@ -57,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
             gt["limbs"],
             captured=captured,
             world_aligned=np.bool_(False),
-            method=np.str_("LAAS Parkour force plates + instrumented bar, MoCap world frame"),
+            method=np.str_(
+                "LAAS Parkour force plates + instrumented bar, MoCap world frame"
+            ),
             video_fps=np.float32(gt["fps"]),
             source=gt["source"],
         )

@@ -47,10 +47,14 @@ CENTRAL_FRAC = 0.6  # image fraction that fit covers
 def vggt_model() -> Callable[[list[Path]], dict[str, np.ndarray]]:
     """VGGT-Omega with the ``[vggt]`` settings of ``configs/bvr.toml``, on ``[run].device``."""
     settings = config.load()
-    return estimate_camera_vggt.model(settings["vggt"], torch.device(settings["run"]["device"]))
+    return estimate_camera_vggt.model(
+        settings["vggt"], torch.device(settings["run"]["device"])
+    )
 
 
-def window_of(prediction: dict[str, np.ndarray], view: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def window_of(
+    prediction: dict[str, np.ndarray], view: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One view of a VGGT forward on its own pixels of the canvas: depth and confidence (float16, as the stage
     stores them) and the intrinsics in those pixels."""
     top, left, height, width = (int(x) for x in prediction["window"][view])
@@ -113,7 +117,9 @@ def load_views(set_dir: Path, prediction: dict[str, np.ndarray]) -> list[dict]:
     return views
 
 
-def build_cloud(views: list[dict]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def build_cloud(
+    views: list[dict],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Backproject every view into the cam_left frame -> points, colors, view_id, conf."""
     pts, cols, vid, conf = [], [], [], []
     for k, v in enumerate(views):
@@ -157,10 +163,14 @@ def umeyama(src: np.ndarray, dst: np.ndarray) -> tuple[float, np.ndarray, np.nda
 
 
 def rot_error_deg(a: np.ndarray, b: np.ndarray) -> float:
-    return float(np.degrees(np.arccos(np.clip((np.trace(a @ b.T) - 1.0) / 2.0, -1.0, 1.0))))
+    return float(
+        np.degrees(np.arccos(np.clip((np.trace(a @ b.T) - 1.0) / 2.0, -1.0, 1.0)))
+    )
 
 
-def ray_align_rotation(K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def ray_align_rotation(
+    K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray, size: tuple[int, int]
+) -> np.ndarray:
     """Rotation carrying VGGT's pixel rays onto the calibrated ones.
 
     A wrong principal point tilts every ray, which then shows up as a "rotation
@@ -170,7 +180,9 @@ def ray_align_rotation(K_v: np.ndarray, K_c: np.ndarray, dist_c: np.ndarray, siz
     """
     w, h = size
     lo, hi = (1 - CENTRAL_FRAC) / 2, (1 + CENTRAL_FRAC) / 2
-    uu, vv = np.meshgrid(np.linspace(lo * w, hi * w, RAY_GRID), np.linspace(lo * h, hi * h, RAY_GRID))
+    uu, vv = np.meshgrid(
+        np.linspace(lo * w, hi * w, RAY_GRID), np.linspace(lo * h, hi * h, RAY_GRID)
+    )
     px = np.stack([uu.ravel(), vv.ravel()], 1)
 
     d_v = (np.linalg.inv(K_v) @ np.c_[px, np.ones(len(px))].T).T
@@ -187,13 +199,19 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
     """VGGT cameras vs the calibrated ones. ``n_cams=2`` judges the stereo pair only."""
     v_extr = np.stack([v["extr"] for v in views])[:n_cams]
     c_extr = np.asarray(calib["extrinsics"], np.float64)[:n_cams]
-    K_c, dist_c = np.asarray(calib["K"], np.float64), np.asarray(calib["dist"], np.float64)
+    K_c, dist_c = (
+        np.asarray(calib["K"], np.float64),
+        np.asarray(calib["dist"], np.float64),
+    )
     v_c, c_c = centres(v_extr), centres(c_extr)
     v_base = float(np.linalg.norm(v_c[1] - v_c[0]))
     c_base = float(np.linalg.norm(c_c[1] - c_c[0]))
 
     # Rotation of every VGGT camera after its rays are matched to the calibrated ones.
-    align = [ray_align_rotation(views[k]["K_stored"], K_c[k], dist_c[k], views[k]["size"]) for k in range(n_cams)]
+    align = [
+        ray_align_rotation(views[k]["K_stored"], K_c[k], dist_c[k], views[k]["size"])
+        for k in range(n_cams)
+    ]
     v_rot = [v_extr[k][:3, :3] for k in range(n_cams)]
     a_rot = [align[k] @ v_rot[k] for k in range(n_cams)]
 
@@ -204,9 +222,19 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
         "baseline_scale_m_per_unit": c_base / v_base,
         "baseline_calibrated_m": c_base,
         "rot_error_deg": {
-            "raw": {"left_right": rot_error_deg(rel(v_rot, 1), rel([e[:3, :3] for e in c_extr], 1))},
-            "ray_aligned": {"left_right": rot_error_deg(rel(a_rot, 1), rel([e[:3, :3] for e in c_extr], 1))},
-            "ray_alignment_deg": {VIEW_NAMES[k]: rot_error_deg(align[k], np.eye(3)) for k in range(n_cams)},
+            "raw": {
+                "left_right": rot_error_deg(
+                    rel(v_rot, 1), rel([e[:3, :3] for e in c_extr], 1)
+                )
+            },
+            "ray_aligned": {
+                "left_right": rot_error_deg(
+                    rel(a_rot, 1), rel([e[:3, :3] for e in c_extr], 1)
+                )
+            },
+            "ray_alignment_deg": {
+                VIEW_NAMES[k]: rot_error_deg(align[k], np.eye(3)) for k in range(n_cams)
+            },
         },
         "intrinsics": {},
     }
@@ -215,17 +243,37 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
         w0, h0 = views[k]["size"]
         out["intrinsics"][VIEW_NAMES[k]] = {
             "stored_size_wh": [w0, h0],
-            "fx_px": {"vggt": Kv[0, 0], "calib": Kc[0, 0], "ratio": Kv[0, 0] / Kc[0, 0]},
-            "fy_px": {"vggt": Kv[1, 1], "calib": Kc[1, 1], "ratio": Kv[1, 1] / Kc[1, 1]},
-            "cx_px": {"vggt": Kv[0, 2], "calib": Kc[0, 2], "offset": Kc[0, 2] - Kv[0, 2]},
-            "cy_px": {"vggt": Kv[1, 2], "calib": Kc[1, 2], "offset": Kc[1, 2] - Kv[1, 2]},
+            "fx_px": {
+                "vggt": Kv[0, 0],
+                "calib": Kc[0, 0],
+                "ratio": Kv[0, 0] / Kc[0, 0],
+            },
+            "fy_px": {
+                "vggt": Kv[1, 1],
+                "calib": Kc[1, 1],
+                "ratio": Kv[1, 1] / Kc[1, 1],
+            },
+            "cx_px": {
+                "vggt": Kv[0, 2],
+                "calib": Kc[0, 2],
+                "offset": Kc[0, 2] - Kv[0, 2],
+            },
+            "cy_px": {
+                "vggt": Kv[1, 2],
+                "calib": Kc[1, 2],
+                "offset": Kc[1, 2] - Kv[1, 2],
+            },
         }
     if n_cams < 3:
         return out
 
     c_rot = [e[:3, :3] for e in c_extr]
-    out["rot_error_deg"]["raw"]["left_cam3"] = rot_error_deg(rel(v_rot, 2), rel(c_rot, 2))
-    out["rot_error_deg"]["ray_aligned"]["left_cam3"] = rot_error_deg(rel(a_rot, 2), rel(c_rot, 2))
+    out["rot_error_deg"]["raw"]["left_cam3"] = rot_error_deg(
+        rel(v_rot, 2), rel(c_rot, 2)
+    )
+    out["rot_error_deg"]["ray_aligned"]["left_cam3"] = rot_error_deg(
+        rel(a_rot, 2), rel(c_rot, 2)
+    )
 
     s, R, t = umeyama(v_c, c_c)
     resid = np.linalg.norm((s * (R @ v_c.T).T + t) - c_c, axis=1)
@@ -235,13 +283,21 @@ def compare(views: list[dict], calib: dict, n_cams: int) -> dict:
     out["umeyama_translation_mm"] = float(np.linalg.norm(t) * 1e3)
     out["baseline_vggt_scaled_m"] = v_base * s
     out["camera_distance_m"] = {
-        "calibrated": {"left_right": c_base, "left_cam3": float(np.linalg.norm(c_c[2] - c_c[0]))},
-        "vggt_scaled": {"left_right": v_base * s, "left_cam3": float(np.linalg.norm(v_c[2] - v_c[0]) * s)},
+        "calibrated": {
+            "left_right": c_base,
+            "left_cam3": float(np.linalg.norm(c_c[2] - c_c[0])),
+        },
+        "vggt_scaled": {
+            "left_right": v_base * s,
+            "left_cam3": float(np.linalg.norm(v_c[2] - v_c[0]) * s),
+        },
     }
     return out
 
 
-def direct_centre_error_mm(views: list[dict], calib: dict, scale: float, n_cams: int) -> dict:
+def direct_centre_error_mm(
+    views: list[dict], calib: dict, scale: float, n_cams: int
+) -> dict:
     """Saved metric VGGT centres vs calibrated ones — no fit, just the applied scale.
 
     This is the error the delivered ``scene.npz`` actually carries: the scene is
@@ -249,7 +305,10 @@ def direct_centre_error_mm(views: list[dict], calib: dict, scale: float, n_cams:
     """
     v_c = centres(np.stack([v["extr"] for v in views])[:n_cams]) * scale
     c_c = centres(np.asarray(calib["extrinsics"], np.float64)[:n_cams])
-    return {VIEW_NAMES[k]: float(np.linalg.norm(v_c[k] - c_c[k]) * 1e3) for k in range(n_cams)}
+    return {
+        VIEW_NAMES[k]: float(np.linalg.norm(v_c[k] - c_c[k]) * 1e3)
+        for k in range(n_cams)
+    }
 
 
 def cross_view_agreement(views: list[dict], pts: np.ndarray, vid: np.ndarray) -> dict:
@@ -295,7 +354,11 @@ def sibling_agreement(pts: np.ndarray, vid: np.ndarray, ref_scene: Path) -> dict
     z = np.load(ref_scene)
     ref = z["points"][z["view_id"] < 2].astype(np.float64)
     d, _ = cKDTree(ref).query(pts[vid < 2], k=1)
-    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3), "p90_mm": float(np.percentile(d, 90) * 1e3)}
+    return {
+        "n": int(len(d)),
+        "median_mm": float(np.median(d) * 1e3),
+        "p90_mm": float(np.percentile(d, 90) * 1e3),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -306,7 +369,15 @@ def sibling_agreement(pts: np.ndarray, vid: np.ndarray, ref_scene: Path) -> dict
 def write_ply(path: Path, pts: np.ndarray, cols: np.ndarray) -> None:
     """Binary little-endian PLY with xyz float32 + rgb uchar."""
     rec = np.empty(
-        len(pts), dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("red", "u1"), ("green", "u1"), ("blue", "u1")]
+        len(pts),
+        dtype=[
+            ("x", "<f4"),
+            ("y", "<f4"),
+            ("z", "<f4"),
+            ("red", "u1"),
+            ("green", "u1"),
+            ("blue", "u1"),
+        ],
     )
     rec["x"], rec["y"], rec["z"] = pts[:, 0], pts[:, 1], pts[:, 2]
     rec["red"], rec["green"], rec["blue"] = cols[:, 0], cols[:, 1], cols[:, 2]
@@ -322,9 +393,13 @@ def write_ply(path: Path, pts: np.ndarray, cols: np.ndarray) -> None:
         f.write(rec.tobytes())
 
 
-def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]]) -> None:
+def reconstruct(
+    scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]]
+) -> None:
     set_dir = scene / name
-    views = load_views(set_dir, vggt([set_dir / "frames" / f"{v}.png" for v in VIEW_NAMES]))
+    views = load_views(
+        set_dir, vggt([set_dir / "frames" / f"{v}.png" for v in VIEW_NAMES])
+    )
     (set_dir / "vggt").mkdir(exist_ok=True)
     for v in views:  # what clean_scene.py reads
         np.savez_compressed(
@@ -364,12 +439,17 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
     size = np.array([v["size"] for v in views], np.int32)
 
     if calib is not None:
-        cmp_["direct_centre_error_mm"] = direct_centre_error_mm(views, calib, scale, n_cams)
+        cmp_["direct_centre_error_mm"] = direct_centre_error_mm(
+            views, calib, scale, n_cams
+        )
         cmp_["intrinsics_source"] = str(calib.get("intrinsics_source", "unknown"))
     cmp_["cross_view_agreement"] = cross_view_agreement(views, pts, vid)
     ref_scene = scene / ref / "scene.npz" if ref else None
     if ref_scene is not None and ref_scene.exists():
-        cmp_["sibling_agreement"] = {"vs_set": ref, **sibling_agreement(pts, vid, ref_scene)}
+        cmp_["sibling_agreement"] = {
+            "vs_set": ref,
+            **sibling_agreement(pts, vid, ref_scene),
+        }
 
     np.savez(
         set_dir / "scene.npz",
@@ -391,8 +471,14 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
     cmp_["scale_m_per_unit"] = scale
     cmp_["scale_source"] = source
     cmp_["metric"] = calib is not None
-    cmp_["points_per_view"] = {n: int((vid == k).sum()) for k, n in enumerate(VIEW_NAMES)}
-    cmp_["bbox_m"] = {"min": lo.tolist(), "max": hi.tolist(), "extent": (hi - lo).tolist()}
+    cmp_["points_per_view"] = {
+        n: int((vid == k).sum()) for k, n in enumerate(VIEW_NAMES)
+    }
+    cmp_["bbox_m"] = {
+        "min": lo.tolist(),
+        "max": hi.tolist(),
+        "extent": (hi - lo).tolist(),
+    }
     (set_dir / "comparison.json").write_text(json.dumps(cmp_, indent=2, default=float))
 
     print(f"\n=== {name} -> {set_dir}")
@@ -401,8 +487,15 @@ def reconstruct(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, n
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
-    ap.add_argument("--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to process")
+    ap.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the ground truth's root: <save-dir>/scene/<set>/",
+    )
+    ap.add_argument(
+        "--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to process"
+    )
     args = ap.parse_args()
     vggt = vggt_model()
     for name in args.sets:

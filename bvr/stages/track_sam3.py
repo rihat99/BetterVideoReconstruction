@@ -39,10 +39,19 @@ from bvr import files, paths, run
 log = logging.getLogger(__name__)
 
 #: Every key a prompt entry may hold; another is a misspelling, which would otherwise be ignored.
-_PROMPT_KEYS = set("label text confidence top_k min_area_frac select_bbox iou_thresh bbox mask points".split())
+_PROMPT_KEYS = set(
+    "label text confidence top_k min_area_frac select_bbox iou_thresh bbox mask points".split()
+)
 
 # Overlay colours (BGR), one per object, cycled.
-_PALETTE = ((230, 200, 60), (60, 80, 230), (90, 200, 100), (200, 100, 230), (60, 200, 230), (230, 130, 60))
+_PALETTE = (
+    (230, 200, 60),
+    (60, 80, 230),
+    (90, 200, 100),
+    (200, 100, 230),
+    (60, 200, 230),
+    (230, 130, 60),
+)
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
@@ -54,19 +63,27 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     settings = stage.config["sam3"]
     prompts = _prompts(settings)
     device = str(stage.device)
-    video_model = build_sam3_video_model(checkpoint_path=settings["checkpoint"] or None, device=device)
+    video_model = build_sam3_video_model(
+        checkpoint_path=settings["checkpoint"] or None, device=device
+    )
     video_model.tracker.backbone = video_model.detector.backbone
     tracker = video_model.tracker
     # The tracker entered a process-wide bf16 autocast when it was built, so grounding runs in bf16 too.
-    image_model = build_sam3_image_model(checkpoint_path=settings["checkpoint"] or None, device=device)
-    grounding = Sam3Processor(image_model, device=device, confidence_threshold=settings["confidence"])
+    image_model = build_sam3_image_model(
+        checkpoint_path=settings["checkpoint"] or None, device=device
+    )
+    grounding = Sam3Processor(
+        image_model, device=device, confidence_threshold=settings["confidence"]
+    )
 
     def process(clip: paths.Clip) -> None:
         with tempfile.TemporaryDirectory(prefix="sam3_") as scratch:
             frame_paths = files.extract_frames(clip.video, Path(scratch) / "frames")
             first = np.asarray(Image.open(frame_paths[0]).convert("RGB"))
             height, width = first.shape[:2]
-            seeds, labels = _seeds(grounding, settings, prompts, frame_paths[0], (height, width))
+            seeds, labels = _seeds(
+                grounding, settings, prompts, frame_paths[0], (height, width)
+            )
             log.info("%d object(s) on frame 0: %s", len(seeds), ", ".join(labels))
             with files.staged_directory(clip.path(paths.SAM3)) as out:
                 boxes = _track(
@@ -77,7 +94,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     out,
                     labels,
                     overlay_fps=(
-                        float(settings["fps"] or files.frame_rate(clip.video)) if settings["overlay"] else None
+                        float(settings["fps"] or files.frame_rate(clip.video))
+                        if settings["overlay"]
+                        else None
                     ),
                 )
                 files.save_npz(
@@ -92,7 +111,13 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     video_height=np.int32(height),
                     video_width=np.int32(width),
                 )
-        log.info("%d object(s) x %d frame(s), %dx%d", len(seeds), len(frame_paths), width, height)
+        log.info(
+            "%d object(s) x %d frame(s), %dx%d",
+            len(seeds),
+            len(frame_paths),
+            width,
+            height,
+        )
 
     return process
 
@@ -103,7 +128,9 @@ def _prompts(settings: dict) -> list[dict]:
         return [{"text": settings["text"]}]
     prompts = json.loads(Path(settings["prompts"]).read_text())
     for entry in prompts:
-        unknown = sorted(set(entry) - _PROMPT_KEYS) + sorted(set(entry.get("points", {})) - {"positive", "negative"})
+        unknown = sorted(set(entry) - _PROMPT_KEYS) + sorted(
+            set(entry.get("points", {})) - {"positive", "negative"}
+        )
         if unknown:
             raise ValueError(
                 f"unknown key(s) {', '.join(unknown)} in the prompt entry {entry} of {settings['prompts']}"
@@ -128,11 +155,30 @@ def _seeds(
         min_area_frac = entry.get("min_area_frac", settings["min_area_frac"])
         if "select_bbox" in entry:
             box = [float(v) for v in entry["select_bbox"]]
-            masks, _ = _ground_text(grounding, image, entry.get("text", "person"), confidence, 0, min_area_frac)
+            masks, _ = _ground_text(
+                grounding,
+                image,
+                entry.get("text", "person"),
+                confidence,
+                0,
+                min_area_frac,
+            )
             ious = [_box_iou(_mask_box(mask), box) for mask in masks]
-            mask = masks[int(np.argmax(ious))] if ious and max(ious) >= entry.get("iou_thresh", 0.2) else None
-            if mask is None:  # nothing matched, e.g. a fade-in frame: ground the box, else seed it raw
-                mask = _ground_box(grounding, image, label or entry.get("text", "person"), box, confidence)
+            mask = (
+                masks[int(np.argmax(ious))]
+                if ious and max(ious) >= entry.get("iou_thresh", 0.2)
+                else None
+            )
+            if (
+                mask is None
+            ):  # nothing matched, e.g. a fade-in frame: ground the box, else seed it raw
+                mask = _ground_box(
+                    grounding,
+                    image,
+                    label or entry.get("text", "person"),
+                    box,
+                    confidence,
+                )
                 log.info(
                     "select_bbox %s matched no detection; seeding %s",
                     box,
@@ -142,7 +188,12 @@ def _seeds(
             labels.append(label or "person")
         elif "text" in entry:
             masks, phrases = _ground_text(
-                grounding, image, entry["text"], confidence, entry.get("top_k", settings["top_k"]), min_area_frac
+                grounding,
+                image,
+                entry["text"],
+                confidence,
+                entry.get("top_k", settings["top_k"]),
+                min_area_frac,
             )
             if not masks:
                 raise RuntimeError(
@@ -153,11 +204,20 @@ def _seeds(
             labels += [label or phrase for phrase in phrases]
         elif "bbox" in entry:
             box = [float(v) for v in entry["bbox"]]
-            mask = _ground_box(grounding, image, label, box, confidence) if label else None
+            mask = (
+                _ground_box(grounding, image, label, box, confidence) if label else None
+            )
             seeds.append(("mask", mask) if mask is not None else ("bbox", tuple(box)))
             labels.append(label or "bbox-object")
         elif "mask" in entry:
-            mask = np.asarray(Image.open(entry["mask"]).convert("L").resize(size[::-1], Image.NEAREST)) > 127
+            mask = (
+                np.asarray(
+                    Image.open(entry["mask"])
+                    .convert("L")
+                    .resize(size[::-1], Image.NEAREST)
+                )
+                > 127
+            )
             seeds.append(("mask", mask))
             labels.append(label or "mask-object")
         elif "points" in entry:
@@ -168,12 +228,19 @@ def _seeds(
             seeds.append(("points", (positive, negative)))
             labels.append(label or "point-object")
         else:
-            raise ValueError(f"a prompt entry needs text, bbox, select_bbox, mask or points: {entry}")
+            raise ValueError(
+                f"a prompt entry needs text, bbox, select_bbox, mask or points: {entry}"
+            )
     return seeds, labels
 
 
 def _ground_text(
-    grounding, image: Image.Image, text: str, confidence: float, top_k: int, min_area_frac: float
+    grounding,
+    image: Image.Image,
+    text: str,
+    confidence: float,
+    top_k: int,
+    min_area_frac: float,
 ) -> tuple[list[np.ndarray], list[str]]:
     """Masks of every detection of each comma-separated phrase, largest first, and their phrases.
 
@@ -199,7 +266,9 @@ def _ground_text(
     return (masks[:top_k], phrases[:top_k]) if top_k > 0 else (masks, phrases)
 
 
-def _ground_box(grounding, image: Image.Image, label: str, box: list[float], confidence: float) -> np.ndarray | None:
+def _ground_box(
+    grounding, image: Image.Image, label: str, box: list[float], confidence: float
+) -> np.ndarray | None:
     """The union of the detections of ``label`` that overlap ``box``, or ``None`` if there is none.
 
     The text gives the category: a box alone has no prior and bleeds into neighbouring regions of
@@ -212,7 +281,12 @@ def _ground_box(grounding, image: Image.Image, label: str, box: list[float], con
     state = grounding.set_text_prompt(label, state)
     x1, y1, x2, y2 = box
     state = grounding.add_geometric_prompt(
-        [(x1 + x2) / 2 / width, (y1 + y2) / 2 / height, max(1e-6, (x2 - x1) / width), max(1e-6, (y2 - y1) / height)],
+        [
+            (x1 + x2) / 2 / width,
+            (y1 + y2) / 2 / height,
+            max(1e-6, (x2 - x1) / width),
+            max(1e-6, (y2 - y1) / height),
+        ],
         True,
         state,
     )
@@ -220,8 +294,14 @@ def _ground_box(grounding, image: Image.Image, label: str, box: list[float], con
     if found is None or len(found) == 0:
         return None
     inside = np.zeros((height, width), dtype=bool)
-    inside[max(0, round(y1)) : max(0, round(y2)), max(0, round(x1)) : max(0, round(x2))] = True
-    overlapping = [mask for mask in found.squeeze(1).to(torch.bool).cpu().numpy() if (mask & inside).any()]
+    inside[
+        max(0, round(y1)) : max(0, round(y2)), max(0, round(x1)) : max(0, round(x2))
+    ] = True
+    overlapping = [
+        mask
+        for mask in found.squeeze(1).to(torch.bool).cpu().numpy()
+        if (mask & inside).any()
+    ]
     return np.logical_or.reduce(overlapping) if overlapping else None
 
 
@@ -247,7 +327,9 @@ def _track(
         (out / f"{k:02d}").mkdir()
     writer = None
     if overlay_fps is not None:
-        writer = files.video_writer(out / "mask_overlay.mp4", overlay_fps, (width, height))
+        writer = files.video_writer(
+            out / "mask_overlay.mp4", overlay_fps, (width, height)
+        )
     start = 0
     with tempfile.TemporaryDirectory(prefix="sam3_part_") as scratch:
         while True:
@@ -256,7 +338,9 @@ def _track(
             part.mkdir()
             for local, frame in enumerate(frame_paths[start:end]):
                 (part / f"{local}.jpg").symlink_to(frame.resolve())
-            masks = _propagate(tracker, part, seeds, (height, width))  # (P, end - start, H, W)
+            masks = _propagate(
+                tracker, part, seeds, (height, width)
+            )  # (P, end - start, H, W)
             for local in range(1 if start else 0, end - start):
                 frame = start + local
                 for k in range(len(seeds)):
@@ -268,7 +352,9 @@ def _track(
                     boxes[k, frame] = _mask_box(masks[k, local])
                 if writer is not None:
                     image = cv2.imread(str(frame_paths[frame]))
-                    writer.write(_overlay(image, masks[:, local], boxes[:, frame], labels))
+                    writer.write(
+                        _overlay(image, masks[:, local], boxes[:, frame], labels)
+                    )
             if end == count:
                 break
             seeds = [("mask", masks[k, -1]) for k in range(len(seeds))]
@@ -278,14 +364,19 @@ def _track(
     return boxes
 
 
-def _propagate(tracker, folder: Path, seeds: list[tuple[str, object]], size: tuple[int, int]) -> np.ndarray:
+def _propagate(
+    tracker, folder: Path, seeds: list[tuple[str, object]], size: tuple[int, int]
+) -> np.ndarray:
     """Masks ``(P, L, H, W)`` of every seeded object on the ``L`` frames of ``folder``."""
     height, width = size
     state = tracker.init_state(video_path=str(folder))
     for object_id, (kind, payload) in enumerate(seeds, start=1):
         if kind == "mask":
             tracker.add_new_mask(
-                state, frame_idx=0, obj_id=object_id, mask=torch.as_tensor(payload, dtype=torch.float32)
+                state,
+                frame_idx=0,
+                obj_id=object_id,
+                mask=torch.as_tensor(payload, dtype=torch.float32),
             )
         elif kind == "bbox":
             x1, y1, x2, y2 = payload
@@ -302,12 +393,20 @@ def _propagate(tracker, folder: Path, seeds: list[tuple[str, object]], size: tup
                 state,
                 frame_idx=0,
                 obj_id=object_id,
-                points=torch.tensor(positive + negative, dtype=torch.float32).reshape(-1, 2),
-                labels=torch.tensor([1] * len(positive) + [0] * len(negative), dtype=torch.int32),
+                points=torch.tensor(positive + negative, dtype=torch.float32).reshape(
+                    -1, 2
+                ),
+                labels=torch.tensor(
+                    [1] * len(positive) + [0] * len(negative), dtype=torch.int32
+                ),
             )
     masks = np.zeros((len(seeds), state["num_frames"], height, width), dtype=bool)
     for frame, _, _, logits, _ in tracker.propagate_in_video(
-        state, start_frame_idx=0, reverse=False, max_frame_num_to_track=state["num_frames"], propagate_preflight=True
+        state,
+        start_frame_idx=0,
+        reverse=False,
+        max_frame_num_to_track=state["num_frames"],
+        propagate_preflight=True,
     ):
         masks[:, frame] = (logits[:, 0] > 0).cpu().numpy()
     return masks
@@ -323,12 +422,16 @@ def _mask_box(mask: np.ndarray) -> np.ndarray:
 
 def _box_iou(a, b) -> float:
     """Intersection over union of two xyxy boxes; 0 when they do not overlap."""
-    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(
+        0.0, min(a[3], b[3]) - max(a[1], b[1])
+    )
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return float(inter / union) if inter > 0 and union > 0 else 0.0
 
 
-def _overlay(frame: np.ndarray, masks: np.ndarray, boxes: np.ndarray, labels: list[str]) -> np.ndarray:
+def _overlay(
+    frame: np.ndarray, masks: np.ndarray, boxes: np.ndarray, labels: list[str]
+) -> np.ndarray:
     """Each object's mask, outline, box and label drawn over a BGR frame."""
     for k, (mask, box, label) in enumerate(zip(masks, boxes, labels)):
         colour = _PALETTE[k % len(_PALETTE)]
@@ -336,16 +439,35 @@ def _overlay(frame: np.ndarray, masks: np.ndarray, boxes: np.ndarray, labels: li
             fill = np.zeros_like(frame)
             fill[mask] = colour
             frame = cv2.addWeighted(frame, 1.0, fill, 0.4, 0)
-            contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            contours, _ = cv2.findContours(
+                mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+            )
             cv2.drawContours(frame, contours, -1, (255, 255, 255), 4, cv2.LINE_AA)
             cv2.drawContours(frame, contours, -1, colour, 2, cv2.LINE_AA)
         x1, y1, x2, y2 = (int(v) for v in box)
         if x2 > x1 and y2 > y1:
             cv2.rectangle(frame, (x1, y1), (x2, y2), colour, 1, cv2.LINE_AA)
-            (text_width, text_height), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+            (text_width, text_height), _ = cv2.getTextSize(
+                label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1
+            )
             top = max(0, y1 - text_height - 12)
-            cv2.rectangle(frame, (x1, top), (min(frame.shape[1], x1 + text_width + 12), y1), colour, -1)
-            cv2.putText(frame, label, (x1 + 6, y1 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (20, 20, 20), 1, cv2.LINE_AA)
+            cv2.rectangle(
+                frame,
+                (x1, top),
+                (min(frame.shape[1], x1 + text_width + 12), y1),
+                colour,
+                -1,
+            )
+            cv2.putText(
+                frame,
+                label,
+                (x1 + 6, y1 - 6),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (20, 20, 20),
+                1,
+                cv2.LINE_AA,
+            )
     return frame
 
 

@@ -88,7 +88,9 @@ PLANE_TRIALS = 2000
 
 def load_calibration(scene: Path, name: str) -> dict:
     """Calibrated cameras of a set; 16b / 16c keep only the front pair."""
-    z = np.load(scene / CALIB_REF.get(name, name) / "calibration.npz", allow_pickle=True)
+    z = np.load(
+        scene / CALIB_REF.get(name, name) / "calibration.npz", allow_pickle=True
+    )
     n = 2 if name in CALIB_REF else 3
     return {
         "K": np.asarray(z["K"], np.float64)[:n],
@@ -116,7 +118,9 @@ def undistorted_frames(set_dir: Path, calib: dict, work: Path) -> list[Path]:
     return frames
 
 
-def grid_K(K: np.ndarray, shape: tuple[int, int], size_wh: tuple[int, int]) -> np.ndarray:
+def grid_K(
+    K: np.ndarray, shape: tuple[int, int], size_wh: tuple[int, int]
+) -> np.ndarray:
     """The calibrated K rewritten in the pixels of VGGT's (smaller) depth grid."""
     th, tw = shape
     w0, h0 = size_wh
@@ -130,7 +134,9 @@ def grid_K(K: np.ndarray, shape: tuple[int, int], size_wh: tuple[int, int]) -> n
     )
 
 
-def load_views(frames: list[Path], prediction: dict[str, np.ndarray], calib: dict) -> list[dict]:
+def load_views(
+    frames: list[Path], prediction: dict[str, np.ndarray], calib: dict
+) -> list[dict]:
     """Per view: the undistorted frame, VGGT's depth + confidence on their own grid."""
     views = []
     for k in range(calib["n_views"]):
@@ -166,7 +172,9 @@ def sample_depth(view: dict, px: np.ndarray) -> np.ndarray:
     w0, h0 = view["size"]
     u = ((px[:, 0] + 0.5) * tw / w0 - 0.5).astype(np.float32).reshape(-1, 1)
     v = ((px[:, 1] + 0.5) * th / h0 - 0.5).astype(np.float32).reshape(-1, 1)
-    return cv2.remap(view["depth"].astype(np.float32), u, v, cv2.INTER_LINEAR, borderValue=0).ravel()
+    return cv2.remap(
+        view["depth"].astype(np.float32), u, v, cv2.INTER_LINEAR, borderValue=0
+    ).ravel()
 
 
 def triangulated_points(a: dict, b: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -175,8 +183,12 @@ def triangulated_points(a: dict, b: dict) -> tuple[np.ndarray, np.ndarray, np.nd
     the metric world point. These are the only metric measurements in this script.
     """
     sift = cv2.SIFT_create(contrastThreshold=SIFT_CONTRAST)
-    kp_a, de_a = sift.detectAndCompute(cv2.cvtColor(a["image"], cv2.COLOR_BGR2GRAY), None)
-    kp_b, de_b = sift.detectAndCompute(cv2.cvtColor(b["image"], cv2.COLOR_BGR2GRAY), None)
+    kp_a, de_a = sift.detectAndCompute(
+        cv2.cvtColor(a["image"], cv2.COLOR_BGR2GRAY), None
+    )
+    kp_b, de_b = sift.detectAndCompute(
+        cv2.cvtColor(b["image"], cv2.COLOR_BGR2GRAY), None
+    )
     matches = cv2.BFMatcher().knnMatch(de_a, de_b, k=2)
     good = [m for m, second in matches if m.distance < RATIO * second.distance]
     px_a = np.array([kp_a[m.queryIdx].pt for m in good], np.float64)
@@ -195,7 +207,9 @@ def triangulated_points(a: dict, b: dict) -> tuple[np.ndarray, np.ndarray, np.nd
 
     P_a = np.ascontiguousarray(a["K"] @ a["extr"][:3])
     P_b = np.ascontiguousarray(b["K"] @ b["extr"][:3])
-    hom = cv2.triangulatePoints(P_a, P_b, np.ascontiguousarray(px_a.T), np.ascontiguousarray(px_b.T))
+    hom = cv2.triangulatePoints(
+        P_a, P_b, np.ascontiguousarray(px_a.T), np.ascontiguousarray(px_b.T)
+    )
     world = (hom[:3] / hom[3]).T
     z_a = (world @ a["extr"][:3, :3].T + a["extr"][:3, 3])[:, 2]
     z_b = (world @ b["extr"][:3, :3].T + b["extr"][:3, 3])[:, 2]
@@ -234,7 +248,9 @@ def scale_from_cloud(points: np.ndarray, view: dict) -> dict:
     nearest = np.full(th * tw, np.inf)
     np.minimum.at(nearest, flat, cam[inside][:, 2])
     hits = np.bincount(flat, minlength=th * tw)
-    good = (np.isfinite(nearest) & (hits >= MIN_HITS)).reshape(th, tw) & depth_mask(view)
+    good = (np.isfinite(nearest) & (hits >= MIN_HITS)).reshape(th, tw) & depth_mask(
+        view
+    )
     out = robust_scale(nearest.reshape(th, tw)[good], view["depth"][good])
     out["source"] = "front-pair cloud rendered into the view"
     return out
@@ -256,7 +272,9 @@ def view_scales(views: list[dict]) -> tuple[np.ndarray, dict, np.ndarray]:
         z_true = (anchors @ view["extr"][:3, :3].T + view["extr"][:3, 3])[:, 2]
         fit = robust_scale(z_true, sample_depth(view, px))
         fit["source"] = "SIFT points triangulated through the calibrated front pair"
-        assert fit["n_inlier"] >= MIN_ANCHORS, f"{view['name']}: only {fit['n_inlier']} anchors"
+        assert fit["n_inlier"] >= MIN_ANCHORS, (
+            f"{view['name']}: only {fit['n_inlier']} anchors"
+        )
         report[view["name"]] = fit
         scales.append(fit["scale"])
     if len(views) > SIDE_VIEW:
@@ -304,7 +322,9 @@ def clean(cloud: dict, calib: dict) -> np.ndarray:
     """The last two ``clean_scene`` passes: cam_3 where the front pair already looks, and strays."""
     keep = np.ones(len(cloud["points"]), bool)
     if calib["n_views"] > SIDE_VIEW:
-        keep &= ~((cloud["view_id"] == SIDE_VIEW) & inside_front_view(calib, cloud["points"]))
+        keep &= ~(
+            (cloud["view_id"] == SIDE_VIEW) & inside_front_view(calib, cloud["points"])
+        )
     far = np.zeros(len(keep), bool)
     far[keep] = isolated(cloud["points"][keep])
     return keep & ~far
@@ -315,7 +335,9 @@ def clean(cloud: dict, calib: dict) -> np.ndarray:
 # --------------------------------------------------------------------------- #
 
 
-def render_overlay(points: np.ndarray, image: np.ndarray, K: np.ndarray, extr: np.ndarray, path: Path) -> None:
+def render_overlay(
+    points: np.ndarray, image: np.ndarray, K: np.ndarray, extr: np.ndarray, path: Path
+) -> None:
     """Half-transparent depth-coloured splat of the cloud over the undistorted frame.
 
     The caller leaves out the points this very camera contributed — those land on
@@ -336,7 +358,9 @@ def render_overlay(points: np.ndarray, image: np.ndarray, K: np.ndarray, extr: n
     drawn = np.isfinite(zbuf)
     lo, hi = np.percentile(zbuf[drawn], [2, 98])
     shade = np.clip((zbuf - lo) / max(hi - lo, 1e-6), 0, 1)
-    colour = cv2.applyColorMap((255 * (1 - shade)).astype(np.uint8).reshape(h, w), cv2.COLORMAP_TURBO)
+    colour = cv2.applyColorMap(
+        (255 * (1 - shade)).astype(np.uint8).reshape(h, w), cv2.COLORMAP_TURBO
+    )
     out = image.copy()
     drawn = drawn.reshape(h, w)
     out[drawn] = (0.5 * image[drawn] + 0.5 * colour[drawn]).astype(np.uint8)
@@ -359,7 +383,9 @@ def cross_view(points: np.ndarray, view_id: np.ndarray, calib: dict) -> dict:
             front = cam[:, 2] > 1e-3
             uv = cam[front] @ K.T
             uv = uv[:, :2] / uv[:, 2:]
-            seen = src[front][(uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)]
+            seen = src[front][
+                (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
+            ]
             if len(seen) < 100:
                 continue
             d, _ = trees[j].query(seen, k=1, workers=-1)
@@ -382,7 +408,9 @@ def wall_plane(points: np.ndarray, calib: dict, gravity: np.ndarray) -> dict:
     offset = np.sum(normal * tri[:, 0], 1)
     eye = centres(calib["extrinsics"])[0]
     axis = calib["extrinsics"][0][:3, :3][2]  # cam_left's viewing direction
-    flip = np.sign(np.sum(normal * (eye - tri[:, 0]), 1))  # point the normal at cam_left
+    flip = np.sign(
+        np.sum(normal * (eye - tri[:, 0]), 1)
+    )  # point the normal at cam_left
     normal, offset = normal * flip[:, None], offset * flip
     reach = normal @ eye - offset  # how far cam_left is from the plane
     usable = (np.abs(normal @ axis) > 0.6) & (reach > 1.5) & (reach < 6.0)
@@ -397,8 +425,13 @@ def wall_plane(points: np.ndarray, calib: dict, gravity: np.ndarray) -> dict:
         "n_inliers": int(inlier.sum()),
         "inlier_fraction": float(inlier.mean()),
         "normal": n.tolist(),
-        "overhang_deg": float(90.0 - np.degrees(np.arccos(np.clip(abs(n @ gravity), -1, 1)))),
-        "camera_distance_m": {VIEW_NAMES[k]: float(n @ (c - mean)) for k, c in enumerate(centres(calib["extrinsics"]))},
+        "overhang_deg": float(
+            90.0 - np.degrees(np.arccos(np.clip(abs(n @ gravity), -1, 1)))
+        ),
+        "camera_distance_m": {
+            VIEW_NAMES[k]: float(n @ (c - mean))
+            for k, c in enumerate(centres(calib["extrinsics"]))
+        },
     }
 
 
@@ -406,7 +439,9 @@ def old_before_cleaning(set_dir: Path) -> tuple[np.ndarray, np.ndarray]:
     """The old cloud with only its per-pixel masks applied, so it compares like for like."""
     scene = np.load(set_dir / "scene.npz")
     keep = pixel_masks(set_dir, scene)
-    return np.asarray(scene["points"], np.float64)[keep], np.asarray(scene["view_id"])[keep]
+    return np.asarray(scene["points"], np.float64)[keep], np.asarray(scene["view_id"])[
+        keep
+    ]
 
 
 def displacement(new: np.ndarray, old: np.ndarray) -> dict:
@@ -423,11 +458,21 @@ def displacement(new: np.ndarray, old: np.ndarray) -> dict:
 def anchor_distance(points: np.ndarray, anchors: np.ndarray) -> dict:
     """Distance from each metric anchor point to the nearest point of a cloud."""
     d, _ = cKDTree(points).query(anchors, k=1, workers=-1)
-    return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3), "p90_mm": float(np.percentile(d, 90) * 1e3)}
+    return {
+        "n": int(len(d)),
+        "median_mm": float(np.median(d) * 1e3),
+        "p90_mm": float(np.percentile(d, 90) * 1e3),
+    }
 
 
 def checks(
-    set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.ndarray, anchors: np.ndarray, gravity_clip: str
+    set_dir: Path,
+    views: list[dict],
+    calib: dict,
+    raw: dict,
+    keep: np.ndarray,
+    anchors: np.ndarray,
+    gravity_clip: str,
 ) -> dict:
     """Overlays + the numbers, new cloud against the old one, both through the calibrated cameras."""
     out_dir = set_dir / "check_calib"
@@ -436,11 +481,23 @@ def checks(
     old = np.load(set_dir / "scene_clean.npz")
     old_pts, old_vid = np.asarray(old["points"], np.float64), np.asarray(old["view_id"])
     for k, view in enumerate(views):
-        render_overlay(new_pts[new_vid != k], view["image"], view["K"], view["extr"], out_dir / f"{view['name']}.png")
         render_overlay(
-            old_pts[old_vid != k], view["image"], view["K"], view["extr"], out_dir / f"{view['name']}_old.png"
+            new_pts[new_vid != k],
+            view["image"],
+            view["K"],
+            view["extr"],
+            out_dir / f"{view['name']}.png",
         )
-    gravity = np.load(SINGLE_OUT / gravity_clip / "geocalib" / "gravity.npz")["gravity_world"]
+        render_overlay(
+            old_pts[old_vid != k],
+            view["image"],
+            view["K"],
+            view["extr"],
+            out_dir / f"{view['name']}_old.png",
+        )
+    gravity = np.load(SINGLE_OUT / gravity_clip / "geocalib" / "gravity.npz")[
+        "gravity_world"
+    ]
     old_raw_pts, old_raw_vid = old_before_cleaning(set_dir)
     return {
         "anchor_distance_new": anchor_distance(new_pts, anchors),
@@ -457,7 +514,12 @@ def checks(
 # --------------------------------------------------------------------------- #
 
 
-def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]], gravity_clip: str) -> None:
+def rebuild(
+    scene: Path,
+    name: str,
+    vggt: Callable[[list[Path]], dict[str, np.ndarray]],
+    gravity_clip: str,
+) -> None:
     calib = load_calibration(scene, name)
     set_dir = scene / name
     with tempfile.TemporaryDirectory(prefix="rebuild_scene_") as work:
@@ -490,18 +552,30 @@ def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.nd
         "views": VIEW_NAMES[: calib["n_views"]],
         "depth_scale": scale_report,
         "points": {"before_cleaning": int(len(keep)), "kept": int(keep.sum())},
-        "points_per_view": {VIEW_NAMES[k]: int((raw["view_id"][keep] == k).sum()) for k in range(calib["n_views"])},
+        "points_per_view": {
+            VIEW_NAMES[k]: int((raw["view_id"][keep] == k).sum())
+            for k in range(calib["n_views"])
+        },
         **checks(set_dir, views, calib, raw, keep, anchors, gravity_clip),
     }
-    (set_dir / "check_calib" / "report.json").write_text(json.dumps(report, indent=2, default=float))
+    (set_dir / "check_calib" / "report.json").write_text(
+        json.dumps(report, indent=2, default=float)
+    )
     print(f"\n=== {name} -> {set_dir / 'scene_calib.npz'}")
     print(json.dumps(report, indent=2, default=float))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
-    ap.add_argument("--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to rebuild")
+    ap.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the ground truth's root: <save-dir>/scene/<set>/",
+    )
+    ap.add_argument(
+        "--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to rebuild"
+    )
     ap.add_argument(
         "--gravity-clips",
         nargs="+",

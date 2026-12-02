@@ -33,11 +33,17 @@ CAMS = ["cam_left", "cam_right", "cam_3"]
 
 # set -> (calibration folder or None, recordings using this cam_3 pose)
 SETS: dict[str, dict] = {
-    "00": {"calibration": "calibration_00", "recordings": ["a_00_01", "a_00_02", "b_00_01", "b_00_02"]},
+    "00": {
+        "calibration": "calibration_00",
+        "recordings": ["a_00_01", "a_00_02", "b_00_01", "b_00_02"],
+    },
     "16": {"calibration": "calibration_16", "recordings": ["a_16_01", "b_16_01"]},
     "16b": {"calibration": None, "recordings": ["a_16_02", "a_16_03", "b_16_02"]},
     "16c": {"calibration": None, "recordings": ["b_16_03"]},
-    "32": {"calibration": "calibration_32", "recordings": ["a_32_01", "a_32_02", "b_32_01", "b_32_02"]},
+    "32": {
+        "calibration": "calibration_32",
+        "recordings": ["a_32_01", "a_32_02", "b_32_01", "b_32_02"],
+    },
 }
 FRAME = 0
 
@@ -58,7 +64,12 @@ def upright(cam: str, frame: cv2.typing.MatLike) -> cv2.typing.MatLike:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
+    ap.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the ground truth's root: <save-dir>/scene/<set>/",
+    )
     ap.add_argument(
         "--frames",
         nargs="+",
@@ -70,15 +81,22 @@ def main() -> None:
     expected = [f"{name}:{cam}" for name in SETS for cam in CAMS]
     chosen = dict(item.partition("=")[::2] for item in args.frames)
     if missing := [key for key in expected if not chosen.get(key)]:
-        ap.error(f"--frames lacks {', '.join(missing)}: one SET:CAMERA=RECORDING for every set and camera")
+        ap.error(
+            f"--frames lacks {', '.join(missing)}: one SET:CAMERA=RECORDING for every set and camera"
+        )
     if unknown := sorted(set(chosen) - set(expected)):
-        ap.error(f"--frames names {', '.join(unknown)}; the sets are {', '.join(SETS)}, the cameras {', '.join(CAMS)}")
+        ap.error(
+            f"--frames names {', '.join(unknown)}; the sets are {', '.join(SETS)}, the cameras {', '.join(CAMS)}"
+        )
     for name, spec in SETS.items():
         out = args.save_dir / "scene" / name / "frames"
         out.mkdir(parents=True, exist_ok=True)
         source = {cam: chosen[f"{name}:{cam}"] for cam in CAMS}
         for cam, rec in source.items():
-            cv2.imwrite(str(out / f"{cam}.png"), upright(cam, read_frame(ORIG / rec / f"{cam}.mkv", FRAME)))
+            cv2.imwrite(
+                str(out / f"{cam}.png"),
+                upright(cam, read_frame(ORIG / rec / f"{cam}.mkv", FRAME)),
+            )
         meta = {
             "frame_index": FRAME,
             "source_recording": source,

@@ -12,7 +12,9 @@ def test_camera_flag_needs_both_witnesses() -> None:
     a hallucinated dolly (big ratio AND inexplicable residual — 1FGkg) is flagged."""
     assert quality_flag(0.71, 1.0, 0.7, **_KNOBS) == ""
     assert quality_flag(0.68, 2.8, 0.7, **_KNOBS) == "camera"
-    assert quality_flag(0.1, 7.7, 0.7, **_KNOBS) == "", "residual alone is not a camera flag"
+    assert quality_flag(0.1, 7.7, 0.7, **_KNOBS) == "", (
+        "residual alone is not a camera flag"
+    )
 
 
 def test_depth_flag_and_combination() -> None:

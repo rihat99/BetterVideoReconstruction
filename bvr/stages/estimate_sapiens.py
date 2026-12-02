@@ -55,8 +55,16 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     from sapiens.registry import MODELS
 
     settings = stage.config["sapiens"]
-    local = Path(settings["checkpoint_root"]) / "pose" / _WEIGHTS[1] if settings["checkpoint_root"] else None
-    weights = str(local) if local is not None and local.is_file() else hf_hub_download(*_WEIGHTS)
+    local = (
+        Path(settings["checkpoint_root"]) / "pose" / _WEIGHTS[1]
+        if settings["checkpoint_root"]
+        else None
+    )
+    weights = (
+        str(local)
+        if local is not None and local.is_file()
+        else hf_hub_download(*_WEIGHTS)
+    )
     with contextlib.chdir(_POSE_FOLDER):
         # What sapiens.pose.models.init_model does, except that the model is built on the meta device: its random
         # initialisation of the 5B weights took 50 s, only to be overwritten by the checkpoint.
@@ -65,26 +73,40 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         with torch.device("meta"):
             model = MODELS.build(config.model)
         model.load_state_dict(load_file(weights), assign=True)
-        model.cfg, model.data_preprocessor = config, MODELS.build(config.data_preprocessor)
+        model.cfg, model.data_preprocessor = (
+            config,
+            MODELS.build(config.data_preprocessor),
+        )
         model.pipeline = Compose(config.test_pipeline)
         metainfo = parse_pose_metainfo(dict(from_file="configs/_base_/keypoints308.py"))
     codec = dict(model.cfg.codec)
     if codec.pop("type") != "UDPHeatmap":
-        raise NotImplementedError(f"Sapiens2 pose codec {model.cfg.codec['type']} is not UDPHeatmap")
+        raise NotImplementedError(
+            f"Sapiens2 pose codec {model.cfg.codec['type']} is not UDPHeatmap"
+        )
     codec = UDPHeatmap(**codec)
     # Cast on the CPU: on the GPU the float32 model is a 20 GB transient.
     model = model.to(dtype=_DTYPES[settings["dtype"]]).to(stage.device).eval()
-    flip_indices = metainfo["flip_indices"] if model.cfg.val_cfg.get("flip_test", False) else None
+    flip_indices = (
+        metainfo["flip_indices"] if model.cfg.val_cfg.get("flip_test", False) else None
+    )
 
     def crop(image: np.ndarray, box: np.ndarray) -> tuple[torch.Tensor, dict]:
         data = model.data_preprocessor(
-            model.pipeline(dict(img=image, bbox=box[None], bbox_score=np.ones(1, np.float32)))
+            model.pipeline(
+                dict(img=image, bbox=box[None], bbox_score=np.ones(1, np.float32))
+            )
         )
         return data["inputs"], data["data_samples"]["meta"]
 
     def decode(heatmaps: np.ndarray, meta: dict) -> tuple[np.ndarray, np.ndarray]:
-        keypoints, scores = codec.decode(heatmaps)  # (1, 308, 2) in the crop's input pixels
-        size, centre, scale = (np.asarray(meta[key], np.float32) for key in ("input_size", "bbox_center", "bbox_scale"))
+        keypoints, scores = codec.decode(
+            heatmaps
+        )  # (1, 308, 2) in the crop's input pixels
+        size, centre, scale = (
+            np.asarray(meta[key], np.float32)
+            for key in ("input_size", "bbox_center", "bbox_scale")
+        )
         return keypoints[0] / size * scale + centre - 0.5 * scale, scores[0]
 
     def process(clip: paths.Clip) -> None:
@@ -102,7 +124,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         with tempfile.TemporaryDirectory(prefix="sapiens_") as scratch:
             frame_paths = files.extract_frames(clip.video, Path(scratch) / "frames")
             if len(frame_paths) != count:
-                raise ValueError(f"{paths.SAM3_BBOXES} has {count} frames, the video {len(frame_paths)}")
+                raise ValueError(
+                    f"{paths.SAM3_BBOXES} has {count} frames, the video {len(frame_paths)}"
+                )
             height, width = cv2.imread(str(frame_paths[0])).shape[:2]
             batch, pending = settings["batch_size"], []
             with ThreadPoolExecutor(8) as pool:
@@ -113,20 +137,37 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                         for frame in range(first, min(count, first + batch))
                         for person in np.flatnonzero(valid[:, frame])
                     ]
-                    images = {frame: cv2.imread(str(frame_paths[frame])) for _, frame in jobs}
-                    crops = [crop(images[frame], boxes[person, frame]) for person, frame in jobs]
+                    images = {
+                        frame: cv2.imread(str(frame_paths[frame])) for _, frame in jobs
+                    }
+                    crops = [
+                        crop(images[frame], boxes[person, frame])
+                        for person, frame in jobs
+                    ]
                     if not crops:
                         continue
-                    inputs = torch.cat([inputs for inputs, _ in crops]).to(next(model.parameters()).dtype)
+                    inputs = torch.cat([inputs for inputs, _ in crops]).to(
+                        next(model.parameters()).dtype
+                    )
                     with torch.no_grad():
                         for start in range(0, len(jobs), batch):
                             chunk = inputs[start : start + batch]
                             heatmaps = model(chunk)
                             if flip_indices is not None:
-                                heatmaps = (heatmaps + model(chunk.flip(-1)).flip(-1)[:, flip_indices]) / 2.0
+                                heatmaps = (
+                                    heatmaps
+                                    + model(chunk.flip(-1)).flip(-1)[:, flip_indices]
+                                ) / 2.0
                             heatmaps = heatmaps.float().cpu().numpy()
                             for k, job in enumerate(jobs[start : start + batch]):
-                                pending.append((job, pool.submit(decode, heatmaps[k], crops[start + k][1])))
+                                pending.append(
+                                    (
+                                        job,
+                                        pool.submit(
+                                            decode, heatmaps[k], crops[start + k][1]
+                                        ),
+                                    )
+                                )
                 for (person, frame), decoded in pending:
                     keypoints[person, frame], scores[person, frame] = decoded.result()
             with files.staged_directory(clip.path(paths.SAPIENS)) as out:
@@ -157,7 +198,12 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                         settings["score_thresh"],
                         float(settings["fps"] or files.frame_rate(clip.video)),
                     )
-        log.info("%d person(s) x %d frame(s), %d with a box", len(people), count, int(valid.sum()))
+        log.info(
+            "%d person(s) x %d frame(s), %d with a box",
+            len(people),
+            count,
+            int(valid.sum()),
+        )
 
     return process
 
@@ -174,14 +220,19 @@ def _overlay(
 ) -> None:
     """Draw every person's skeleton and keypoints above ``threshold`` in the model's own colours."""
     links = np.asarray(metainfo["skeleton_links"], np.int32)
-    link_colours = np.asarray(metainfo["skeleton_link_colors"], np.int32)[:, ::-1]  # RGB -> BGR
+    link_colours = np.asarray(metainfo["skeleton_link_colors"], np.int32)[
+        :, ::-1
+    ]  # RGB -> BGR
     point_colours = np.asarray(metainfo["keypoint_colors"], np.int32)[:, ::-1]
     first = cv2.imread(str(frame_paths[0]))
     writer = files.video_writer(path, fps, first.shape[1::-1])
     for frame, frame_path in enumerate(frame_paths):
         image = cv2.imread(str(frame_path))
         for person in np.flatnonzero(valid[:, frame]):
-            points, confident = keypoints[person, frame], scores[person, frame] >= threshold
+            points, confident = (
+                keypoints[person, frame],
+                scores[person, frame] >= threshold,
+            )
             for (a, b), colour in zip(links, link_colours):
                 if confident[a] and confident[b]:
                     cv2.line(
@@ -193,7 +244,14 @@ def _overlay(
                         cv2.LINE_AA,
                     )
             for point, colour in zip(points[confident], point_colours[confident]):
-                cv2.circle(image, tuple(np.round(point).astype(int)), 2, colour.tolist(), -1, cv2.LINE_AA)
+                cv2.circle(
+                    image,
+                    tuple(np.round(point).astype(int)),
+                    2,
+                    colour.tolist(),
+                    -1,
+                    cv2.LINE_AA,
+                )
         writer.write(image)
     writer.release()
 

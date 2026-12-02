@@ -40,12 +40,16 @@ import numpy as np
 LOADED_N = 20.0
 
 
-def origin_moment(cop: np.ndarray, force: np.ndarray, free_torque: np.ndarray) -> np.ndarray:
+def origin_moment(
+    cop: np.ndarray, force: np.ndarray, free_torque: np.ndarray
+) -> np.ndarray:
     """``(N, 3)`` moment of a plate triple about the ground ORIGIN — the averageable form."""
     return np.cross(cop, force) + free_torque
 
 
-def cop_free_torque(force: np.ndarray, moment: np.ndarray, y0: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def cop_free_torque(
+    force: np.ndarray, moment: np.ndarray, y0: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Wrench about the ground origin → ``(cop (N, 3), free_torque (N, 3), defined (N,))``.
 
     :param force: ``(N, 3)`` force in the OpenSim ground frame, newtons.
@@ -69,7 +73,9 @@ def cop_free_torque(force: np.ndarray, moment: np.ndarray, y0: float) -> tuple[n
     return cop * gate, torque * gate, defined
 
 
-def vertical_free_torque(point: np.ndarray, force: np.ndarray, moment: np.ndarray) -> np.ndarray:
+def vertical_free_torque(
+    point: np.ndarray, force: np.ndarray, moment: np.ndarray
+) -> np.ndarray:
     """``(N, 3)`` vertical moment left over about ``point`` — the free torque of a given COP.
 
     Used where :func:`cop_free_torque` cannot place the COP itself (no vertical load) and

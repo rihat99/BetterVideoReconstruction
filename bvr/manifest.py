@@ -82,7 +82,9 @@ def read(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def stale(manifest: dict | None, *, config: dict, code: dict, environment: dict, inputs: dict) -> str | None:
+def stale(
+    manifest: dict | None, *, config: dict, code: dict, environment: dict, inputs: dict
+) -> str | None:
     """Say why ``manifest`` does not vouch for a step with this config, code, libraries and inputs.
 
     :param environment: the current :func:`environment`, or at least its :func:`dependencies`.
@@ -94,7 +96,10 @@ def stale(manifest: dict | None, *, config: dict, code: dict, environment: dict,
         return f"status is {manifest['status']}"
     if manifest["config_sha256"] != digest(config):
         return "the config changed"
-    if (manifest["code"]["commit"], manifest["code"]["diff_sha256"]) != (code["commit"], code["diff_sha256"]):
+    if (manifest["code"]["commit"], manifest["code"]["diff_sha256"]) != (
+        code["commit"],
+        code["diff_sha256"],
+    ):
         return "the code changed"
     if manifest["environment"]["libraries"] != environment["libraries"]:
         return "BetterRobot or BetterHuman changed"
@@ -102,7 +107,11 @@ def stale(manifest: dict | None, *, config: dict, code: dict, environment: dict,
         return "uv.lock changed"
     recorded = {name: entry["checksum"] for name, entry in manifest["inputs"].items()}
     current = {name: entry["checksum"] for name, entry in inputs.items()}
-    changed = sorted(name for name in recorded.keys() | current.keys() if recorded.get(name) != current.get(name))
+    changed = sorted(
+        name
+        for name in recorded.keys() | current.keys()
+        if recorded.get(name) != current.get(name)
+    )
     return f"inputs changed: {', '.join(changed)}" if changed else None
 
 
@@ -125,7 +134,9 @@ def checksum(path: Path) -> str | None:
         return "sha256:" + contents.hexdigest()
     if path.is_dir():
         listing = sorted(
-            (str(file.relative_to(path)), file.stat().st_size) for file in path.rglob("*") if file.is_file()
+            (str(file.relative_to(path)), file.stat().st_size)
+            for file in path.rglob("*")
+            if file.is_file()
         )
         return "listing:" + digest(listing)
     return None
@@ -141,9 +152,16 @@ def code(save_dir: Path | None) -> dict:
     commit = _git("rev-parse", "HEAD")
     dirty = bool(_git("status", "--porcelain"))
     diff = _git("diff", "HEAD") if dirty else ""
-    state = {"commit": commit, "dirty": dirty, "diff_sha256": hashlib.sha256(diff.encode()).hexdigest(), "diff": None}
+    state = {
+        "commit": commit,
+        "dirty": dirty,
+        "diff_sha256": hashlib.sha256(diff.encode()).hexdigest(),
+        "diff": None,
+    }
     if diff and save_dir is not None:
-        saved = Path("_runs") / f"{commit[:12]}-{state['diff_sha256'][:12]}" / "code.diff"
+        saved = (
+            Path("_runs") / f"{commit[:12]}-{state['diff_sha256'][:12]}" / "code.diff"
+        )
         if not (save_dir / saved).exists():
             (save_dir / saved).parent.mkdir(parents=True, exist_ok=True)
             (save_dir / saved).write_text(diff)
@@ -155,7 +173,10 @@ def environment() -> dict:
     """The interpreter, torch, CUDA, the lock file and the commit of every library and submodule."""
     import torch  # here, so that reading a manifest or printing a dry run does not load torch
 
-    submodules = {line.split()[1]: line.split()[0].lstrip("+-U") for line in _git("submodule", "status").splitlines()}
+    submodules = {
+        line.split()[1]: line.split()[0].lstrip("+-U")
+        for line in _git("submodule", "status").splitlines()
+    }
     return {
         "python": platform.python_version(),
         "torch": torch.__version__,
@@ -168,8 +189,12 @@ def environment() -> dict:
 def dependencies() -> dict:
     """The part of :func:`environment` a resume compares: the lock file's checksum and the commit of each library."""
     return {
-        "uv_lock_sha256": hashlib.sha256((REPO_ROOT / "uv.lock").read_bytes()).hexdigest(),
-        "libraries": {name: _library(name) for name in ("better-robot", "better-human")},
+        "uv_lock_sha256": hashlib.sha256(
+            (REPO_ROOT / "uv.lock").read_bytes()
+        ).hexdigest(),
+        "libraries": {
+            name: _library(name) for name in ("better-robot", "better-human")
+        },
     }
 
 
@@ -185,9 +210,16 @@ def _library(name: str) -> str:
     checkout = origin["url"].removeprefix("file://")
     dirty = ""
     if _git("status", "--porcelain", cwd=checkout):
-        dirty = "+dirty:" + hashlib.sha256(_git("diff", "HEAD", cwd=checkout).encode()).hexdigest()[:12]
+        dirty = (
+            "+dirty:"
+            + hashlib.sha256(_git("diff", "HEAD", cwd=checkout).encode()).hexdigest()[
+                :12
+            ]
+        )
     return f"{distribution.version}@{_git('rev-parse', 'HEAD', cwd=checkout)}{dirty}"
 
 
 def _git(*arguments: str, cwd: str | Path = REPO_ROOT) -> str:
-    return subprocess.run(["git", *arguments], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(
+        ["git", *arguments], cwd=cwd, capture_output=True, text=True, check=True
+    ).stdout.strip()

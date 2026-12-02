@@ -50,9 +50,15 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     return lambda clip: contacts(clip, human, stage.config, bodies, written)
 
 
-def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, written: str) -> None:
+def contacts(
+    clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, written: str
+) -> None:
     """Read the contacts of the bodies in the clip's file ``bodies`` and write them to ``written``."""
-    options, gate, force = config["contacts"], config["contact_gate"], config["contact_force"]
+    options, gate, force = (
+        config["contacts"],
+        config["contact_gate"],
+        config["contact_force"],
+    )
     spec, names, device = human.spec, human.contact_frames.names, human.spec.device
 
     def tensor(array: np.ndarray) -> torch.Tensor:
@@ -63,10 +69,14 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
     static = files.load_npz(clip.find(paths.SCENE), "bvr-scene")
     down = files.load_npz(clip.find(paths.GRAVITY), "bvr-gravity")["gravity_world"]
     time = motion.Time(float(transform["fps"]))
-    cloud = scene.Scene(*load_scene_cloud(static, conf_drop_q=options["conf_drop_q"], device=device))
+    cloud = scene.Scene(
+        *load_scene_cloud(static, conf_drop_q=options["conf_drop_q"], device=device)
+    )
 
     tracked, drift = fitted["valid_mask"].astype(bool), tensor(fitted["drift_pre"])
-    identity = dynamics.under_gravity(body.bake(human, tensor(fitted["betas"])), tensor(down))
+    identity = dynamics.under_gravity(
+        body.bake(human, tensor(fitted["betas"])), tensor(down)
+    )
     state = objective.posed(identity, tensor(fitted["q"]))
     frames = body.contact_frames(state)
     normals, weight = body.frame_normals(frames), dynamics.weight(identity)
@@ -98,7 +108,11 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
         },
     )
     carried = (solved.forces.norm(dim=-1) / weight[:, None, None]).cpu().numpy()
-    mute = (~solved.heard | (solved.after / weight[:, None] > force["mute_res_bw"])).cpu().numpy()
+    mute = (
+        (~solved.heard | (solved.after / weight[:, None] > force["mute_res_bw"]))
+        .cpu()
+        .numpy()
+    )
 
     near = [
         detector.scene_signals(*person, cloud, prune_margin_m=options["prune_margin_m"])
@@ -122,7 +136,11 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
         for person, signals in enumerate(near)
     ]
     for object_id, readout, seen in zip(fitted["object_ids"], readouts, tracked):
-        counts = ", ".join(f"{name} {count}" for name, count in zip(names, readout.contact.sum(axis=0)) if count)
+        counts = ", ".join(
+            f"{name} {count}"
+            for name, count in zip(names, readout.contact.sum(axis=0))
+            if count
+        )
         log.info(
             "person %d: contact on %d of %d tracked frames; %s",
             object_id,
@@ -134,12 +152,16 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
 
     # A drift is evidence only on a tracked frame; the confidence reads the stillest frame of each joint.
     measured = np.where(tracked[..., None], drift.cpu().numpy(), np.nan)
-    report = confidence.report_joints(human.contact_frames.parent_joints, spec.joint_names, spec.parents)
+    report = confidence.report_joints(
+        human.contact_frames.parent_joints, spec.joint_names, spec.parents
+    )
     joint_contact = confidence.fold_contacts(contact, report, len(spec.joint_names))
     joint_drift = confidence.fold_drift(measured, report, len(spec.joint_names))
     joint_confidence = np.stack(
         [
-            confidence.label_confidence(*person, time.fps, spec.joint_names, config["contact_confidence"])
+            confidence.label_confidence(
+                *person, time.fps, spec.joint_names, config["contact_confidence"]
+            )
             for person in zip(joint_contact, joint_drift, tracked)
         ]
     )
@@ -181,7 +203,9 @@ def contacts(clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, 
         residual_force_before_n=np.where(heard, solved.before.cpu().numpy(), np.nan),
         residual_force_after_n=np.where(heard, solved.after.cpu().numpy(), np.nan),
         frame_sdf_cm=centimetres(torch.stack([signals.signed for signals in near])),
-        frame_distance_cm=centimetres(torch.stack([signals.nearest for signals in near])),
+        frame_distance_cm=centimetres(
+            torch.stack([signals.nearest for signals in near])
+        ),
         frame_drift_m=measured,
         quality_flag=np.array(flag),
         quality_cam_ratio=np.float32(travel),
@@ -209,7 +233,9 @@ def _smear(clip: paths.Clip, extrinsics: np.ndarray) -> float:
     if "smear_median" in scale:
         return float(scale["smear_median"])
     points = files.load_npz(clip.find(paths.HUMAN), "bvr-human-points")
-    return quality.smear_median(points["points"], points["frame_id"], points["obj_id"], extrinsics)
+    return quality.smear_median(
+        points["points"], points["frame_id"], points["obj_id"], extrinsics
+    )
 
 
 if __name__ == "__main__":

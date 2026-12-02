@@ -24,13 +24,21 @@ from bvr import files
 #: SMPL-X joints 0 to 21 are the body; the 30 after them are the fingers, the tail of ``q``.
 BODY_JOINTS = 22
 #: The classic SMPL-X pose fields of a body file; the face ones are left out, because this body has no face joints.
-POSE_FIELDS = ("global_orient", "transl", "body_pose", "left_hand_pose", "right_hand_pose")
+POSE_FIELDS = (
+    "global_orient",
+    "transl",
+    "body_pose",
+    "left_hand_pose",
+    "right_hand_pose",
+)
 
 
 def load(device: torch.device | str) -> bh.HumanModel:
     """The neutral SMPL-X body with 10 shape coefficients, no face, and the shipped contact frames."""
     spec = bh.families.smplx(num_betas=10, face=False, device=device)
-    return bh.HumanModel.from_spec(spec, contact_frames=bh.io.shipped_frame_set("smplx_contacts"))
+    return bh.HumanModel.from_spec(
+        spec, contact_frames=bh.io.shipped_frame_set("smplx_contacts")
+    )
 
 
 def bake(human: bh.HumanModel, betas: torch.Tensor) -> bh.Identity:
@@ -40,7 +48,9 @@ def bake(human: bh.HumanModel, betas: torch.Tensor) -> bh.Identity:
 
 def contact_frames(state: bh.HumanState) -> torch.Tensor:
     """World poses ``(..., F, 7)`` of the contact frames, in the order of ``human.contact_frames.names``."""
-    ids = torch.as_tensor(state.identity.human.contact_frames.frame_ids, device=state.q.device)
+    ids = torch.as_tensor(
+        state.identity.human.contact_frames.frame_ids, device=state.q.device
+    )
     return state.frame_poses.index_select(-2, ids)
 
 
@@ -67,7 +77,10 @@ def held(values: np.ndarray, tracked: np.ndarray) -> np.ndarray:
 
 
 def from_classic(
-    human: bh.HumanModel, stored: dict[str, np.ndarray], tracked: np.ndarray, extrinsics: torch.Tensor
+    human: bh.HumanModel,
+    stored: dict[str, np.ndarray],
+    tracked: np.ndarray,
+    extrinsics: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """``(betas (P, 10), q (P, T, 211))`` in the world from classic SMPL-X fields ``(P, T, ...)`` in the camera frames.
 
@@ -76,14 +89,19 @@ def from_classic(
     mean over their tracked frames; an untracked frame holds the nearest tracked pose (:func:`held`), and a NaN left
     on a tracked frame becomes zero. Both tensors are on the device of ``extrinsics``.
     """
-    betas = np.where(tracked[..., None], stored["betas"], 0.0).sum(axis=1) / np.maximum(tracked.sum(axis=1), 1)[:, None]
+    betas = (
+        np.where(tracked[..., None], stored["betas"], 0.0).sum(axis=1)
+        / np.maximum(tracked.sum(axis=1), 1)[:, None]
+    )
     betas = torch.as_tensor(betas.astype(np.float32), device=extrinsics.device)
     _, q, _ = bh.from_classic(
         human,
         bh.families.SMPLXClassic(
             betas=betas[:, None],
             **{
-                name: torch.as_tensor(np.nan_to_num(held(stored[name], tracked)), device=extrinsics.device)
+                name: torch.as_tensor(
+                    np.nan_to_num(held(stored[name], tracked)), device=extrinsics.device
+                )
                 for name in POSE_FIELDS
             },
         ),
@@ -91,7 +109,13 @@ def from_classic(
     return betas, to_world(q, extrinsics)
 
 
-def save(path: Path, format: str, identity: bh.Identity, q: torch.Tensor, **arrays: np.ndarray) -> None:
+def save(
+    path: Path,
+    format: str,
+    identity: bh.Identity,
+    q: torch.Tensor,
+    **arrays: np.ndarray,
+) -> None:
     """Write a body file: ``q (P, N, 211)``, its classic SMPL-X parameters, the skeleton, and ``arrays``.
 
     The classic parameters are what the ``smplx`` package takes; the face ones are zero, because this body has no
@@ -102,7 +126,12 @@ def save(path: Path, format: str, identity: bh.Identity, q: torch.Tensor, **arra
     pose = {name: getattr(classic, name).cpu().numpy() for name in POSE_FIELDS}
     face = {
         name: np.zeros((people, frames, width), np.float32)
-        for name, width in (("jaw_pose", 3), ("leye_pose", 3), ("reye_pose", 3), ("expression", 10))
+        for name, width in (
+            ("jaw_pose", 3),
+            ("leye_pose", 3),
+            ("reye_pose", 3),
+            ("expression", 10),
+        )
     }
     files.save_npz(
         path,

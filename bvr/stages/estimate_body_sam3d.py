@@ -54,19 +54,31 @@ _SAVED = (
     "mhr_model_params",
 )
 # Mesh colours (RGB), one per person, cycled.
-_COLOURS = ((0.651, 0.741, 0.859), (0.95, 0.60, 0.40), (0.60, 0.85, 0.55), (0.80, 0.65, 0.88), (0.95, 0.85, 0.45))
+_COLOURS = (
+    (0.651, 0.741, 0.859),
+    (0.95, 0.60, 0.40),
+    (0.60, 0.85, 0.55),
+    (0.80, 0.65, 0.88),
+    (0.95, 0.85, 0.45),
+)
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     """Load SAM 3D Body once; return the per-clip body fit."""
-    os.environ["MOMENTUM_ENABLED"] = "0"  # any value: the head loads the TorchScript MHR, not pymomentum's
+    os.environ["MOMENTUM_ENABLED"] = (
+        "0"  # any value: the head loads the TorchScript MHR, not pymomentum's
+    )
     from sam_3d_body import SAM3DBodyEstimator, load_sam_3d_body_hf
     from sam_3d_body.visualization.renderer import Renderer
 
     settings = stage.config["sam3d"]
     model, model_config = load_sam_3d_body_hf(settings["hf_repo"])
-    with contextlib.redirect_stdout(None):  # it prints which optional parts it runs without
-        estimator = SAM3DBodyEstimator(sam_3d_body_model=model.to(stage.device), model_cfg=model_config)
+    with contextlib.redirect_stdout(
+        None
+    ):  # it prints which optional parts it runs without
+        estimator = SAM3DBodyEstimator(
+            sam_3d_body_model=model.to(stage.device), model_cfg=model_config
+        )
     # process_one_image empties the CUDA cache on every call, one per person and frame: a host sync and fresh
     # allocations each time. Nothing else uses the GPU in this process, so the cache is kept.
     torch.cuda.empty_cache = lambda: None
@@ -74,14 +86,23 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
     def process(clip: paths.Clip) -> None:
         tracked = files.load_npz(clip.find(paths.SAM3_BBOXES), "bvr-bboxes")
-        height, width, count = int(tracked["video_height"]), int(tracked["video_width"]), int(tracked["num_frames"])
+        height, width, count = (
+            int(tracked["video_height"]),
+            int(tracked["video_width"]),
+            int(tracked["num_frames"]),
+        )
         object_ids = [int(k) for k in tracked["object_ids"]]
         if missing := sorted(set(chosen) - set(object_ids)):
-            raise ValueError(f"[sam3d].obj_ids {missing} are not tracked; the clip has {object_ids}")
+            raise ValueError(
+                f"[sam3d].obj_ids {missing} are not tracked; the clip has {object_ids}"
+            )
         people = chosen or object_ids
         boxes = tracked["bboxes_per_obj"][[object_ids.index(k) for k in people]]
         intrinsics = _intrinsics(
-            files.load_npz(clip.find(paths.VGGT_CAMERA), "bvr-camera"), tracked["frame_indices"], height, width
+            files.load_npz(clip.find(paths.VGGT_CAMERA), "bvr-camera"),
+            tracked["frame_indices"],
+            height,
+            width,
         )
         masks = clip.find(paths.SAM3)
         saved: dict[str, np.ndarray] = {}
@@ -89,13 +110,17 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         with tempfile.TemporaryDirectory(prefix="sam3d_") as scratch:
             frame_paths = files.extract_frames(clip.video, Path(scratch) / "frames")
             if len(frame_paths) != count:
-                raise ValueError(f"{paths.SAM3_BBOXES} has {count} frames, the video {len(frame_paths)}")
+                raise ValueError(
+                    f"{paths.SAM3_BBOXES} has {count} frames, the video {len(frame_paths)}"
+                )
             # Written beside its final name and renamed at the end, so a failed clip leaves no half video.
             overlay = clip.path(paths.SAM3D_OVERLAY).with_name("overlay.partial.mp4")
             if settings["overlay"]:
                 overlay.parent.mkdir(parents=True, exist_ok=True)
                 writer = files.video_writer(
-                    overlay, float(settings["fps"] or files.frame_rate(clip.video)), (width, height)
+                    overlay,
+                    float(settings["fps"] or files.frame_rate(clip.video)),
+                    (width, height),
                 )
             try:
                 for frame, frame_path in enumerate(frame_paths):
@@ -104,24 +129,39 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     for row, person in enumerate(people):
                         if not boxes[row, frame].any():
                             continue
-                        mask = cv2.imread(str(masks / f"{person:02d}" / f"frame_{frame:06d}.png"), cv2.IMREAD_GRAYSCALE)
+                        mask = cv2.imread(
+                            str(masks / f"{person:02d}" / f"frame_{frame:06d}.png"),
+                            cv2.IMREAD_GRAYSCALE,
+                        )
                         with contextlib.redirect_stdout(None):
                             fitted = estimator.process_one_image(
                                 cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
                                 bboxes=boxes[row, frame][None].astype(np.float32),
                                 masks=mask[None],
-                                cam_int=torch.from_numpy(intrinsics[frame][None]).to(stage.device),
+                                cam_int=torch.from_numpy(intrinsics[frame][None]).to(
+                                    stage.device
+                                ),
                                 inference_type=settings["inference_type"],
                             )
                         if not fitted:
                             continue
                         for key in _SAVED:
                             value = np.asarray(fitted[0][key], dtype=np.float32)
-                            saved.setdefault(key, np.full((len(people), count, *value.shape), np.nan, np.float32))
+                            saved.setdefault(
+                                key,
+                                np.full(
+                                    (len(people), count, *value.shape),
+                                    np.nan,
+                                    np.float32,
+                                ),
+                            )
                             saved[key][row, frame] = value
                         valid[row, frame] = True
                         if settings["overlay"]:
-                            renderer = Renderer(focal_length=fitted[0]["focal_length"], faces=estimator.faces)
+                            renderer = Renderer(
+                                focal_length=fitted[0]["focal_length"],
+                                faces=estimator.faces,
+                            )
                             rendered = (
                                 renderer(
                                     fitted[0]["pred_vertices"],
@@ -135,7 +175,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     if settings["overlay"]:
                         writer.write(rendered)
                 if not valid.any():
-                    raise ValueError(f"SAM 3D Body fitted nobody on any of the {count} frames")
+                    raise ValueError(
+                        f"SAM 3D Body fitted nobody on any of the {count} frames"
+                    )
                 files.save_npz(
                     clip.path(paths.SAM3D_PARAMS),
                     "bvr-mhr",
@@ -152,15 +194,24 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                     writer.release()
                     overlay.replace(clip.path(paths.SAM3D_OVERLAY))
             finally:
-                if settings["overlay"]:  # a half video after an error is closed and removed; after the rename, no-ops
+                if settings[
+                    "overlay"
+                ]:  # a half video after an error is closed and removed; after the rename, no-ops
                     writer.release()
                     overlay.unlink(missing_ok=True)
-        log.info("%d person(s) x %d frame(s), %d fitted", len(people), count, int(valid.sum()))
+        log.info(
+            "%d person(s) x %d frame(s), %d fitted",
+            len(people),
+            count,
+            int(valid.sum()),
+        )
 
     return process
 
 
-def _intrinsics(camera: dict, frame_indices: np.ndarray, height: int, width: int) -> np.ndarray:
+def _intrinsics(
+    camera: dict, frame_indices: np.ndarray, height: int, width: int
+) -> np.ndarray:
     """Pixel intrinsics ``(N, 3, 3)`` at the video's resolution for every tracked frame, from VGGT's normalised ones."""
     rows = {int(frame): row for row, frame in enumerate(camera["frame_indices"])}
     if missing := [int(frame) for frame in frame_indices if int(frame) not in rows]:
@@ -168,7 +219,11 @@ def _intrinsics(camera: dict, frame_indices: np.ndarray, height: int, width: int
             f"{paths.VGGT_CAMERA} has no camera for {len(missing)} tracked frame(s), first {missing[0]}; "
             "VGGT ran on another cut of the video"
         )
-    return denormalize_K(camera["intrinsics"][[rows[int(frame)] for frame in frame_indices]], height, width)
+    return denormalize_K(
+        camera["intrinsics"][[rows[int(frame)] for frame in frame_indices]],
+        height,
+        width,
+    )
 
 
 if __name__ == "__main__":

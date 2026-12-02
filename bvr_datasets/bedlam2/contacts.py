@@ -97,7 +97,9 @@ def calm_speed(speed: torch.Tensor, *, fps: float, window_s: float) -> torch.Ten
     infinity = torch.full((), float("inf"), device=device, dtype=speed.dtype)
 
     def average(index: torch.Tensor, usable: torch.Tensor) -> torch.Tensor:
-        return torch.where(usable[:, None], speed[index.clamp(0, n - 1)].mean(dim=1), infinity)
+        return torch.where(
+            usable[:, None], speed[index.clamp(0, n - 1)].mean(dim=1), infinity
+        )
 
     ahead = average(here[:, None] + step, here + reach <= n - 1)
     behind = average(here[:, None] - step, here - reach >= 0)
@@ -134,7 +136,9 @@ def frame_positions(
         with torch.no_grad():
             state = identity.forward(q[None, start : start + chunk])
             frames = body.contact_frames(state)[0]
-            jacobians = kinematics.point_jacobian(state.model, state.kinematics, frames=names, points=origins)[0]
+            jacobians = kinematics.point_jacobian(
+                state.model, state.kinematics, frames=names, points=origins
+            )[0]
             parts.append(
                 (
                     frames[..., :3],
@@ -185,9 +189,15 @@ def contact_from_floor(
     resting = ((speed < 2.0 * still_mps) & (tilt <= max_tilt_deg)).cpu().numpy()
     gated = np.where(resting, height.cpu().numpy(), np.inf)
     contact = detector.min_span(
-        detector.hysteresis(gated < enter_m, gated < exit_m), max(1, math.ceil(min_span_s * fps))
+        detector.hysteresis(gated < enter_m, gated < exit_m),
+        max(1, math.ceil(min_span_s * fps)),
     )
-    return {"contact": torch.as_tensor(contact), "height": height, "speed": speed, "tilt": tilt}
+    return {
+        "contact": torch.as_tensor(contact),
+        "height": height,
+        "speed": speed,
+        "tilt": tilt,
+    }
 
 
 def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
@@ -204,7 +214,9 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
     meta = np.load(gt_dir / "smplx.npz")
     grav = np.load(gt_dir / "gravity.npz")
     up = torch.as_tensor(np.asarray(grav["up_world"], np.float32), device=device)
-    centroid = torch.as_tensor(np.asarray(grav["ground_centroid"], np.float32), device=device)
+    centroid = torch.as_tensor(
+        np.asarray(grav["ground_centroid"], np.float32), device=device
+    )
     fps = float(meta["fps"])
     q, betas = meta["q"], meta["betas"]
     people, frames = q.shape[:2]
@@ -216,11 +228,19 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
     tilt = np.zeros((people, frames, len(names)), np.float32)
     lowest = np.zeros((people, frames), np.float32)
     for person in range(people):
-        identity = body.bake(human, torch.as_tensor(betas[person : person + 1], device=device))
-        positions, velocities, normals, mesh_low = frame_positions(
-            identity, torch.as_tensor(q[person], device=device), up=up, centroid=centroid, fps=fps
+        identity = body.bake(
+            human, torch.as_tensor(betas[person : person + 1], device=device)
         )
-        out = contact_from_floor(positions, velocities, normals, up=up, centroid=centroid, fps=fps, **knobs)
+        positions, velocities, normals, mesh_low = frame_positions(
+            identity,
+            torch.as_tensor(q[person], device=device),
+            up=up,
+            centroid=centroid,
+            fps=fps,
+        )
+        out = contact_from_floor(
+            positions, velocities, normals, up=up, centroid=centroid, fps=fps, **knobs
+        )
         contact[person] = out["contact"].cpu().numpy()
         height[person] = out["height"].cpu().numpy()
         speed[person] = out["speed"].cpu().numpy()
@@ -237,9 +257,13 @@ def scene_contacts(gt_dir: Path, *, human: bh.HumanModel, knobs: dict) -> dict:
         "mesh_low_m": lowest,
         "touching": lowest <= touch_m,
         # Frames the readout is blind to: above the enter threshold, below airborne.
-        "plane_suspect": float(np.mean((lowest > knobs["enter_m"]) & (lowest <= suspect_m))),
+        "plane_suspect": float(
+            np.mean((lowest > knobs["enter_m"]) & (lowest <= suspect_m))
+        ),
         "contact_frame_names": np.array(names),
-        "frame_parent_joint": np.array(human.contact_frames.parent_joints, dtype=np.int64),
+        "frame_parent_joint": np.array(
+            human.contact_frames.parent_joints, dtype=np.int64
+        ),
         "frame_vertex": np.array(human.contact_frames.vertex_ids, dtype=np.int64),
         "object_ids": np.asarray(meta["object_ids"], np.int32),
         "num_people": np.int32(people),

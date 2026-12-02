@@ -31,21 +31,32 @@ from bvr_datasets.climbingvideos.scene_db import ScenePaths, select_targets
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, help="a delta over configs/corpus.toml")
-    parser.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print the plan, write nothing"
+    )
     args = parser.parse_args(argv)
 
     cfg = config.load(args.config, defaults=CONFIG)
     corpus, split = cfg["corpus"], cfg["split"]
-    test_frac, max_scenes, seed = split["test_frames_frac"], split["max_test_video_scenes"], split["seed"]
+    test_frac, max_scenes, seed = (
+        split["test_frames_frac"],
+        split["max_test_video_scenes"],
+        split["seed"],
+    )
 
     paths = ScenePaths(CLIMBING)
     conn = paths.connect()
     rows = select_targets(
         conn,
         categories=tuple(corpus["categories"]),
-        rope_supported=None if corpus["rope_supported"] < 0 else corpus["rope_supported"],
+        rope_supported=None
+        if corpus["rope_supported"] < 0
+        else corpus["rope_supported"],
     )
-    labels = {r["scene_id"]: r["dataset_split"] for r in conn.execute("SELECT scene_id, dataset_split FROM scenes")}
+    labels = {
+        r["scene_id"]: r["dataset_split"]
+        for r in conn.execute("SELECT scene_id, dataset_split FROM scenes")
+    }
 
     by_video: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
@@ -61,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     for video, scenes in by_video.items():
         sides = {labels[r["scene_id"]] for r in scenes} - {None}
         if len(sides) > 1:
-            raise SystemExit(f"video {video} already has scenes on BOTH sides — fix manually")
+            raise SystemExit(
+                f"video {video} already has scenes on BOTH sides — fix manually"
+            )
         if sides:
             side = sides.pop()
             for r in scenes:
@@ -90,10 +103,18 @@ def main(argv: list[str] | None = None) -> int:
             assign[row["scene_id"]] = "train"
 
     n_test = sum(1 for side in assign.values() if side == "test")
-    print(f"corpus: {len(rows)} scenes / {len(by_video)} videos / {total_frames} frames")
-    print(f"target test frames: {target} ({test_frac:.0%}); reached: {test_frames} ({test_frames / total_frames:.1%})")
-    print(f"new test videos ({len(chosen)}, ≤{max_scenes} scenes each): {sorted(chosen)}")
-    print(f"assigning: {n_test} test + {len(assign) - n_test} train (previously unlabelled scenes)")
+    print(
+        f"corpus: {len(rows)} scenes / {len(by_video)} videos / {total_frames} frames"
+    )
+    print(
+        f"target test frames: {target} ({test_frac:.0%}); reached: {test_frames} ({test_frames / total_frames:.1%})"
+    )
+    print(
+        f"new test videos ({len(chosen)}, ≤{max_scenes} scenes each): {sorted(chosen)}"
+    )
+    print(
+        f"assigning: {n_test} test + {len(assign) - n_test} train (previously unlabelled scenes)"
+    )
     if args.dry_run:
         return 0
 

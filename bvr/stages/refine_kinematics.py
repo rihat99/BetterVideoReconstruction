@@ -56,23 +56,43 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         else files.load_npz(clip.find(paths.SMPLX_PARAMS), "bvr-smplx")
     )
     evidence = fit.Evidence(clip, human, config, start)
-    options, tracked = config["stages"]["kinematics_1"], start["valid_mask"].astype(bool)
+    options, tracked = (
+        config["stages"]["kinematics_1"],
+        start["valid_mask"].astype(bool),
+    )
     betas, q = body.from_classic(human, start, tracked, evidence.cameras[0])
     # Baked before the fit; a bake after it gives the same file: BetterHuman's bake avoids pytorch#203889 (index_add_).
     identity = body.bake(human, betas)
     q = smooth_fingers(q, tracked, options["finger_smooth_s"] * evidence.time.fps)
-    drift = torch.full((*tracked.shape, len(human.contact_frames.names)), torch.nan, device=q.device)
+    drift = torch.full(
+        (*tracked.shape, len(human.contact_frames.names)), torch.nan, device=q.device
+    )
     labels = torch.zeros_like(drift, dtype=torch.bool)
 
     if len(evidence.people):
         fitted, own = body.bake(human, betas[evidence.people]), q[evidence.people]
-        problem = evidence.problem(fitted, own, config["auto_contact"], cloud=evidence.depth_points(fitted, own))
-        iterations, weights, root = options["iterations"], options["weights"], config["stages"]["root"]
+        problem = evidence.problem(
+            fitted,
+            own,
+            config["auto_contact"],
+            cloud=evidence.depth_points(fitted, own),
+        )
+        iterations, weights, root = (
+            options["iterations"],
+            options["weights"],
+            config["stages"]["root"],
+        )
         free = first(BODY, human) if options["freeze_fingers"] else None
         placed = optim.run(
             problem,
             [
-                fit.adam("root", root["iterations"], config, weights=root["weights"], free=first(ROOT, human)),
+                fit.adam(
+                    "root",
+                    root["iterations"],
+                    config,
+                    weights=root["weights"],
+                    free=first(ROOT, human),
+                ),
                 fit.adam(
                     "full",
                     iterations["full"],
@@ -89,8 +109,22 @@ def kinematics_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         result = optim.run(
             problem.with_(data={"labels": labels[evidence.people]}),
             [
-                fit.adam("refine", iterations["refine"], config, weights=weights, free=free, on_start=look),
-                fit.lbfgs("polish", iterations["polish"], config, weights=weights, free=free, on_start=look),
+                fit.adam(
+                    "refine",
+                    iterations["refine"],
+                    config,
+                    weights=weights,
+                    free=free,
+                    on_start=look,
+                ),
+                fit.lbfgs(
+                    "polish",
+                    iterations["polish"],
+                    config,
+                    weights=weights,
+                    free=free,
+                    on_start=look,
+                ),
             ],
             x=placed.x,
         )
@@ -112,7 +146,9 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     start = files.load_npz(clip.find(paths.KINEMATIC_1), "bvr-kinematics")
     contacts = files.load_npz(clip.find(paths.CONTACTS_1), "bvr-contacts")
     if list(contacts["contact_frame_names"]) != list(human.contact_frames.names):
-        raise ValueError(f"{clip.find(paths.CONTACTS_1)} names other contact frames than the body; rerun contacts_1")
+        raise ValueError(
+            f"{clip.find(paths.CONTACTS_1)} names other contact frames than the body; rerun contacts_1"
+        )
     evidence = fit.Evidence(clip, human, config, start)
     options, tensor = config["stages"]["kinematics_2"], evidence.tensor
     betas, q = tensor(start["betas"]), tensor(start["q"])
@@ -125,7 +161,9 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
             tensor(
                 np.stack(
                     [
-                        contacts["frame_contact"][listed[person]] if person in listed else nowhere
+                        contacts["frame_contact"][listed[person]]
+                        if person in listed
+                        else nowhere
                         for person in evidence.object_ids
                     ]
                 )
@@ -133,15 +171,26 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
             & evidence.tracked[..., None]
         )
         fitted = body.bake(human, betas[evidence.people])
-        problem = evidence.problem(fitted, q[evidence.people], config["contact_attraction"])
+        problem = evidence.problem(
+            fitted, q[evidence.people], config["contact_attraction"]
+        )
         look = evidence.scene_refresh(fitted, labels)
         result = optim.run(
             problem.with_(data={"labels": labels}),
             [
                 fit.adam(
-                    name, options["iterations"][name], config, weights=options["weights"], free=free, on_start=look
+                    name,
+                    options["iterations"][name],
+                    config,
+                    weights=options["weights"],
+                    free=free,
+                    on_start=look,
                 )
-                for name, free in (("root", first(ROOT, human)), ("full", None), ("refine", None))
+                for name, free in (
+                    ("root", first(ROOT, human)),
+                    ("full", None),
+                    ("refine", None),
+                )
             ],
         )
         q[evidence.people] = objective.posed(fitted, result.x["q"]).q
@@ -157,7 +206,9 @@ def kinematics_2(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
     )
 
 
-def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict) -> tuple[torch.Tensor, torch.Tensor]:
+def _detect_contacts(
+    state: bh.HumanState, evidence: fit.Evidence, config: dict
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Where each person's contact frames touch the scene, ``(P, T, F)`` bool, and their drift ``(P, T, F)`` in m.
 
     A frame touches where it is near the scene and still. The drift is the distance a frame covers across the
@@ -167,9 +218,14 @@ def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict)
     names = evidence.human.contact_frames.names
     labels, drifts = [], []
     for frames, seen in zip(body.contact_frames(state), evidence.tracked):
-        drift = detector.drift(frames[..., :3], seen, fps=fps, window_s=gate["window_s"])
+        drift = detector.drift(
+            frames[..., :3], seen, fps=fps, window_s=gate["window_s"]
+        )
         signals = detector.scene_signals(
-            frames[..., :3], body.frame_normals(frames), evidence.scene, prune_margin_m=auto["prune_margin_m"]
+            frames[..., :3],
+            body.frame_normals(frames),
+            evidence.scene,
+            prune_margin_m=auto["prune_margin_m"],
         )
         found = detector.detect(
             signals,
@@ -188,7 +244,11 @@ def _detect_contacts(state: bh.HumanState, evidence: fit.Evidence, config: dict)
     labels = torch.stack(labels)
     log.info(
         "detected contacts: %s",
-        ", ".join(f"{name} {count}" for name, count in zip(names, labels.sum(dim=(0, 1)).tolist()) if count),
+        ", ".join(
+            f"{name} {count}"
+            for name, count in zip(names, labels.sum(dim=(0, 1)).tolist())
+            if count
+        ),
     )
     return labels, torch.stack(drifts)
 
@@ -214,13 +274,28 @@ def smooth_fingers(q: torch.Tensor, tracked: np.ndarray, sigma: float) -> torch.
             if last - first < 3:
                 continue
             radius = min(round(3.0 * sigma), last - first - 1)
-            kernel = torch.exp(-0.5 * (torch.arange(-radius, radius + 1, device=q.device) / sigma).square())
+            kernel = torch.exp(
+                -0.5
+                * (torch.arange(-radius, radius + 1, device=q.device) / sigma).square()
+            )
             fingers = q[person, first:last, BODY:].unflatten(-1, (-1, 4))
-            flips = torch.where((fingers[1:] * fingers[:-1]).sum(dim=-1) < 0, -1.0, 1.0).cumprod(dim=0)
-            signals = torch.cat((fingers[:1], fingers[1:] * flips[..., None])).flatten(1).T[:, None]
-            padded = torch.nn.functional.pad(signals, (radius, radius), mode="replicate")
-            smooth = torch.nn.functional.conv1d(padded, (kernel / kernel.sum())[None, None])[:, 0].T
-            smooth = torch.nn.functional.normalize(smooth.unflatten(-1, (-1, 4)), dim=-1)
+            flips = torch.where(
+                (fingers[1:] * fingers[:-1]).sum(dim=-1) < 0, -1.0, 1.0
+            ).cumprod(dim=0)
+            signals = (
+                torch.cat((fingers[:1], fingers[1:] * flips[..., None]))
+                .flatten(1)
+                .T[:, None]
+            )
+            padded = torch.nn.functional.pad(
+                signals, (radius, radius), mode="replicate"
+            )
+            smooth = torch.nn.functional.conv1d(
+                padded, (kernel / kernel.sum())[None, None]
+            )[:, 0].T
+            smooth = torch.nn.functional.normalize(
+                smooth.unflatten(-1, (-1, 4)), dim=-1
+            )
             q[person, first:last, BODY:] = smooth.flatten(1)
     return q
 

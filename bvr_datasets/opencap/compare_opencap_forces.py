@@ -102,7 +102,9 @@ ONSET_N = 50.0
 COLOURS = {"ours": "#0072B2", "plates": "#D55E00"}
 
 
-def limb_forces(kindyn: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def limb_forces(
+    kindyn: dict[str, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(force (N, 4, 3), linear root residual (N,) in BW, angular residual (N,) in N·m)``.
 
     The per-limb force is the solve's ``contact_forces_world`` folded onto each limb's
@@ -169,7 +171,9 @@ def clip_series(clip: Path) -> dict[str, np.ndarray]:
         "mass_ours": mass_ours,
         "mass_gt": mass_gt,
         "gravity_check_deg": float(np.asarray(sensor["gravity_check_deg"], float)),
-        "gravity_source": str(sensor["gravity_source"]) if "gravity_source" in sensor else "?",
+        "gravity_source": str(sensor["gravity_source"])
+        if "gravity_source" in sensor
+        else "?",
     }
 
 
@@ -229,26 +233,52 @@ def metrics(series: dict[str, np.ndarray]) -> dict[str, float]:
     # unloaded. Scored on the plate's own vertical reading, not on |F|.
     quiet = series["captured"] & (np.nan_to_num(plates[..., 1]) < LOADED_N)
     hand_size = np.linalg.norm(hands, axis=-1)
-    lag, lag_corr = best_lag(np.nan_to_num(ours[..., 1], nan=np.nan).sum(1), plates[..., 1].sum(1))
+    lag, lag_corr = best_lag(
+        np.nan_to_num(ours[..., 1], nan=np.nan).sum(1), plates[..., 1].sum(1)
+    )
     return {
         "frames": float(np.isfinite(measured).any(1).sum()),
         "|F| MAE [N]": float(np.nanmean(np.abs(solved - measured))),
         "Fx MAE [N]": float(np.nanmean(np.abs(ours[..., 0] - plates[..., 0]))),
         "Fy(up) MAE [N]": float(np.nanmean(np.abs(ours[..., 1] - plates[..., 1]))),
         "Fz MAE [N]": float(np.nanmean(np.abs(ours[..., 2] - plates[..., 2]))),
-        "Fy mass-sc [N]": float(np.nanmean(np.abs(series["ours_mass_scaled"][..., 1] - plates[..., 1]))),
-        "corr |F|": (float(np.corrcoef(solved[pair], measured[pair])[0, 1]) if pair.sum() > 2 else np.nan),
-        "angle [deg]": (float(np.degrees(np.arccos(np.clip(cos, -1, 1))).mean()) if cos.size else np.nan),
-        "total err [N]": float(np.nanmean(np.linalg.norm(ours[full].sum(1) - plates[full].sum(1), axis=-1))),
-        "share err [pp]": (
-            float(100 * np.nanmean(np.abs(share(solved[split]) - share(measured[split])))) if split.any() else np.nan
+        "Fy mass-sc [N]": float(
+            np.nanmean(np.abs(series["ours_mass_scaled"][..., 1] - plates[..., 1]))
         ),
-        "phantom [N]": float(np.nanmean(ours[..., 1][quiet])) if quiet.any() else np.nan,
+        "corr |F|": (
+            float(np.corrcoef(solved[pair], measured[pair])[0, 1])
+            if pair.sum() > 2
+            else np.nan
+        ),
+        "angle [deg]": (
+            float(np.degrees(np.arccos(np.clip(cos, -1, 1))).mean())
+            if cos.size
+            else np.nan
+        ),
+        "total err [N]": float(
+            np.nanmean(np.linalg.norm(ours[full].sum(1) - plates[full].sum(1), axis=-1))
+        ),
+        "share err [pp]": (
+            float(
+                100 * np.nanmean(np.abs(share(solved[split]) - share(measured[split])))
+            )
+            if split.any()
+            else np.nan
+        ),
+        "phantom [N]": float(np.nanmean(ours[..., 1][quiet]))
+        if quiet.any()
+        else np.nan,
         "hand |F| [N]": float(np.nanmean(hand_size)),
-        "hand max [N]": float(np.nanmax(hand_size)) if np.isfinite(hand_size).any() else np.nan,
+        "hand max [N]": float(np.nanmax(hand_size))
+        if np.isfinite(hand_size).any()
+        else np.nan,
         "cop gap [m]": float(
             np.nanmedian(
-                np.where(measured > CONTACT_N, np.linalg.norm(series["cop"] - series["foot_joint"], axis=-1), np.nan)
+                np.where(
+                    measured > CONTACT_N,
+                    np.linalg.norm(series["cop"] - series["foot_joint"], axis=-1),
+                    np.nan,
+                )
             )
         ),
         "lin resid [BW]": float(np.nanmedian(series["linear"])),
@@ -284,7 +314,9 @@ def per_foot(series: dict[str, np.ndarray]) -> dict[str, dict[str, float]]:
     return {
         LIMBS[limb]: {
             k: v
-            for k, v in metrics({**series, **{c: series[c][:, i : i + 1] for c in columns}}).items()
+            for k, v in metrics(
+                {**series, **{c: series[c][:, i : i + 1] for c in columns}}
+            ).items()
             if k in FOOT_KEYS
         }
         for i, limb in enumerate(FEET)
@@ -297,7 +329,10 @@ def plot(clip: str, series: dict[str, np.ndarray], path: Path) -> None:
     time = np.arange(len(plates)) / series["fps"]
     panels = [
         ("|F|", np.linalg.norm(plates, axis=-1), np.linalg.norm(ours, axis=-1)),
-        *((f"F{a}", plates[..., k], ours[..., k]) for k, a in enumerate(("x", "y (up)", "z"))),
+        *(
+            (f"F{a}", plates[..., k], ours[..., k])
+            for k, a in enumerate(("x", "y (up)", "z"))
+        ),
     ]
     fig, axes = plt.subplots(2, 4, figsize=(15.0, 5.4), sharex=True)
     for row, limb in enumerate(FEET):
@@ -305,7 +340,9 @@ def plot(clip: str, series: dict[str, np.ndarray], path: Path) -> None:
             axis = axes[row, col]
             axis.axhline(0.0, color="0.85", lw=0.8)
             # the plates run thick underneath so a perfect match still shows both series
-            axis.plot(time, measured[:, row], color=COLOURS["plates"], lw=2.6, label="plates")
+            axis.plot(
+                time, measured[:, row], color=COLOURS["plates"], lw=2.6, label="plates"
+            )
             axis.plot(time, solved[:, row], color=COLOURS["ours"], lw=1.3, label="ours")
             axis.grid(True, color="0.92", lw=0.6)
             axis.set_axisbelow(True)
@@ -316,7 +353,9 @@ def plot(clip: str, series: dict[str, np.ndarray], path: Path) -> None:
             if col == 0:
                 axis.set_ylabel(LIMBS[limb].replace("_", " "), fontsize=10)
     axes[0, 0].legend(loc="upper right", fontsize=8, frameon=False)
-    fig.suptitle(f"{clip} — solved foot forces vs the plates (OpenSim ground frame)", fontsize=11)
+    fig.suptitle(
+        f"{clip} — solved foot forces vs the plates (OpenSim ground frame)", fontsize=11
+    )
     fig.tight_layout(rect=(0, 0, 1, 0.96))
     fig.savefig(path, dpi=140)
     plt.close(fig)
@@ -336,7 +375,10 @@ def cell(key: str, value: float) -> str:
 def table(rows: dict[str, dict[str, float]]) -> list[str]:
     """Markdown rendering of ``{row name: metrics}``, one column per metric."""
     keys = list(next(iter(rows.values())))
-    out = ["| clip | " + " | ".join(k.replace("|", "\\|") for k in keys) + " |", "|" + "---|" * (len(keys) + 1)]
+    out = [
+        "| clip | " + " | ".join(k.replace("|", "\\|") for k in keys) + " |",
+        "|" + "---|" * (len(keys) + 1),
+    ]
     for name, values in rows.items():
         out.append(f"| {name} | " + " | ".join(cell(k, values[k]) for k in keys) + " |")
     return out
@@ -350,10 +392,15 @@ def main(argv: list[str] | None = None) -> int:
     clips = [
         c
         for c in sorted(args.save_dir.iterdir())
-        if c.is_dir() and not c.name.startswith("_") and (c / SENSOR_FORCES).exists() and (c / paths.KINDYN_1).exists()
+        if c.is_dir()
+        and not c.name.startswith("_")
+        and (c / SENSOR_FORCES).exists()
+        and (c / paths.KINDYN_1).exists()
     ]
     if not clips:
-        print(f"[compare_opencap] no clip under {args.save_dir} has both {SENSOR_FORCES} and {paths.KINDYN_1}")
+        print(
+            f"[compare_opencap] no clip under {args.save_dir} has both {SENSOR_FORCES} and {paths.KINDYN_1}"
+        )
         return 1
     compare_dir = args.save_dir / "_compare"
     compare_dir.mkdir(parents=True, exist_ok=True)
@@ -376,7 +423,17 @@ def main(argv: list[str] | None = None) -> int:
 
     stacked = {
         key: np.concatenate([s[key] for s in pooled])
-        for key in ("plates", "ours", "ours_mass_scaled", "hands", "linear", "angular", "cop", "foot_joint", "captured")
+        for key in (
+            "plates",
+            "ours",
+            "ours_mass_scaled",
+            "hands",
+            "linear",
+            "angular",
+            "cop",
+            "foot_joint",
+            "captured",
+        )
     }
     rows["POOLED"] = metrics({**stacked, "mass_ours": 1.0, "mass_gt": 1.0})
     for key in PER_CLIP_ONLY:  # see the constant: not formable by pooling

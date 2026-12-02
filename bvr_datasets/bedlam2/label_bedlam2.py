@@ -103,9 +103,13 @@ def _init_worker(data_root: str, device: str, knobs: dict, workers: int) -> None
     from bvr import body
 
     dev = torch.device(device if torch.cuda.is_available() else "cpu")
-    if dev.type == "cpu":  # a fair share of the cores, capped: 192 threads a worker only thrash
+    if (
+        dev.type == "cpu"
+    ):  # a fair share of the cores, capped: 192 threads a worker only thrash
         torch.set_num_threads(min(16, max(1, (os.cpu_count() or 1) // workers)))
-    _STATE.update(paths=scene_db.ScenePaths(Path(data_root)), human=body.load(dev), knobs=knobs)
+    _STATE.update(
+        paths=scene_db.ScenePaths(Path(data_root)), human=body.load(dev), knobs=knobs
+    )
 
 
 def _masks_worker(scene_id: str) -> tuple[str, str, int, int]:
@@ -113,7 +117,12 @@ def _masks_worker(scene_id: str) -> tuple[str, str, int, int]:
     try:
         fields = scene_masks(gt, human=_STATE["human"], masks_dir=gt / "masks")
         save_boxes(gt / "bboxes.npz", fields)
-        return scene_id, "", int(fields["valid"].sum()), int(fields["person_valid"].sum())
+        return (
+            scene_id,
+            "",
+            int(fields["valid"].sum()),
+            int(fields["person_valid"].sum()),
+        )
     except Exception as exc:  # a corrupt scene must not kill the batch
         return scene_id, f"{type(exc).__name__}: {exc}", 0, 0
 
@@ -124,9 +133,13 @@ def _forces_worker(scene_id: str) -> tuple[str, str, float, float]:
         fields = scene_forces(gt, human=_STATE["human"], **_STATE["knobs"]["forces"])
         save_forces(gt / "forces.npz", fields)
         # The root force the solve leaves unexplained, RMS over the frames that count, in body weights.
-        residual = np.linalg.norm(fields["base_wrench"][..., :3], axis=-1)  # (P, N), zero where not counted
+        residual = np.linalg.norm(
+            fields["base_wrench"][..., :3], axis=-1
+        )  # (P, N), zero where not counted
         counted = residual > 0
-        rms = np.sqrt((residual**2).sum(1) / np.maximum(counted.sum(1), 1)) / (fields["total_mass"] * GRAVITY)
+        rms = np.sqrt((residual**2).sum(1) / np.maximum(counted.sum(1), 1)) / (
+            fields["total_mass"] * GRAVITY
+        )
         return scene_id, "", float(rms.mean()), float(fields["total_mass"].mean())
     except Exception as exc:
         return scene_id, f"{type(exc).__name__}: {exc}", 0.0, 0.0
@@ -135,30 +148,53 @@ def _forces_worker(scene_id: str) -> tuple[str, str, float, float]:
 def _contacts_worker(scene_id: str) -> tuple[str, str, float, float, float]:
     gt = _STATE["paths"].feature_dir("gt", scene_id)
     try:
-        fields = scene_contacts(gt, human=_STATE["human"], knobs=_STATE["knobs"]["contacts"])
+        fields = scene_contacts(
+            gt, human=_STATE["human"], knobs=_STATE["knobs"]["contacts"]
+        )
         save_contacts(gt / "contacts.npz", fields)
         touching = fields["touching"]
         held = fields["frame_contact"].any(-1)
         unsupported = float((touching & ~held).sum()) / max(1, int(touching.sum()))
-        return (scene_id, "", float(fields["frame_contact"].mean()), unsupported, float(fields["plane_suspect"]))
+        return (
+            scene_id,
+            "",
+            float(fields["frame_contact"].mean()),
+            unsupported,
+            float(fields["plane_suspect"]),
+        )
     except Exception as exc:
         return scene_id, f"{type(exc).__name__}: {exc}", 0.0, 0.0, 0.0
 
 
 def _run_pool(
-    name: str, worker, scene_ids: list[str], *, workers: int, data_root: Path, device: str, knobs: dict
+    name: str,
+    worker,
+    scene_ids: list[str],
+    *,
+    workers: int,
+    data_root: Path,
+    device: str,
+    knobs: dict,
 ) -> list[tuple]:
     """Fan ``worker`` over scenes, reporting progress and tolerating per-scene failure."""
     print(f"[{name}] {len(scene_ids):,} scene(s), {workers} worker(s)", flush=True)
     ctx = mp.get_context("spawn")  # CUDA cannot survive a fork
     results, failures = [], []
-    with ctx.Pool(workers, initializer=_init_worker, initargs=(str(data_root), device, knobs, workers)) as pool:
-        for done, row in enumerate(pool.imap_unordered(worker, scene_ids, chunksize=1), 1):
+    with ctx.Pool(
+        workers,
+        initializer=_init_worker,
+        initargs=(str(data_root), device, knobs, workers),
+    ) as pool:
+        for done, row in enumerate(
+            pool.imap_unordered(worker, scene_ids, chunksize=1), 1
+        ):
             results.append(row)
             if row[1]:
                 failures.append(f"{row[0]}: {row[1]}")
             if done % 25 == 0 or done == len(scene_ids):
-                print(f"  {done}/{len(scene_ids)}  ({len(failures)} failed)", flush=True)
+                print(
+                    f"  {done}/{len(scene_ids)}  ({len(failures)} failed)", flush=True
+                )
     for line in failures[:20]:
         print(f"  FAIL {line}", flush=True)
     print(f"[{name}] done; {len(failures)} failure(s)", flush=True)
@@ -169,24 +205,42 @@ def run_masks(paths, rows, *, workers: int, device: str, skip_existing: bool) ->
     todo = [
         r["scene_id"]
         for r in rows
-        if not skip_existing or not (paths.feature_dir("gt", r["scene_id"]) / "bboxes.npz").is_file()
+        if not skip_existing
+        or not (paths.feature_dir("gt", r["scene_id"]) / "bboxes.npz").is_file()
     ]
     results = _run_pool(
-        "masks", _masks_worker, todo, workers=workers, data_root=paths.data_root, device=device, knobs={}
+        "masks",
+        _masks_worker,
+        todo,
+        workers=workers,
+        data_root=paths.data_root,
+        device=device,
+        knobs={},
     )
     frames = sum(r[2] for r in results)
     people = sum(r[3] for r in results)
-    print(f"[masks] {frames:,} valid person-frames, {people:,} valid people", flush=True)
+    print(
+        f"[masks] {frames:,} valid person-frames, {people:,} valid people", flush=True
+    )
 
 
-def run_contacts(paths, rows, *, workers: int, device: str, skip_existing: bool, knobs: dict) -> None:
+def run_contacts(
+    paths, rows, *, workers: int, device: str, skip_existing: bool, knobs: dict
+) -> None:
     todo = [
         r["scene_id"]
         for r in rows
-        if not skip_existing or not (paths.feature_dir("gt", r["scene_id"]) / "contacts.npz").is_file()
+        if not skip_existing
+        or not (paths.feature_dir("gt", r["scene_id"]) / "contacts.npz").is_file()
     ]
     results = _run_pool(
-        "contacts", _contacts_worker, todo, workers=workers, data_root=paths.data_root, device=device, knobs=knobs
+        "contacts",
+        _contacts_worker,
+        todo,
+        workers=workers,
+        data_root=paths.data_root,
+        device=device,
+        knobs=knobs,
     )
     ok = [r for r in results if not r[1]]
     if ok:
@@ -208,16 +262,25 @@ def run_contacts(paths, rows, *, workers: int, device: str, skip_existing: bool,
         )
 
 
-def run_forces(paths, rows, *, workers: int, device: str, skip_existing: bool, knobs: dict) -> None:
+def run_forces(
+    paths, rows, *, workers: int, device: str, skip_existing: bool, knobs: dict
+) -> None:
     todo = [
         r["scene_id"]
         for r in rows
-        if not skip_existing or not (paths.feature_dir("gt", r["scene_id"]) / "forces.npz").is_file()
+        if not skip_existing
+        or not (paths.feature_dir("gt", r["scene_id"]) / "forces.npz").is_file()
     ]
     # The solve is a few hundred tiny L-BFGS steps: launch-bound on a GPU, where
     # workers only queue behind each other, so it runs on the cores and scales with them.
     results = _run_pool(
-        "forces", _forces_worker, todo, workers=workers, data_root=paths.data_root, device=device, knobs=knobs
+        "forces",
+        _forces_worker,
+        todo,
+        workers=workers,
+        data_root=paths.data_root,
+        device=device,
+        knobs=knobs,
     )
     ok = [r for r in results if not r[1]]
     if ok:
@@ -258,36 +321,63 @@ def run_select(paths, rows, *, apply: bool) -> None:
         flush=True,
     )
     if not apply:
-        print("[select] dry run — pass --apply to clear human_selected on the dead scenes", flush=True)
+        print(
+            "[select] dry run — pass --apply to clear human_selected on the dead scenes",
+            flush=True,
+        )
         return
     if not dead:
         return
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     rollback = paths.scenes_root / f"_unselect_{stamp}.json"
     rollback.write_text(
-        json.dumps({"reason": "label_bedlam2: no person has a valid frame", "scene_ids": dead}, indent=1)
+        json.dumps(
+            {"reason": "label_bedlam2: no person has a valid frame", "scene_ids": dead},
+            indent=1,
+        )
     )
     conn = paths.connect_rw()
     with conn:
-        conn.executemany("UPDATE scenes SET human_selected = 0 WHERE scene_id = ?", [(s,) for s in dead])
+        conn.executemany(
+            "UPDATE scenes SET human_selected = 0 WHERE scene_id = ?",
+            [(s,) for s in dead],
+        )
     conn.close()
-    print(f"[select] cleared human_selected on {len(dead):,} scene(s); rollback list at {rollback}", flush=True)
+    print(
+        f"[select] cleared human_selected on {len(dead):,} scene(s); rollback list at {rollback}",
+        flush=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--step", default="all", choices=("masks", "contacts", "forces", "select", "all"))
+    p.add_argument(
+        "--step",
+        default="all",
+        choices=("masks", "contacts", "forces", "select", "all"),
+    )
     p.add_argument("--config", type=Path, help="a delta over configs/bedlam.toml")
     p.add_argument("--data-root", type=Path, default=None)
     p.add_argument("--scenes", default=None, help="comma-separated scene_ids")
-    p.add_argument("--sample", type=int, default=None, help="a deterministic random subset, drawn with --seed")
+    p.add_argument(
+        "--sample",
+        type=int,
+        default=None,
+        help="a deterministic random subset, drawn with --seed",
+    )
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument(
-        "--skip-existing", action="store_true", help="leave scenes that already have the step's artifact alone"
+        "--skip-existing",
+        action="store_true",
+        help="leave scenes that already have the step's artifact alone",
     )
-    p.add_argument("--apply", action="store_true", help="select: actually clear human_selected (default is a dry run)")
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="select: actually clear human_selected (default is a dry run)",
+    )
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
 
     cfg = configuration.load(args.config, defaults=CONFIG)
@@ -306,18 +396,35 @@ def main(argv: list[str] | None = None) -> int:
     paths = scene_db.ScenePaths(args.data_root or BEDLAM2_OUR)
     with paths.connect() as conn:
         rows = scene_db.select_targets(conn, categories=(), rope_supported=None)
-    rows = scene_db.resolve_rows(rows, scenes=args.scenes, sample=args.sample, limit=args.limit, seed=args.seed)
+    rows = scene_db.resolve_rows(
+        rows, scenes=args.scenes, sample=args.sample, limit=args.limit, seed=args.seed
+    )
     if not rows:
         print("[label_bedlam2] no scenes match the selection", flush=True)
         return 1
 
-    steps = ("masks", "contacts", "forces", "select") if args.step == "all" else (args.step,)
+    steps = (
+        ("masks", "contacts", "forces", "select")
+        if args.step == "all"
+        else (args.step,)
+    )
     for step in steps:
         if step == "masks":
-            run_masks(paths, rows, workers=args.workers, device=device, skip_existing=args.skip_existing)
+            run_masks(
+                paths,
+                rows,
+                workers=args.workers,
+                device=device,
+                skip_existing=args.skip_existing,
+            )
         elif step == "contacts":
             run_contacts(
-                paths, rows, workers=args.workers, device=device, skip_existing=args.skip_existing, knobs=knobs
+                paths,
+                rows,
+                workers=args.workers,
+                device=device,
+                skip_existing=args.skip_existing,
+                knobs=knobs,
             )
         elif step == "forces":
             run_forces(

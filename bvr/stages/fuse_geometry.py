@@ -71,28 +71,59 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
     def prepare(index: int, image: np.ndarray) -> tuple[np.ndarray, ...]:
         """The CPU part of one frame: its depth, confidence and colours, and which pixels are scene and human."""
         maps = np.load(clip.find(paths.VGGT_DEPTH) / f"frame_{index:06d}.npz")
-        depth, confidence = maps["depth"].astype(np.float32), maps["depth_conf"].astype(np.float32)
+        depth, confidence = (
+            maps["depth"].astype(np.float32),
+            maps["depth_conf"].astype(np.float32),
+        )
         valid = clean_depth(depth, edge_rtol=options["edge_rtol"])
-        owner = np.full(size, -1, np.int32)  # the tracked person seen at each pixel; the first one where masks overlap
+        owner = np.full(
+            size, -1, np.int32
+        )  # the tracked person seen at each pixel; the first one where masks overlap
         for person in tracked:
-            mask = files.read_mask(clip.find(paths.SAM3) / f"{person:02d}" / f"frame_{index:06d}.png")
-            mask = cv2.resize(mask.astype(np.uint8), size[::-1], interpolation=cv2.INTER_NEAREST) > 0
+            mask = files.read_mask(
+                clip.find(paths.SAM3) / f"{person:02d}" / f"frame_{index:06d}.png"
+            )
+            mask = (
+                cv2.resize(
+                    mask.astype(np.uint8), size[::-1], interpolation=cv2.INTER_NEAREST
+                )
+                > 0
+            )
             owner[mask & (owner < 0)] = person
         scene = valid & ~_dilate(owner >= 0, options["human_dilate"])
         if options["conf_drop_q"] > 0 and valid.any():
-            scene &= confidence >= np.quantile(confidence[valid], options["conf_drop_q"])
+            scene &= confidence >= np.quantile(
+                confidence[valid], options["conf_drop_q"]
+            )
         human = valid & np.isin(owner, climbers)
-        colors = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2RGB), size[::-1], interpolation=cv2.INTER_AREA)
+        colors = cv2.resize(
+            cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
+            size[::-1],
+            interpolation=cv2.INTER_AREA,
+        )
         return depth, confidence, colors, scene, human, owner
 
     scene, human, medians = [], [], []
-    for row, maps in enumerate(_prefetched(prepare, enumerate(_frames(clip.video, len(extrinsics))))):
+    for row, maps in enumerate(
+        _prefetched(prepare, enumerate(_frames(clip.video, len(extrinsics))))
+    ):
         depth, confidence, colors, scene_pixels, human_pixels, owner = maps
         if scene_pixels.any():
             medians.append(float(np.median(depth[scene_pixels])))
-        depth, confidence, colors, scene_pixels, human_pixels, owner = (torch.from_numpy(a).to(device) for a in maps)
-        cameras = torch.from_numpy(intrinsics[row]).to(device), torch.from_numpy(extrinsics[row]).to(device)
-        scene.append((backproject(depth, *cameras, mask=scene_pixels), confidence[scene_pixels], colors[scene_pixels]))
+        depth, confidence, colors, scene_pixels, human_pixels, owner = (
+            torch.from_numpy(a).to(device) for a in maps
+        )
+        cameras = (
+            torch.from_numpy(intrinsics[row]).to(device),
+            torch.from_numpy(extrinsics[row]).to(device),
+        )
+        scene.append(
+            (
+                backproject(depth, *cameras, mask=scene_pixels),
+                confidence[scene_pixels],
+                colors[scene_pixels],
+            )
+        )
         human.append(
             (
                 backproject(depth, *cameras, mask=human_pixels),
@@ -103,21 +134,42 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
             )
         )
     if not medians:
-        raise ValueError(f"{clip.name}: no scene depth survives the masks and the filters")
+        raise ValueError(
+            f"{clip.name}: no scene depth survives the masks and the filters"
+        )
 
     # The voxel is what a voxel_px-pixel patch covers at the median scene depth, so the world's scale cancels.
-    voxel = options["voxel_px"] * float(np.median(medians)) / float(np.median(intrinsics[:, 0, 0]))
-    points, confidence, colors, count, cells = _merge(*(torch.cat(part) for part in zip(*scene)), voxel)
-    seen = _visible(points, extrinsics, intrinsics, size, bin_px=options["voxel_px"], voxel=voxel)
+    voxel = (
+        options["voxel_px"]
+        * float(np.median(medians))
+        / float(np.median(intrinsics[:, 0, 0]))
+    )
+    points, confidence, colors, count, cells = _merge(
+        *(torch.cat(part) for part in zip(*scene)), voxel
+    )
+    seen = _visible(
+        points, extrinsics, intrinsics, size, bin_px=options["voxel_px"], voxel=voxel
+    )
     kept = seen.clone()
     kept[seen] = large_component_mask(cells[seen], options["min_scene_voxels"])
-    points, confidence, colors, count = points[kept], confidence[kept], colors[kept], count[kept]
-    normals = estimate_point_normals(points, centers(torch.from_numpy(extrinsics)).to(points), k=options["normal_k"])
+    points, confidence, colors, count = (
+        points[kept],
+        confidence[kept],
+        colors[kept],
+        count[kept],
+    )
+    normals = estimate_point_normals(
+        points, centers(torch.from_numpy(extrinsics)).to(points), k=options["normal_k"]
+    )
 
     height, width = int(camera["image_height"]), int(camera["image_width"])
     intrinsics_video = denormalize_K(camera["intrinsics"], height, width)
-    motion = image_motion(extrinsics, intrinsics_video, width, height, points.cpu().numpy())
-    human_points, human_confidence, human_colors, people, frames = (torch.cat(part) for part in zip(*human))
+    motion = image_motion(
+        extrinsics, intrinsics_video, width, height, points.cpu().numpy()
+    )
+    human_points, human_confidence, human_colors, people, frames = (
+        torch.cat(part) for part in zip(*human)
+    )
     with files.staged_directory(clip.path(paths.FUSED)) as folder:
         files.save_npz(
             folder / "transform.npz",
@@ -142,14 +194,24 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
             folder / "scene.npz",
             "bvr-scene",
             voxel_size=np.float32(voxel),
-            **_numpy(points=points, colors=colors, confidence=confidence, normals=normals, count=count),
+            **_numpy(
+                points=points,
+                colors=colors,
+                confidence=confidence,
+                normals=normals,
+                count=count,
+            ),
         )
         files.save_npz(
             folder / "human.npz",
             "bvr-human-points",
             frame_indices=camera["frame_indices"].astype(np.int32),
             **_numpy(
-                points=human_points, colors=human_colors, confidence=human_confidence, frame_id=frames, obj_id=people
+                points=human_points,
+                colors=human_colors,
+                confidence=human_confidence,
+                frame_id=frames,
+                obj_id=people,
             ),
         )
     log.info(
@@ -179,7 +241,12 @@ def _merge(
     centroids, members, count, _ = voxel_downsample(points, voxel, origin=origin)
     first = count.numel()
     confidence = group_reduce(confidence, members, first, "amax")
-    colors = torch.zeros((first, 3), device=points.device).index_add_(0, members, colors.float()) / count[:, None]
+    colors = (
+        torch.zeros((first, 3), device=points.device).index_add_(
+            0, members, colors.float()
+        )
+        / count[:, None]
+    )
 
     _, members, _, cells = voxel_downsample(centroids, voxel, origin=origin, shift=0.5)
     second, weight = len(cells), count.to(points.dtype)
@@ -187,9 +254,9 @@ def _merge(
 
     def mean(values: torch.Tensor) -> torch.Tensor:
         return (
-            torch.zeros((second, 3), dtype=values.dtype, device=points.device).index_add_(
-                0, members, values * weight[:, None]
-            )
+            torch.zeros(
+                (second, 3), dtype=values.dtype, device=points.device
+            ).index_add_(0, members, values * weight[:, None])
             / total[:, None]
         )
 
@@ -222,12 +289,16 @@ def _visible(
     columns = int(np.ceil(width / bin_px))
     bins = int(np.ceil(height / bin_px)) * columns
     keep = torch.zeros(len(points), dtype=torch.bool, device=points.device)
-    for extrinsic, intrinsic in zip(torch.from_numpy(extrinsics).to(points), torch.from_numpy(intrinsics).to(points)):
+    for extrinsic, intrinsic in zip(
+        torch.from_numpy(extrinsics).to(points), torch.from_numpy(intrinsics).to(points)
+    ):
         local = points @ extrinsic[:3, :3].T + extrinsic[:3, 3]
         depth = local[:, 2]
         u = intrinsic[0, 0] * local[:, 0] / depth + intrinsic[0, 2]
         v = intrinsic[1, 1] * local[:, 1] / depth + intrinsic[1, 2]
-        inside = torch.where((depth > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height))[0]
+        inside = torch.where(
+            (depth > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
+        )[0]
         cell = (v[inside] / bin_px).long() * columns + (u[inside] / bin_px).long()
         front = torch.full((bins,), torch.inf, dtype=depth.dtype, device=depth.device)
         front.scatter_reduce_(0, cell, depth[inside], "amin", include_self=False)
@@ -243,7 +314,9 @@ def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
     """``mask (H, W)`` grown by ``radius`` pixels with an elliptical element."""
     if radius <= 0:
         return mask
-    element = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    element = cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1)
+    )
     return cv2.dilate(mask.astype(np.uint8), element) > 0
 
 
@@ -257,7 +330,9 @@ def _frames(video, count: int) -> Iterator[np.ndarray]:
         raise ValueError(f"{paths.VGGT_CAMERA} has {count} frames, the video {decoded}")
 
 
-def _prefetched(function: Callable[..., tuple], items: Iterable[tuple], ahead: int = 8) -> Iterator[tuple]:
+def _prefetched(
+    function: Callable[..., tuple], items: Iterable[tuple], ahead: int = 8
+) -> Iterator[tuple]:
     """``function(*item)`` for each item, in order, computed on four threads at most ``ahead`` items in advance.
 
     Reading and cleaning a frame is CPU work (decompression, the edge filter, mask images); this keeps it off the

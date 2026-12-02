@@ -32,7 +32,9 @@ from bvr.terms import dynamics, motion, objective
 FORCE_METHOD = "bedlam2-kindyn-frozen-v2"
 
 
-def edge_weights(held: torch.Tensor, height: torch.Tensor, *, fps: float, speed_m_s: float) -> torch.Tensor:
+def edge_weights(
+    held: torch.Tensor, height: torch.Tensor, *, fps: float, speed_m_s: float
+) -> torch.Tensor:
     """Where ``force_edge`` prices a force, ``(P, T, F)``: the first and last frame of each contact interval.
 
     ``held (P, T, F)`` bool is where a contact frame touches; ``height (P, T)`` the root's height in metres. A
@@ -55,7 +57,12 @@ def edge_weights(held: torch.Tensor, height: torch.Tensor, *, fps: float, speed_
 
 
 def scene_forces(
-    gt_dir: Path, *, human: bh.HumanModel, config: dict, edge_weight: float, edge_speed_m_s: float
+    gt_dir: Path,
+    *,
+    human: bh.HumanModel,
+    config: dict,
+    edge_weight: float,
+    edge_speed_m_s: float,
 ) -> dict:
     """Solve every person in one BEDLAM2 scene, the people as one batch.
 
@@ -74,9 +81,13 @@ def scene_forces(
     names = list(human.contact_frames.names)
     label_names = [str(n) for n in labels["contact_frame_names"]]
     if label_names != names:
-        raise ValueError(f"{gt_dir / 'contacts.npz'} labels {label_names} but the body has contact frames {names}")
+        raise ValueError(
+            f"{gt_dir / 'contacts.npz'} labels {label_names} but the body has contact frames {names}"
+        )
     if not np.array_equal(labels["object_ids"], meta["object_ids"]):
-        raise ValueError(f"{gt_dir / 'contacts.npz'} labels other people than smplx.npz")
+        raise ValueError(
+            f"{gt_dir / 'contacts.npz'} labels other people than smplx.npz"
+        )
 
     options = config["stages"]["kindyn_1"]
     half_angle = float(config["friction"]["half_angle_deg"])
@@ -88,13 +99,22 @@ def scene_forces(
     tracked = torch.ones(people, frames, dtype=torch.bool, device=device)
     time = motion.Time(fps)
     identity = dynamics.under_gravity(
-        body.bake(human, torch.as_tensor(meta["betas"], device=device)), torch.as_tensor(down, device=device)
+        body.bake(human, torch.as_tensor(meta["betas"], device=device)),
+        torch.as_tensor(down, device=device),
     )
     # The pyramids stand where the pose puts the skin.
     state = objective.posed(identity, q)
-    edges = dynamics.cone_edges(body.frame_normals(body.contact_frames(state)), half_angle) * held[..., None, None]
+    edges = (
+        dynamics.cone_edges(body.frame_normals(body.contact_frames(state)), half_angle)
+        * held[..., None, None]
+    )
     up = -torch.nn.functional.normalize(torch.as_tensor(down, device=device), dim=0)
-    edge = edge_weights(held, state.joint_translations[..., 0, :] @ up, fps=fps, speed_m_s=edge_speed_m_s)
+    edge = edge_weights(
+        held,
+        state.joint_translations[..., 0, :] @ up,
+        fps=fps,
+        speed_m_s=edge_speed_m_s,
+    )
     weight = dynamics.weight(identity)
     rows = dynamics.counted_rows(time, tracked, held)
     scale = 0.5 / (rows.sum(dim=1).clamp_min(1) * weight.square())
@@ -113,11 +133,16 @@ def scene_forces(
     )
     problem.scalar(
         "force_edge",
-        lambda forces: scale * (edge[..., None] * forces.square()).flatten(1).sum(dim=1),
+        lambda forces: (
+            scale * (edge[..., None] * forces.square()).flatten(1).sum(dim=1)
+        ),
         reads=("forces",),
         weight=0.0,
     )
-    weights = {**{name: options["weights"][name] for name in dynamics.TERMS}, "force_edge": edge_weight}
+    weights = {
+        **{name: options["weights"][name] for name in dynamics.TERMS},
+        "force_edge": edge_weight,
+    }
     result = optim.run(
         problem,
         [
@@ -153,7 +178,9 @@ def scene_forces(
     return {
         "force_method": np.str_(FORCE_METHOD),
         "frame_forces": numpy(forces),  # (P, N, F, 3) world N
-        "contact_forces_world": numpy(forces.new_zeros(people, frames, joints, 3).index_add(2, parents, forces)),
+        "contact_forces_world": numpy(
+            forces.new_zeros(people, frames, joints, 3).index_add(2, parents, forces)
+        ),
         "joints_world": numpy(state.joint_translations),  # (P, N, J, 3)
         "torque_mag": numpy(sizes),  # (P, N, J)
         "joint_torques": numpy(torques),  # (P, N, nv)
@@ -175,7 +202,12 @@ def scene_forces(
         "gravity_world": down,
         "cone_half_angle_deg": np.float32(half_angle),
         "edge_speed_m_s": np.float32(edge_speed_m_s),
-        "weights": np.str_(json.dumps({name: value for name, value in weights.items() if value}, sort_keys=True)),
+        "weights": np.str_(
+            json.dumps(
+                {name: value for name, value in weights.items() if value},
+                sort_keys=True,
+            )
+        ),
     }
 
 

@@ -73,12 +73,21 @@ def world_from_mocap(clip: Path) -> tuple[np.ndarray, np.ndarray]:
     meta = json.loads((clip / "meta.json").read_text())
     missing = [k for k in ("R_cam_from_mocap", "t_cam_from_mocap") if k not in meta]
     if missing:
-        raise SystemExit(f"{clip.name}: meta.json has no {missing} — the importer must compose them")
+        raise SystemExit(
+            f"{clip.name}: meta.json has no {missing} — the importer must compose them"
+        )
     rotation = np.asarray(meta["R_cam_from_mocap"], np.float64).reshape(3, 3)
     translation = np.asarray(meta["t_cam_from_mocap"], np.float64).reshape(3)
-    if np.abs(rotation @ rotation.T - np.eye(3)).max() > 1e-3 or np.linalg.det(rotation) < 0:
-        raise SystemExit(f"{clip.name}: R_cam_from_mocap is not a rotation (det {np.linalg.det(rotation):.3f})")
-    if np.linalg.norm(translation) > 50.0:  # a lab camera sits metres, not millimetres, away
+    if (
+        np.abs(rotation @ rotation.T - np.eye(3)).max() > 1e-3
+        or np.linalg.det(rotation) < 0
+    ):
+        raise SystemExit(
+            f"{clip.name}: R_cam_from_mocap is not a rotation (det {np.linalg.det(rotation):.3f})"
+        )
+    if (
+        np.linalg.norm(translation) > 50.0
+    ):  # a lab camera sits metres, not millimetres, away
         raise SystemExit(
             f"{clip.name}: t_cam_from_mocap is {np.linalg.norm(translation):.0f} "
             "long — metres expected, this looks like millimetres"
@@ -99,19 +108,27 @@ def gravity_check(out_clip: Path, rotation: np.ndarray) -> tuple[float, str]:
     gravity = np.load(path)
     ours = np.asarray(gravity["gravity_world"], np.float64)
     theirs = rotation @ MOCAP_DOWN
-    cos = float(ours @ theirs / max(np.linalg.norm(ours) * np.linalg.norm(theirs), 1e-12))
+    cos = float(
+        ours @ theirs / max(np.linalg.norm(ours) * np.linalg.norm(theirs), 1e-12)
+    )
     source = str(gravity["source"]) if "source" in gravity.files else "unknown"
     return float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))), source
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--source", type=Path, default=PROCESSED, help="the processed clip root")
+    ap.add_argument(
+        "--source", type=Path, default=PROCESSED, help="the processed clip root"
+    )
     ap.add_argument("--save-dir", type=Path, required=True, help="the run root")
     args = ap.parse_args(argv)
 
     written = 0
-    clips = sorted(p for p in args.source.iterdir() if (p / "forces.npz").exists() and (p / "meta.json").exists())
+    clips = sorted(
+        p
+        for p in args.source.iterdir()
+        if (p / "forces.npz").exists() and (p / "meta.json").exists()
+    )
     for clip in clips:
         out_clip = args.save_dir / clip.name
         if not out_clip.is_dir():
@@ -122,9 +139,15 @@ def main(argv: list[str] | None = None) -> int:
 
         captured = np.asarray(gt["captured"], bool)  # (N, 4)
         blank = ~captured[..., None]
-        reaction = np.where(blank, np.nan, np.asarray(gt["force"], np.float64) @ rotation.T)
-        cop = np.where(blank, np.nan, np.asarray(gt["cop"], np.float64) @ rotation.T + translation)
-        torque = np.where(blank, np.nan, np.asarray(gt["free_torque"], np.float64) @ rotation.T)
+        reaction = np.where(
+            blank, np.nan, np.asarray(gt["force"], np.float64) @ rotation.T
+        )
+        cop = np.where(
+            blank, np.nan, np.asarray(gt["cop"], np.float64) @ rotation.T + translation
+        )
+        torque = np.where(
+            blank, np.nan, np.asarray(gt["free_torque"], np.float64) @ rotation.T
+        )
 
         angle, gravity_source = gravity_check(out_clip, rotation)
         write_sensor_forces(

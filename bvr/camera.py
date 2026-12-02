@@ -22,11 +22,16 @@ def to_camera(points: torch.Tensor, extrinsics: torch.Tensor) -> torch.Tensor:
     return points @ extrinsics[:, :3, :3].mT + extrinsics[:, None, :3, 3]
 
 
-def project(points: torch.Tensor, extrinsics: torch.Tensor, intrinsics: torch.Tensor) -> torch.Tensor:
+def project(
+    points: torch.Tensor, extrinsics: torch.Tensor, intrinsics: torch.Tensor
+) -> torch.Tensor:
     """Pixels ``(..., T, K, 2)`` of world points ``(..., T, K, 3)``; ``intrinsics`` is ``(T, 3, 3)``."""
     camera = to_camera(points, extrinsics)
     focal = torch.stack((intrinsics[:, 0, 0], intrinsics[:, 1, 1]), dim=-1)[:, None]
-    return focal * camera[..., :2] / camera[..., 2:].clamp_min(NEAR) + intrinsics[:, None, :2, 2]
+    return (
+        focal * camera[..., :2] / camera[..., 2:].clamp_min(NEAR)
+        + intrinsics[:, None, :2, 2]
+    )
 
 
 def centers(extrinsics: torch.Tensor) -> torch.Tensor:

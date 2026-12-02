@@ -20,11 +20,20 @@ from bvr.terms import objective, visual
 
 #: A camera on the world's z axis, 3 m from the origin, looking back at it (rows: image right, image down, forward).
 FRONT_CAMERA = torch.tensor(
-    [[[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 3.0], [0.0, 0.0, 0.0, 1.0]]]
+    [
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 3.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    ]
 )
 
 
-def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_camera_sees(human: bh.HumanModel):
+def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_camera_sees(
+    human: bh.HumanModel,
+):
     """A body at rest, the camera in front: its own vertices nearer to the camera than the median explain the view
     better than the farther ones, because only vertices facing the camera are matched (3.4 times better here)."""
     q = torch.zeros(1, 1, human.model.nq)
@@ -52,26 +61,50 @@ def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_c
     assert losses[0] < losses[1]
 
 
-def test_the_scale_ruler_reads_the_side_of_the_body_that_faces_the_camera(human: bh.HumanModel):
+def test_the_scale_ruler_reads_the_side_of_the_body_that_faces_the_camera(
+    human: bh.HumanModel,
+):
     """A body 3 m in front of the camera, turned to face it, against a wall of depth points at 3 m that fills the
     image: the side facing the camera lies in front of the wall, so its log-depth ratio to the wall is negative
     (-0.012 here); the far side lies behind it."""
     height, width, focal, depth = 64, 48, 60.0, 3.0
-    pose = {name: np.zeros((1, 1, size), np.float32) for name, size in (("body_pose", 63), ("left_hand_pose", 45))}
+    pose = {
+        name: np.zeros((1, 1, size), np.float32)
+        for name, size in (("body_pose", 63), ("left_hand_pose", 45))
+    }
     smplx = {
         **pose,
         "right_hand_pose": pose["left_hand_pose"],
         "betas": np.zeros((1, 1, 10), np.float32),
-        "global_orient": np.array([[[math.pi, 0.0, 0.0]]], np.float32),  # head up in the image, face to the camera
+        "global_orient": np.array(
+            [[[math.pi, 0.0, 0.0]]], np.float32
+        ),  # head up in the image, face to the camera
         "transl": np.array([[[0.0, 0.0, depth]]], np.float32),
     }
     v, u = np.mgrid[:height, :width]
-    wall = np.stack(((u - width / 2) * depth / focal, (v - height / 2) * depth / focal, np.full(u.shape, depth)), -1)
+    wall = np.stack(
+        (
+            (u - width / 2) * depth / focal,
+            (v - height / 2) * depth / focal,
+            np.full(u.shape, depth),
+        ),
+        -1,
+    )
     count = height * width
-    points = {"points": wall.reshape(-1, 3), "confidence": np.ones(count), "obj_id": np.zeros(count)}
-    clouds = estimate_scale.Clouds({**points, "frame_id": np.zeros(count)}, np.zeros(1), np.eye(4)[None])
-    normalized = np.array([[[focal / width, 0.0, 0.5], [0.0, focal / height, 0.5], [0.0, 0.0, 1.0]]])
+    points = {
+        "points": wall.reshape(-1, 3),
+        "confidence": np.ones(count),
+        "obj_id": np.zeros(count),
+    }
+    clouds = estimate_scale.Clouds(
+        {**points, "frame_id": np.zeros(count)}, np.zeros(1), np.eye(4)[None]
+    )
+    normalized = np.array(
+        [[[focal / width, 0.0, 0.5], [0.0, focal / height, 0.5], [0.0, 0.0, 1.0]]]
+    )
     transform = {"vggt_height": height, "vggt_width": width, "intrinsics": normalized}
     options = {"min_inlier_verts": 50, "conf_drop_q": 0.3}
-    logs, weights = estimate_scale._ruler(human, smplx, np.ones((1, 1), bool), clouds, transform, options)
+    logs, weights = estimate_scale._ruler(
+        human, smplx, np.ones((1, 1), bool), clouds, transform, options
+    )
     assert weights[0, 0] > 0 and logs[0, 0] < 0

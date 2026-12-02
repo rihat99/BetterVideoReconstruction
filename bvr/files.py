@@ -62,10 +62,15 @@ def load_npz(path: Path, format: str) -> dict[str, np.ndarray]:
     if "format" in arrays:
         found, version = str(arrays.pop("format")), int(arrays.pop("format_version"))
         if found != format or version > FORMATS[format]:
-            raise ValueError(f"{path} is {found} version {version}; expected {format} up to version {FORMATS[format]}")
+            raise ValueError(
+                f"{path} is {found} version {version}; expected {format} up to version {FORMATS[format]}"
+            )
     elif "contact_frame_names" in arrays:
         arrays["contact_frame_names"] = np.array(
-            [_LEGACY_FRAME_NAMES.get(str(name), str(name)) for name in arrays["contact_frame_names"]]
+            [
+                _LEGACY_FRAME_NAMES.get(str(name), str(name))
+                for name in arrays["contact_frame_names"]
+            ]
         )
     return arrays
 
@@ -132,7 +137,9 @@ def video_writer(path: Path, rate: float, size: tuple[int, int]) -> cv2.VideoWri
     The rate is rounded to a hundredth. MPEG-4 holds a time base of at most 65535 ticks, and the exact rate of
     a frame-interpolated video (119.683 fps) needs more: the writer would not open.
     """
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), round(rate, 2), size)
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"mp4v"), round(rate, 2), size
+    )
     if not writer.isOpened():
         raise OSError(f"cannot write video {path}")
     return writer

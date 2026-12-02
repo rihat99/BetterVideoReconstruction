@@ -87,20 +87,36 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
     clouds = Clouds(points, smplx["object_ids"], transform["extrinsics"])
 
     readings = _ruler(human, smplx, tracked, clouds, transform, options)
-    ruler = combine_log_scales(*(reading.ravel() for reading in readings), mad_k=options["mad_k"])
+    ruler = combine_log_scales(
+        *(reading.ravel() for reading in readings), mad_k=options["mad_k"]
+    )
     pooled, fitted = ruler, None
     if options["prefit"]:
         keypoints = files.load_npz(clip.find(paths.SAPIENS_POSE), "bvr-keypoints")
-        people = np.flatnonzero(tracked.any(axis=1) & np.isin(smplx["object_ids"], keypoints["object_ids"]))
+        people = np.flatnonzero(
+            tracked.any(axis=1) & np.isin(smplx["object_ids"], keypoints["object_ids"])
+        )
         if len(people):
             pooled, readings, fitted = _prefit(
-                human, smplx, keypoints, tracked, people, clouds, transform, ruler, options
+                human,
+                smplx,
+                keypoints,
+                tracked,
+                people,
+                clouds,
+                transform,
+                ruler,
+                options,
             )
         else:
-            log.warning("no person with a tracked frame and keypoints: the pre-fit keeps the converter's bodies")
+            log.warning(
+                "no person with a tracked frame and keypoints: the pre-fit keeps the converter's bodies"
+            )
     scale = pooled["scale"]
     # A ratio of extents, so it reads the same before and after the scale.
-    smear = smear_median(points["points"], points["frame_id"], points["obj_id"], transform["extrinsics"])
+    smear = smear_median(
+        points["points"], points["frame_id"], points["obj_id"], transform["extrinsics"]
+    )
     log.info(
         "scale %.4f (ruler %.4f), MAD %.4f, %d of %d frames; median depth smear %.2f",
         scale,
@@ -117,16 +133,26 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
     files.save_npz(
         clip.path(paths.TRANSFORM),
         "bvr-transform",
-        **transform | {"extrinsics": extrinsics, "scale": np.float32(scale), "metric": np.bool_(True)},
+        **transform
+        | {
+            "extrinsics": extrinsics,
+            "scale": np.float32(scale),
+            "metric": np.bool_(True),
+        },
     )
     files.save_npz(
         clip.path(paths.SCENE),
         "bvr-scene",
         **scene
-        | {"points": scene["points"] * np.float32(scale), "voxel_size": np.float32(scene["voxel_size"] * scale)},
+        | {
+            "points": scene["points"] * np.float32(scale),
+            "voxel_size": np.float32(scene["voxel_size"] * scale),
+        },
     )
     files.save_npz(
-        clip.path(paths.HUMAN), "bvr-human-points", **points | {"points": points["points"] * np.float32(scale)}
+        clip.path(paths.HUMAN),
+        "bvr-human-points",
+        **points | {"points": points["points"] * np.float32(scale)},
     )
     files.save_npz(
         clip.path(paths.SCALE),
@@ -151,26 +177,49 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
 class Clouds:
     """The fused human points of a clip by person and frame, each frame's in its own camera's frame."""
 
-    def __init__(self, points: dict[str, np.ndarray], object_ids: np.ndarray, extrinsics: np.ndarray) -> None:
-        self.points, self.confidence, self.extrinsics = points["points"], points["confidence"], extrinsics
+    def __init__(
+        self,
+        points: dict[str, np.ndarray],
+        object_ids: np.ndarray,
+        extrinsics: np.ndarray,
+    ) -> None:
+        self.points, self.confidence, self.extrinsics = (
+            points["points"],
+            points["confidence"],
+            extrinsics,
+        )
         key = points["obj_id"].astype(np.int64) * len(extrinsics) + points["frame_id"]
         self.order = np.argsort(key, kind="stable")
-        first = object_ids.astype(np.int64)[:, None] * len(extrinsics) + np.arange(len(extrinsics))
-        self.bounds = np.searchsorted(key[self.order], np.stack((first, first + 1)))  # (2, P, T)
+        first = object_ids.astype(np.int64)[:, None] * len(extrinsics) + np.arange(
+            len(extrinsics)
+        )
+        self.bounds = np.searchsorted(
+            key[self.order], np.stack((first, first + 1))
+        )  # (2, P, T)
 
     def __call__(self, person: int, frame: int) -> tuple[np.ndarray, np.ndarray]:
         """The points ``(n, 3)`` of body-file row ``person`` in frame ``frame``, and their confidence."""
         own = self.order[self.bounds[0, person, frame] : self.bounds[1, person, frame]]
-        rotation, translation = self.extrinsics[frame, :3, :3], self.extrinsics[frame, :3, 3]
+        rotation, translation = (
+            self.extrinsics[frame, :3, :3],
+            self.extrinsics[frame, :3, 3],
+        )
         return self.points[own] @ rotation.T + translation, self.confidence[own]
 
 
 def _ruler(
-    human: bh.HumanModel, smplx: dict, tracked: np.ndarray, clouds: Clouds, transform: dict, options: dict
+    human: bh.HumanModel,
+    smplx: dict,
+    tracked: np.ndarray,
+    clouds: Clouds,
+    transform: dict,
+    options: dict,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The ruler's log-scale and weight per person and frame, ``(P, T)`` each, ``nan`` and 0 where there is none."""
     size = int(transform["vggt_height"]), int(transform["vggt_width"])
-    intrinsics = denormalize_K(transform["intrinsics"], *size)  # the pixels the cloud was back-projected from
+    intrinsics = denormalize_K(
+        transform["intrinsics"], *size
+    )  # the pixels the cloud was back-projected from
     logs, weights = np.full(tracked.shape, np.nan), np.zeros(tracked.shape)
     for person, seen in enumerate(tracked):
         frames = np.flatnonzero(seen)
@@ -181,15 +230,21 @@ def _ruler(
                 human,
                 bh.families.SMPLXClassic(
                     **{
-                        name: torch.as_tensor(smplx[name][person, frames], device=human.spec.device)
+                        name: torch.as_tensor(
+                            smplx[name][person, frames], device=human.spec.device
+                        )
                         for name in ("betas", *body.POSE_FIELDS)
                     }
                 ),
                 mass=False,  # the ruler reads vertices only: one bake per frame without the part inertias
             )
             mesh = identity.forward(q).vertices
-            facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(dim=-1) < 0  # the camera is the origin
-        for frame, vertices, front in zip(frames, mesh.cpu().numpy(), facing.cpu().numpy()):
+            facing = (vertex_normals(mesh, human.spec.faces) * mesh).sum(
+                dim=-1
+            ) < 0  # the camera is the origin
+        for frame, vertices, front in zip(
+            frames, mesh.cpu().numpy(), facing.cpu().numpy()
+        ):
             cloud, trust = clouds(person, frame)
             if len(cloud) >= options["min_inlier_verts"]:
                 logs[person, frame], weights[person, frame] = _reading(
@@ -214,14 +269,21 @@ def _reading(
     def pixels(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         depth = xyz[:, 2]
         safe = np.where(depth > 0, depth, 1.0)
-        u = np.rint(intrinsic[0, 0] * xyz[:, 0] / safe + intrinsic[0, 2]).astype(np.int64)
-        v = np.rint(intrinsic[1, 1] * xyz[:, 1] / safe + intrinsic[1, 2]).astype(np.int64)
+        u = np.rint(intrinsic[0, 0] * xyz[:, 0] / safe + intrinsic[0, 2]).astype(
+            np.int64
+        )
+        v = np.rint(intrinsic[1, 1] * xyz[:, 1] / safe + intrinsic[1, 2]).astype(
+            np.int64
+        )
         return v, u, (depth > 0) & (u >= 0) & (u < size[1]) & (v >= 0) & (v < size[0])
 
     v, u, inside = pixels(cloud)
     smear = smear_weight(alongray_smear(cloud[inside]))
     depth_map, trust_map = np.full(size, np.nan, np.float32), np.zeros(size, np.float32)
-    depth_map[v[inside], u[inside]], trust_map[v[inside], u[inside]] = cloud[inside, 2], trust[inside]
+    depth_map[v[inside], u[inside]], trust_map[v[inside], u[inside]] = (
+        cloud[inside, 2],
+        trust[inside],
+    )
     v, u, inside = pixels(vertices)
     body_depth, cloud_depth = vertices[inside, 2], depth_map[v[inside], u[inside]]
     trust = trust_map[v[inside], u[inside]]
@@ -244,7 +306,9 @@ def _prefit(
     transform: dict,
     ruler: dict,
     options: dict,
-) -> tuple[dict, tuple[np.ndarray, np.ndarray], tuple[np.ndarray, bh.Identity, torch.Tensor]]:
+) -> tuple[
+    dict, tuple[np.ndarray, np.ndarray], tuple[np.ndarray, bh.Identity, torch.Tensor]
+]:
     """Fit ``people`` (rows of the body file) and the scale together, round by round.
 
     Returns the last pooled reading, the readings ``(P, T)`` behind it, and the fit: ``people``, their bodies and their
@@ -253,24 +317,39 @@ def _prefit(
     device = human.spec.device
     tensor = partial(torch.as_tensor, device=device)
     seen = tracked[people]
-    betas = np.stack([np.median(smplx["betas"][person, seen[row]], axis=0) for row, person in enumerate(people)])
+    betas = np.stack(
+        [
+            np.median(smplx["betas"][person, seen[row]], axis=0)
+            for row, person in enumerate(people)
+        ]
+    )
     identity, start, _ = bh.from_classic(
         human,
         bh.families.SMPLXClassic(
             betas=tensor(betas)[:, None],
             **{
-                name: tensor(np.where(seen[..., None], np.nan_to_num(smplx[name][people]), 0.0))
+                name: tensor(
+                    np.where(seen[..., None], np.nan_to_num(smplx[name][people]), 0.0)
+                )
                 for name in body.POSE_FIELDS
             },
         ),
     )
-    cloud, counted, smear = (tensor(array) for array in _depth_points(clouds, people, seen, options))
+    cloud, counted, smear = (
+        tensor(array) for array in _depth_points(clouds, people, seen, options)
+    )
     sample = torch.arange(options["vertex_subsample"], device=device) * (
         human.spec.num_vertices / options["vertex_subsample"]
     )
     sample = torch.unique(sample.long().clamp_max(human.spec.num_vertices - 1))
-    sapiens = [list(keypoints["object_ids"]).index(person) for person in smplx["object_ids"][people]]
-    cameras = (torch.eye(4, device=device).expand(tracked.shape[1], 4, 4), tensor(transform["intrinsics_px_orig"]))
+    sapiens = [
+        list(keypoints["object_ids"]).index(person)
+        for person in smplx["object_ids"][people]
+    ]
+    cameras = (
+        torch.eye(4, device=device).expand(tracked.shape[1], 4, 4),
+        tensor(transform["intrinsics_px_orig"]),
+    )
     time, seen = motion.Time(float(transform["fps"])), tensor(seen)
 
     problem = optim.Problem(
@@ -281,7 +360,10 @@ def _prefit(
     problem.cached(terms.RobotManifold(human.model).project, name="pose", reads=("q",))
     problem.cached(bh.terms.human_state(identity, q="pose"), name="body")
     term = partial(problem.scalar, weight=0.0)
-    term("chamfer", _chamfer(cloud, counted, smear, sample, gm_scale_m=options["gm_chamfer_m"]))
+    term(
+        "chamfer",
+        _chamfer(cloud, counted, smear, sample, gm_scale_m=options["gm_chamfer_m"]),
+    )
     term(
         "reprojection",
         visual.keypoint_reprojection(
@@ -300,29 +382,57 @@ def _prefit(
     term("pose", visual.pose_prior(start))
     term("orientation", visual.orientation_prior(start))
     term("translation", _translation(start, seen))
-    term("start_velocity", _start_velocity(objective.posed(identity, start).joint_translations, seen, time))
+    term(
+        "start_velocity",
+        _start_velocity(
+            objective.posed(identity, start).joint_translations, seen, time
+        ),
+    )
 
-    fingers = torch.arange(human.model.nq, device=device) >= 7 + 4 * (body.BODY_JOINTS - 1)
+    fingers = torch.arange(human.model.nq, device=device) >= 7 + 4 * (
+        body.BODY_JOINTS - 1
+    )
     x, previous = problem.variables, ruler
     for round in range(1, options["rounds"] + 1):
-        held = {"log_scale": torch.zeros(1, dtype=torch.bool, device=device)} if round > 1 else {}
+        held = (
+            {"log_scale": torch.zeros(1, dtype=torch.bool, device=device)}
+            if round > 1
+            else {}
+        )
         result = optim.run(
             problem,
             [
                 optim.Phase(
-                    optim.TorchOptim(lambda parameters: torch.optim.Adam(parameters, lr=options["lr"])),
+                    optim.TorchOptim(
+                        lambda parameters: torch.optim.Adam(
+                            parameters, lr=options["lr"]
+                        )
+                    ),
                     options["iters"],
                     name=f"round {round}",
                     weights=options["weights"],
                     free={"q": ~fingers} | held,
                     stop_every=0,
-                    on_start=lambda problem, x: (x, {"visible": _facing(objective.posed(identity, x["q"]), sample)}),
+                    on_start=lambda problem, x: (
+                        x,
+                        {"visible": _facing(objective.posed(identity, x["q"]), sample)},
+                    ),
                 )
             ],
             x=x,
         )
-        readings = _measure(identity, result.x, cloud, counted, smear, sample, gm_scale_m=options["gm_chamfer_m"])
-        pooled = combine_log_scales(*(reading.ravel() for reading in readings), mad_k=options["mad_k"])
+        readings = _measure(
+            identity,
+            result.x,
+            cloud,
+            counted,
+            smear,
+            sample,
+            gm_scale_m=options["gm_chamfer_m"],
+        )
+        pooled = combine_log_scales(
+            *(reading.ravel() for reading in readings), mad_k=options["mad_k"]
+        )
         log.info(
             "round %d: s %.4f -> %.4f; %s",
             round,
@@ -333,20 +443,33 @@ def _prefit(
                 for name, loss in result.state.extra["terms"].items()
             ),
         )
-        x = {"q": result.x["q"], "log_scale": torch.full_like(result.x["log_scale"], pooled["log_scale"])}
+        x = {
+            "q": result.x["q"],
+            "log_scale": torch.full_like(result.x["log_scale"], pooled["log_scale"]),
+        }
         if abs(pooled["log_scale"] - previous["log_scale"]) < 1e-3:
             break
         previous = pooled
     logs, weights = np.full(tracked.shape, np.nan), np.zeros(tracked.shape)
     logs[people], weights[people] = readings
-    return pooled, (logs, weights), (people, identity, terms.RobotManifold(human.model).project(x["q"]))
+    return (
+        pooled,
+        (logs, weights),
+        (people, identity, terms.RobotManifold(human.model).project(x["q"])),
+    )
 
 
 def _save_prefit(
-    path, smplx: dict, tracked: np.ndarray, fitted: tuple[np.ndarray, bh.Identity, torch.Tensor] | None, scale: float
+    path,
+    smplx: dict,
+    tracked: np.ndarray,
+    fitted: tuple[np.ndarray, bh.Identity, torch.Tensor] | None,
+    scale: float,
 ) -> None:
     """Write the converter's classic fields with the fitted people's tracked frames replaced by their fit."""
-    fields = {name: smplx[name].astype(np.float32) for name in ("betas", *body.POSE_FIELDS)}
+    fields = {
+        name: smplx[name].astype(np.float32) for name in ("betas", *body.POSE_FIELDS)
+    }
     if fitted is not None:
         people, identity, q = fitted
         classic = bh.to_classic(identity, q)
@@ -362,7 +485,14 @@ def _save_prefit(
         scale=np.float32(scale),
         **{
             name: smplx[name]
-            for name in ("valid_mask", "object_ids", "num_people", "num_frames", "video_height", "video_width")
+            for name in (
+                "valid_mask",
+                "object_ids",
+                "num_people",
+                "num_frames",
+                "video_height",
+                "video_width",
+            )
         },
     )
 
@@ -381,14 +511,26 @@ def _depth_points(
             points, trust = clouds(person, frame)
             if len(points):
                 points = points[trust >= np.quantile(trust, options["conf_drop_q"])]
-            points = points[(np.arange(most) * (len(points) / most)).astype(np.int64)] if len(points) > most else points
-            cloud[row, frame, : len(points)], counted[row, frame, : len(points)] = points, True
+            points = (
+                points[(np.arange(most) * (len(points) / most)).astype(np.int64)]
+                if len(points) > most
+                else points
+            )
+            cloud[row, frame, : len(points)], counted[row, frame, : len(points)] = (
+                points,
+                True,
+            )
             smear[row, frame] = smear_weight(alongray_smear(points))
     return cloud, counted, smear
 
 
 def _chamfer(
-    cloud: torch.Tensor, counted: torch.Tensor, smear: torch.Tensor, sample: torch.Tensor, *, gm_scale_m: float
+    cloud: torch.Tensor,
+    counted: torch.Tensor,
+    smear: torch.Tensor,
+    sample: torch.Tensor,
+    *,
+    gm_scale_m: float,
 ) -> Term:
     """Term: each depth point near its nearest visible vertex, ``d^2 / (c^2 + d^2)`` with ``c = gm_scale_m / s``.
 
@@ -398,15 +540,31 @@ def _chamfer(
     people, frames = counted.shape[:2]
     points, real = cloud.flatten(0, 1), counted.flatten(0, 1)
 
-    def loss(body: bh.HumanState, log_scale: torch.Tensor, visible: torch.Tensor) -> torch.Tensor:
+    def loss(
+        body: bh.HumanState, log_scale: torch.Tensor, visible: torch.Tensor
+    ) -> torch.Tensor:
         scale = log_scale.exp()[..., None, None]  # (P, 1, 1, 1)
-        vertices, seen = (body.points(sample) / scale).flatten(0, 1), visible.flatten(0, 1)
-        matched = vertices.gather(1, _nearest(points, vertices.detach(), seen)[..., None].expand(-1, -1, 3))
+        vertices, seen = (
+            (body.points(sample) / scale).flatten(0, 1),
+            visible.flatten(0, 1),
+        )
+        matched = vertices.gather(
+            1, _nearest(points, vertices.detach(), seen)[..., None].expand(-1, -1, 3)
+        )
         squared = (points - matched).square().sum(dim=-1)
-        kernel = (gm_scale_m / scale.detach()).square().expand(-1, frames, 1, 1).reshape(-1, 1)
-        rows = (squared / (kernel + squared) * real).sum(dim=1) / real.sum(dim=1).clamp_min(1)
+        kernel = (
+            (gm_scale_m / scale.detach())
+            .square()
+            .expand(-1, frames, 1, 1)
+            .reshape(-1, 1)
+        )
+        rows = (squared / (kernel + squared) * real).sum(dim=1) / real.sum(
+            dim=1
+        ).clamp_min(1)
         weight = smear * (seen.any(dim=1) & real.any(dim=1)).view(people, frames)
-        return (rows.view(people, frames) * weight).sum(dim=1) / weight.sum(dim=1).clamp_min(1e-6)
+        return (rows.view(people, frames) * weight).sum(dim=1) / weight.sum(
+            dim=1
+        ).clamp_min(1e-6)
 
     return loss
 
@@ -421,7 +579,9 @@ def _translation(start: torch.Tensor, tracked: torch.Tensor) -> Term:
     return loss
 
 
-def _start_velocity(start: torch.Tensor, tracked: torch.Tensor, time: motion.Time) -> Term:
+def _start_velocity(
+    start: torch.Tensor, tracked: torch.Tensor, time: motion.Time
+) -> Term:
     """Term: the joints move as they do at the start, the mean of ``|D p - D p_start|^2`` over joints and counted rows.
 
     ``start (P, T, J, 3)`` are the start's joints and ``D`` is ``time.difference``, so the unit is m^2 per reference
@@ -430,8 +590,12 @@ def _start_velocity(start: torch.Tensor, tracked: torch.Tensor, time: motion.Tim
     rows, reference = time.rows(tracked, 1), time.difference(start)
 
     def loss(body: bh.HumanState) -> torch.Tensor:
-        error = (time.difference(body.joint_translations) - reference).square().sum(dim=-1)
-        return (error * rows[..., None]).sum(dim=(1, 2)) / (rows.sum(dim=1) * error.shape[-1]).clamp_min(1)
+        error = (
+            (time.difference(body.joint_translations) - reference).square().sum(dim=-1)
+        )
+        return (error * rows[..., None]).sum(dim=(1, 2)) / (
+            rows.sum(dim=1) * error.shape[-1]
+        ).clamp_min(1)
 
     return loss
 
@@ -454,15 +618,26 @@ def _measure(
     median of its votes, with their summed weight times its smear weight; a frame whose votes weigh nothing has none.
     """
     state = objective.posed(identity, x["q"])
-    vertices, seen = state.points(sample).flatten(0, 1), _facing(state, sample).flatten(0, 1)
+    vertices, seen = (
+        state.points(sample).flatten(0, 1),
+        _facing(state, sample).flatten(0, 1),
+    )
     points = (cloud * x["log_scale"].exp()[..., None, None]).flatten(0, 1)
-    matched = vertices.gather(1, _nearest(points, vertices, seen)[..., None].expand(-1, -1, 3))
+    matched = vertices.gather(
+        1, _nearest(points, vertices, seen)[..., None].expand(-1, -1, 3)
+    )
     depth, matched_depth = cloud.flatten(0, 1)[..., 2], matched[..., 2]
     real = counted.flatten(0, 1) & (depth > 0) & (matched_depth > 0)
-    weight = (1 + ((matched - points).norm(dim=-1) / gm_scale_m).square()).pow(-2) * real
-    ratio = torch.where(real, matched_depth.clamp_min(1e-9).log() - depth.clamp_min(1e-9).log(), 0.0)
+    weight = (1 + ((matched - points).norm(dim=-1) / gm_scale_m).square()).pow(
+        -2
+    ) * real
+    ratio = torch.where(
+        real, matched_depth.clamp_min(1e-9).log() - depth.clamp_min(1e-9).log(), 0.0
+    )
     logs, weights = np.full(len(points), np.nan), np.zeros(len(points))
-    for row, (votes, strengths) in enumerate(zip(ratio.cpu().numpy(), weight.cpu().numpy())):
+    for row, (votes, strengths) in enumerate(
+        zip(ratio.cpu().numpy(), weight.cpu().numpy())
+    ):
         if strengths.sum() > 1e-6:
             logs[row], weights[row] = weighted_median(votes, strengths), strengths.sum()
     shape = counted.shape[:2]
@@ -477,12 +652,20 @@ def _facing(state: bh.HumanState, sample: torch.Tensor) -> torch.Tensor:
 
 
 @torch.no_grad()
-def _nearest(points: torch.Tensor, vertices: torch.Tensor, visible: torch.Tensor) -> torch.Tensor:
+def _nearest(
+    points: torch.Tensor, vertices: torch.Tensor, visible: torch.Tensor
+) -> torch.Tensor:
     """The index of each point's nearest visible vertex ``(R, M)``, for ``points (R, M, 3)``, ``vertices (R, N, 3)``."""
     found = []
     for start in range(0, len(points), CHUNK):
-        distance = torch.cdist(points[start : start + CHUNK], vertices[start : start + CHUNK])
-        found.append(distance.masked_fill_(~visible[start : start + CHUNK, None], torch.inf).min(dim=-1).indices)
+        distance = torch.cdist(
+            points[start : start + CHUNK], vertices[start : start + CHUNK]
+        )
+        found.append(
+            distance.masked_fill_(~visible[start : start + CHUNK, None], torch.inf)
+            .min(dim=-1)
+            .indices
+        )
     return torch.cat(found)
 
 

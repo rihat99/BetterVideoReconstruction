@@ -61,13 +61,17 @@ TERMS = (
 def under_gravity(identity: bh.Identity, down: torch.Tensor) -> bh.Identity:
     """``identity`` in a world where gravity pulls along ``down (3,)``, a direction of any length."""
     gravity = torch.cat((GRAVITY * normalize(down, dim=0), down.new_zeros(3)))
-    return dataclasses.replace(identity, model=identity.model.with_values(gravity=gravity))
+    return dataclasses.replace(
+        identity, model=identity.model.with_values(gravity=gravity)
+    )
 
 
 def weight(identity: bh.Identity) -> torch.Tensor:
     """The body weight ``(P,)`` in newtons of each person of ``identity`` (:func:`bvr.body.bake`)."""
     if not identity.has_mass:
-        raise ValueError("the identity carries no mass (identity.has_mass is False): bake it with mass=True")
+        raise ValueError(
+            "the identity carries no mass (identity.has_mass is False): bake it with mass=True"
+        )
     return GRAVITY * identity.model.body_inertias[:, 0, :, 0].sum(dim=-1)
 
 
@@ -78,8 +82,15 @@ def joint_weights(model: Model, multipliers: dict[str, float]) -> torch.Tensor:
     ``spine``, ``right_index3`` is ``index``. A weak joint costs more, so a load that an arm or a leg could carry
     lands on the leg.
     """
-    groups = [name.removeprefix("left_").removeprefix("right_").rstrip("0123456789") for name in model.joint_names]
-    costs = [multipliers[group] for group, width in zip(groups[2:], model.nvs[2:]) for _ in range(width)]
+    groups = [
+        name.removeprefix("left_").removeprefix("right_").rstrip("0123456789")
+        for name in model.joint_names
+    ]
+    costs = [
+        multipliers[group]
+        for group, width in zip(groups[2:], model.nvs[2:])
+        for _ in range(width)
+    ]
     return torch.tensor(costs, dtype=model.dtype, device=model.device)
 
 
@@ -90,15 +101,29 @@ def cone_edges(normals: torch.Tensor, half_angle_deg: float) -> torch.Tensor:
     edges ``half_angle_deg`` off that axis. A non-negative combination of the edges stays inside the friction cone.
     """
     axis = -normals
-    seed = torch.where(axis[..., :1].abs() > 0.9, axis.new_tensor([0.0, 1.0, 0.0]), axis.new_tensor([1.0, 0.0, 0.0]))
+    seed = torch.where(
+        axis[..., :1].abs() > 0.9,
+        axis.new_tensor([0.0, 1.0, 0.0]),
+        axis.new_tensor([1.0, 0.0, 0.0]),
+    )
     first = normalize(torch.linalg.cross(axis, seed), dim=-1)
     second = torch.linalg.cross(axis, first)
     slope = math.tan(math.radians(half_angle_deg))
-    edges = torch.stack((axis + slope * first, axis - slope * first, axis + slope * second, axis - slope * second), -2)
+    edges = torch.stack(
+        (
+            axis + slope * first,
+            axis - slope * first,
+            axis + slope * second,
+            axis - slope * second,
+        ),
+        -2,
+    )
     return normalize(edges, dim=-1)
 
 
-def cone_forces(activation: torch.Tensor, edges: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+def cone_forces(
+    activation: torch.Tensor, edges: torch.Tensor, weight: torch.Tensor
+) -> torch.Tensor:
     """Cached value: world forces ``(P, T, F, 3)`` in newtons from ``activation (P, T, F, 4)`` in body weights.
 
     A force is ``softplus(weight * activation)`` newtons along each of the four ``edges (P, T, F, 4, 3)`` of its
@@ -108,7 +133,9 @@ def cone_forces(activation: torch.Tensor, edges: torch.Tensor, weight: torch.Ten
     the size of the pose's coordinates: one line search then steps both, and its first step is not lost in
     rounding.
     """
-    return torch.einsum("ptfg,ptfgd->ptfd", softplus(weight[:, None, None, None] * activation), edges)
+    return torch.einsum(
+        "ptfg,ptfgd->ptfd", softplus(weight[:, None, None, None] * activation), edges
+    )
 
 
 def stencil_rows(time: motion.Time, tracked: torch.Tensor) -> torch.Tensor:
@@ -121,14 +148,18 @@ def stencil_rows(time: motion.Time, tracked: torch.Tensor) -> torch.Tensor:
     return time.rows(pad(tracked, (time.stride, time.stride), value=True), 2)
 
 
-def counted_rows(time: motion.Time, tracked: torch.Tensor, held: torch.Tensor) -> torch.Tensor:
+def counted_rows(
+    time: motion.Time, tracked: torch.Tensor, held: torch.Tensor
+) -> torch.Tensor:
     """The frames whose inverse dynamics count, ``(P, T)`` bool: the stencil is tracked (:func:`stencil_rows`) and
     the person has a contact label, ``held (P, T, F)``, somewhere in the clip. A person without one is fitted
     kinematically: nothing holds the body up, so no row of theirs counts."""
     return stencil_rows(time, tracked) & held.any(dim=(1, 2))[:, None]
 
 
-def rates(time: motion.Time, velocity: torch.Tensor, acceleration: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def rates(
+    time: motion.Time, velocity: torch.Tensor, acceleration: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Velocity (per s) and acceleration (per s^2) of the pose at every frame, each ``(P, T, nv)``.
 
     ``velocity (P, T - h, nv)`` and ``acceleration (P, T - 2h, nv)`` are the strided derivatives of the pose per
@@ -138,11 +169,18 @@ def rates(time: motion.Time, velocity: torch.Tensor, acceleration: torch.Tensor)
     """
     stride, rate = time.stride, motion.REFERENCE_RATE
     ends = (0, 0, stride, stride)
-    return pad(0.5 * rate * (velocity[:, :-stride] + velocity[:, stride:]), ends), pad(rate**2 * acceleration, ends)
+    return pad(0.5 * rate * (velocity[:, :-stride] + velocity[:, stride:]), ends), pad(
+        rate**2 * acceleration, ends
+    )
 
 
 def torques(
-    body: bh.HumanState, velocity: torch.Tensor, acceleration: torch.Tensor, forces: torch.Tensor, *, time: motion.Time
+    body: bh.HumanState,
+    velocity: torch.Tensor,
+    acceleration: torch.Tensor,
+    forces: torch.Tensor,
+    *,
+    time: motion.Time,
 ) -> torch.Tensor:
     """Cached value: inverse dynamics ``(P, T, nv)`` of a moving body under contact ``forces (P, T, F, 3)``.
 
@@ -152,13 +190,20 @@ def torques(
     """
     v, a = rates(time, velocity, acceleration)
     wrenches = contact_wrenches(
-        body.model, body.kinematics, forces=forces, frames=body.identity.human.contact_frames.names
+        body.model,
+        body.kinematics,
+        forces=forces,
+        frames=body.identity.human.contact_frames.names,
     )
-    return inverse_dynamics(body.model, body.kinematics, v=v, a=a, external_forces=wrenches)
+    return inverse_dynamics(
+        body.model, body.kinematics, v=v, a=a, external_forces=wrenches
+    )
 
 
 @torch.no_grad()
-def balance(state: bh.HumanState, time: motion.Time) -> tuple[torch.Tensor, torch.Tensor]:
+def balance(
+    state: bh.HumanState, time: motion.Time
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Inverse dynamics of a fixed motion, split: without contact, ``(P, T, nv)``, and what each contact frame adds.
 
     At a fixed pose inverse dynamics is affine in the contact forces: with forces ``f (P, T, F, 3)`` it is
@@ -170,7 +215,9 @@ def balance(state: bh.HumanState, time: motion.Time) -> tuple[torch.Tensor, torc
     velocity = motion.velocity(model, time)(state.q)
     v, a = rates(time, velocity, time.difference(velocity))
     free = inverse_dynamics(model, state.kinematics, v=v, a=a)
-    jacobians = kinematics.point_jacobian(model, state.kinematics, frames=names, points=free.new_zeros(len(names), 3))
+    jacobians = kinematics.point_jacobian(
+        model, state.kinematics, frames=names, points=free.new_zeros(len(names), 3)
+    )
     return free, jacobians
 
 
@@ -193,10 +240,18 @@ def readout(
     generalised = torques(state, velocity, time.difference(velocity), forces, time=time)
     generalised = generalised * stencil_rows(time, tracked)[..., None]
     sizes = torch.cat(
-        (generalised[..., :6].norm(dim=-1, keepdim=True), generalised[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1)),
+        (
+            generalised[..., :6].norm(dim=-1, keepdim=True),
+            generalised[..., 6:].unflatten(-1, (-1, 3)).norm(dim=-1),
+        ),
         dim=-1,
     )
-    return forces, generalised, generalised[..., :6] * counted[..., None], sizes * counted[..., None]
+    return (
+        forces,
+        generalised,
+        generalised[..., :6] * counted[..., None],
+        sizes * counted[..., None],
+    )
 
 
 def register(
@@ -234,30 +289,64 @@ def register(
     newtons = weight(identity)
     scale = 0.5 / (rows.sum(dim=1).clamp_min(1) * newtons.square())
     costs = joint_weights(identity.model, multipliers)
-    problem.cached(partial(cone_forces, edges=edges, weight=newtons), name="forces", reads=("activation",))
+    problem.cached(
+        partial(cone_forces, edges=edges, weight=newtons),
+        name="forces",
+        reads=("activation",),
+    )
     if fixed is None:
         problem.cached(
-            partial(torques, time=time), name="torques", reads=("body", "velocity", "acceleration", "forces")
+            partial(torques, time=time),
+            name="torques",
+            reads=("body", "velocity", "acceleration", "forces"),
         )
     else:
         free, jacobians = balance(fixed, time)
         problem.cached(
-            lambda forces: free - torch.einsum("ptfdr,ptfd->ptr", jacobians, forces), name="torques", reads=("forces",)
+            lambda forces: free - torch.einsum("ptfdr,ptfd->ptr", jacobians, forces),
+            name="torques",
+            reads=("forces",),
         )
 
     term = partial(problem.scalar, weight=0.0)
-    term("root_force", _squares(scale, rows[..., None], slice(0, 3)), reads=("torques",))
-    term("root_torque", _squares(scale, rows[..., None], slice(3, 6)), reads=("torques",))
+    term(
+        "root_force", _squares(scale, rows[..., None], slice(0, 3)), reads=("torques",)
+    )
+    term(
+        "root_torque", _squares(scale, rows[..., None], slice(3, 6)), reads=("torques",)
+    )
     term("force_magnitude", _squares(scale, 1.0), reads=("forces",))
     for order, name in enumerate(("rate", "acceleration", "jerk"), start=1):
-        problem.cached(partial(force_split, time=time, order=order), name=f"force_{name}", reads=("forces",))
+        problem.cached(
+            partial(force_split, time=time, order=order),
+            name=f"force_{name}",
+            reads=("forces",),
+        )
         steady = time.rows(held, order)[..., None]
-        term(f"force_{name}_magnitude", _squares(scale, steady, 0), reads=(f"force_{name}",))
-        term(f"force_{name}_direction", _squares(scale, steady, 1), reads=(f"force_{name}",))
-    term("torque_magnitude", _squares(scale, rows[..., None] * costs, slice(6, None)), reads=("torques",))
-    for order, (lower, name) in enumerate((("torques", "torque_rate"), ("torque_rate", "torque_acceleration")), 1):
+        term(
+            f"force_{name}_magnitude",
+            _squares(scale, steady, 0),
+            reads=(f"force_{name}",),
+        )
+        term(
+            f"force_{name}_direction",
+            _squares(scale, steady, 1),
+            reads=(f"force_{name}",),
+        )
+    term(
+        "torque_magnitude",
+        _squares(scale, rows[..., None] * costs, slice(6, None)),
+        reads=("torques",),
+    )
+    for order, (lower, name) in enumerate(
+        (("torques", "torque_rate"), ("torque_rate", "torque_acceleration")), 1
+    ):
         problem.cached(time.difference, name=name, reads=(lower,))
-        term(name, _squares(scale, time.rows(rows, order)[..., None] * costs, slice(6, None)), reads=(name,))
+        term(
+            name,
+            _squares(scale, time.rows(rows, order)[..., None] * costs, slice(6, None)),
+            reads=(name,),
+        )
 
 
 def force_split(forces: torch.Tensor, *, time: motion.Time, order: int) -> torch.Tensor:
@@ -269,12 +358,22 @@ def force_split(forces: torch.Tensor, *, time: motion.Time, order: int) -> torch
     change, stride, frames = forces, time.stride, forces.shape[1] - order * time.stride
     for _ in range(order):
         change = time.difference(change)
-    direction = normalize(sum(forces[:, step * stride : step * stride + frames] for step in range(order + 1)), dim=-1)
+    direction = normalize(
+        sum(
+            forces[:, step * stride : step * stride + frames]
+            for step in range(order + 1)
+        ),
+        dim=-1,
+    )
     along = (change * direction).sum(dim=-1, keepdim=True) * direction
     return torch.stack((along, change - along), dim=-1)
 
 
-def _squares(scale: torch.Tensor, counted: torch.Tensor | float, columns: slice | int = slice(None)) -> Term:
+def _squares(
+    scale: torch.Tensor,
+    counted: torch.Tensor | float,
+    columns: slice | int = slice(None),
+) -> Term:
     """Term: ``scale (P,)`` times the sum of squares of the last axis's ``columns`` of a value ``(P, ...)``, over
     the entries where ``counted`` (which broadcasts against them) holds."""
 

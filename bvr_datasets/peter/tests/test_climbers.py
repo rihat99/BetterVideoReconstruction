@@ -9,7 +9,9 @@ import pytest
 from bvr_datasets.peter.gt import shape
 
 
-def test_a_private_climber_without_the_local_file_stops_and_names_it(tmp_path, monkeypatch):
+def test_a_private_climber_without_the_local_file_stops_and_names_it(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(shape, "LOCAL", tmp_path / "climbers.local.toml")
     with pytest.raises(LookupError, match="climbers.local.toml") as error:
         shape.measured("b")

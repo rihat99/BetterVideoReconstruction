@@ -98,29 +98,52 @@ RIGS = {
     "climb_wall_2": (
         R_CW2_WALL_TO_WORLD,
         "wall-datasheet-v1",
-        [f"trial_0{n}{p}" for n, parts in [(1, 2), (2, 2), (3, 3)] for p in [f"_part{i + 1}" for i in range(parts)]],
+        [
+            f"trial_0{n}{p}"
+            for n, parts in [(1, 2), (2, 2), (3, 3)]
+            for p in [f"_part{i + 1}" for i in range(parts)]
+        ],
         NOTE_CW2,
     ),
-    "climb_wall_3": (R_CW3_WALL_TO_WORLD, "wall-datasheet-v1", ["(per inclination, no fit)"], NOTE_CW2),
+    "climb_wall_3": (
+        R_CW3_WALL_TO_WORLD,
+        "wall-datasheet-v1",
+        ["(per inclination, no fit)"],
+        NOTE_CW2,
+    ),
 }
 
 
 def per_frame(forces: np.ndarray, ratio: float, n_frames: int) -> np.ndarray:
     """Average the ~98.85 Hz samples into per-video-frame values, ``(N, 4, 3)``."""
     return np.stack(
-        [forces[int(i * ratio) : max(int((i + 1) * ratio), int(i * ratio) + 1)].mean(0) for i in range(n_frames)]
+        [
+            forces[int(i * ratio) : max(int((i + 1) * ratio), int(i * ratio) + 1)].mean(
+                0
+            )
+            for i in range(n_frames)
+        ]
     )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--rig", choices=sorted(RIGS), required=True, help="the rig the clips were filmed on")
-    ap.add_argument("--save-dir", type=Path, required=True, help="the run root to write into")
+    ap.add_argument(
+        "--rig",
+        choices=sorted(RIGS),
+        required=True,
+        help="the rig the clips were filmed on",
+    )
+    ap.add_argument(
+        "--save-dir", type=Path, required=True, help="the run root to write into"
+    )
     args = ap.parse_args()
 
     gt = PETER / args.rig
     rotation, method, calib_clips, note = RIGS[args.rig]
-    clips = sorted(p.name for p in gt.iterdir() if p.is_dir() and (p / "forces.npz").exists())
+    clips = sorted(
+        p.name for p in gt.iterdir() if p.is_dir() and (p / "forces.npz").exists()
+    )
     for clip in clips:
         out_dir = args.save_dir / clip
         if not out_dir.is_dir():
@@ -131,9 +154,15 @@ def main() -> None:
             print(f"{clip}: not 3-axis data, skipped")
             continue
         n = int(z["n_frames"])
-        s = per_frame(np.asarray(z["forces"], np.float32), float(z["fps"]) / float(z["video_fps"]), n)
+        s = per_frame(
+            np.asarray(z["forces"], np.float32),
+            float(z["fps"]) / float(z["video_fps"]),
+            n,
+        )
         # climb_wall_3 carries one rotation per wall inclination (the name's middle field).
-        clip_rotation = rotation[clip.split("_")[1]] if isinstance(rotation, dict) else rotation
+        clip_rotation = (
+            rotation[clip.split("_")[1]] if isinstance(rotation, dict) else rotation
+        )
         reaction = -(s @ clip_rotation.T)
         write_sensor_forces(
             out_dir,

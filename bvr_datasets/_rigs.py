@@ -28,7 +28,11 @@ LIMBS = ("left_hand", "right_hand", "left_foot", "right_foot")
 HAND_FRAMES = ("palm", "palm_distal", "finger", "thumb")
 FOOT_FRAMES = ("heel", "ball_inner", "ball_outer", "big_toe", "toe_above")
 #: The 18 contact frames of the hands and feet.
-LIMB_FRAMES = tuple(f"{frame}_{side}" for frame in HAND_FRAMES + FOOT_FRAMES for side in ("left", "right"))
+LIMB_FRAMES = tuple(
+    f"{frame}_{side}"
+    for frame in HAND_FRAMES + FOOT_FRAMES
+    for side in ("left", "right")
+)
 #: Where a dataset puts its measured forces, relative to a clip's tree.
 SENSOR_FORCES = "human_optim/sensor_forces.npz"
 
@@ -40,7 +44,13 @@ ENTER_N, EXIT_N, NEAR_M = 50.0, 30.0, 0.05
 def limb_of_frame(name: str) -> str | None:
     """``palm_distal_left`` -> ``left_hand``; ``big_toe_right`` -> ``right_foot``; any other frame -> ``None``."""
     stem, _, side = name.rpartition("_")
-    return f"{side}_hand" if stem in HAND_FRAMES else f"{side}_foot" if stem in FOOT_FRAMES else None
+    return (
+        f"{side}_hand"
+        if stem in HAND_FRAMES
+        else f"{side}_foot"
+        if stem in FOOT_FRAMES
+        else None
+    )
 
 
 def limb_members(joint_names: Sequence[str]) -> list[list[int]]:
@@ -48,7 +58,10 @@ def limb_members(joint_names: Sequence[str]) -> list[list[int]]:
 
     A name the list does not hold is skipped, so the same rule folds the body's 52 joints and a shorter list.
     """
-    parts = {"hand": ("wrist", "index", "middle", "pinky", "ring", "thumb"), "foot": ("foot", "ankle")}
+    parts = {
+        "hand": ("wrist", "index", "middle", "pinky", "ring", "thumb"),
+        "foot": ("foot", "ankle"),
+    }
     return [
         [
             column
@@ -59,15 +72,22 @@ def limb_members(joint_names: Sequence[str]) -> list[list[int]]:
     ]
 
 
-def human(device: torch.device | str, frames: Collection[str] = LIMB_FRAMES) -> bh.HumanModel:
+def human(
+    device: torch.device | str, frames: Collection[str] = LIMB_FRAMES
+) -> bh.HumanModel:
     """The pipeline's body (``bvr.body.load``) with only the contact frames ``frames``, in the shipped order."""
     shipped = bh.io.shipped_frame_set("smplx_contacts")
     return bh.HumanModel.from_spec(
-        body.load(device).spec, contact_frames={name: frame for name, frame in shipped.items() if name in frames}
+        body.load(device).spec,
+        contact_frames={
+            name: frame for name, frame in shipped.items() if name in frames
+        },
     )
 
 
-def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray, **extra: np.ndarray) -> None:
+def write_sensor_forces(
+    clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray, **extra: np.ndarray
+) -> None:
     """Write ``<clip_dir>/human_optim/sensor_forces.npz``: ``reaction_world (N, 4, 3)``, ``total_world (N, 3)``, ``limbs``
     and the rig's ``extra`` arrays.
 
@@ -75,7 +95,9 @@ def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray,
     not the total. ``limbs`` must name :data:`LIMBS` in order.
     """
     if tuple(str(limb) for limb in limbs) != LIMBS:
-        raise ValueError(f"{clip_dir.name}: force channels are {list(limbs)}, expected {list(LIMBS)}")
+        raise ValueError(
+            f"{clip_dir.name}: force channels are {list(limbs)}, expected {list(LIMBS)}"
+        )
     path = clip_dir / SENSOR_FORCES
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
@@ -87,13 +109,17 @@ def write_sensor_forces(clip_dir: Path, reaction: np.ndarray, limbs: np.ndarray,
     )
 
 
-def limb_contact(sensor_forces: dict[str, np.ndarray], frames: int) -> tuple[np.ndarray, np.ndarray]:
+def limb_contact(
+    sensor_forces: dict[str, np.ndarray], frames: int
+) -> tuple[np.ndarray, np.ndarray]:
     """Per-limb contact ``(N, 4)`` bool and the measured forces ``(N, 4, 3)`` of the clip's first ``frames`` frames.
 
     A sample the rig did not take reads as no force, so as no contact.
     """
     if tuple(str(limb) for limb in sensor_forces["limbs"]) != LIMBS:
-        raise ValueError(f"sensor channels are {list(sensor_forces['limbs'])}, expected {list(LIMBS)}")
+        raise ValueError(
+            f"sensor channels are {list(sensor_forces['limbs'])}, expected {list(LIMBS)}"
+        )
     force = np.asarray(sensor_forces["reaction_world"], np.float32)[:frames]
     if len(force) != frames:
         raise ValueError(f"the sensors cover {len(force)} frames, the body {frames}")
@@ -122,9 +148,18 @@ def frame_contact(
     for limb, loaded in zip(LIMBS, limb_on.T):
         columns = [column for column, owner in enumerate(owners) if owner == limb]
         for start, stop in detector.runs(loaded & valid) if columns else ():
-            near = [column for column in columns if (distance[start:stop, column] <= NEAR_M).mean() >= 1 / 3]
+            near = [
+                column
+                for column in columns
+                if (distance[start:stop, column] <= NEAR_M).mean() >= 1 / 3
+            ]
             if not near:
-                near = [min(columns, key=lambda column: np.median(distance[start:stop, column]))]
+                near = [
+                    min(
+                        columns,
+                        key=lambda column: np.median(distance[start:stop, column]),
+                    )
+                ]
                 rescued[start:stop, near] = True
             contact[start:stop, near] = True
     return contact, rescued

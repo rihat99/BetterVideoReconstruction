@@ -31,28 +31,47 @@ def test_merge_collapses_boundary_twins():
     points = torch.tensor([[x, 0.0, 0.0] for x in xs])
     confidence = torch.tensor([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7])
 
-    merged, merged_confidence, _, count, cells = _merge(points, confidence, torch.full((7, 3), 100.0), voxel=1.0)
+    merged, merged_confidence, _, count, cells = _merge(
+        points, confidence, torch.full((7, 3), 100.0), voxel=1.0
+    )
 
     assert merged.shape[0] == 3  # the near pair, ONE merged twin, the far point
     assert float(merged[count == 4][0, 0]) == pytest.approx(2.0, abs=1e-6)
-    assert float(merged_confidence[count == 4]) == pytest.approx(0.6)  # the largest of the twins
+    assert float(merged_confidence[count == 4]) == pytest.approx(
+        0.6
+    )  # the largest of the twins
     assert cells.shape == merged.shape
 
 
 def test_voxel_downsample_shift_moves_the_grid():
     points = torch.tensor([[0.0, 0.0, 0.0], [0.7, 0.0, 0.0]])
     assert voxel_downsample(points, 1.0)[2].numel() == 1  # both in the cell [0, 1)
-    assert voxel_downsample(points, 1.0, shift=0.5)[2].numel() == 2  # a face at 0.5 between them
+    assert (
+        voxel_downsample(points, 1.0, shift=0.5)[2].numel() == 2
+    )  # a face at 0.5 between them
 
 
 def test_visible_prunes_the_back_of_the_slab():
     # A camera at the origin looking down +z, f = 100 px, 100 x 100 px. A 3 x 3 sheet at z = 2, a copy of it 0.5
     # behind (more than one voxel), and one point far behind, alone in its bin.
     xy = [(x, y) for x in (-0.1, 0.0, 0.1) for y in (-0.1, 0.0, 0.1)]
-    points = torch.tensor([[x, y, 2.0] for x, y in xy] + [[x * 1.25, y * 1.25, 2.5] for x, y in xy] + [[0.8, 0.8, 4.0]])
-    intrinsics = np.array([[[100.0, 0, 50.0], [0, 100.0, 50.0], [0, 0, 1.0]]], np.float32)
+    points = torch.tensor(
+        [[x, y, 2.0] for x, y in xy]
+        + [[x * 1.25, y * 1.25, 2.5] for x, y in xy]
+        + [[0.8, 0.8, 4.0]]
+    )
+    intrinsics = np.array(
+        [[[100.0, 0, 50.0], [0, 100.0, 50.0], [0, 0, 1.0]]], np.float32
+    )
 
-    keep = _visible(points, np.eye(4, dtype=np.float32)[None], intrinsics, (100, 100), bin_px=6.0, voxel=0.2)
+    keep = _visible(
+        points,
+        np.eye(4, dtype=np.float32)[None],
+        intrinsics,
+        (100, 100),
+        bin_px=6.0,
+        voxel=0.2,
+    )
 
     assert keep[:9].all() and not keep[9:18].any() and keep[18]
 
@@ -60,10 +79,14 @@ def test_visible_prunes_the_back_of_the_slab():
 def test_fuse_splits_a_frame_into_scene_and_human_points(tmp_path: Path):
     # One 16 x 16 frame at depth 2, f = 8 px, centre (8, 8); the person covers pixel (8, 8) alone.
     clip = Clip("one", tmp_path / "one.avi", tmp_path / "out" / "one")
-    writer = cv2.VideoWriter(str(clip.video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (16, 16))
+    writer = cv2.VideoWriter(
+        str(clip.video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (16, 16)
+    )
     writer.write(np.full((16, 16, 3), 127, np.uint8))
     writer.release()
-    intrinsics = np.array([[[8.0, 0.0, 8.0], [0.0, 8.0, 8.0], [0.0, 0.0, 1.0]]], np.float32)
+    intrinsics = np.array(
+        [[[8.0, 0.0, 8.0], [0.0, 8.0, 8.0], [0.0, 0.0, 1.0]]], np.float32
+    )
     files.save_npz(
         clip.path(paths.VGGT_CAMERA),
         "bvr-camera",
@@ -101,21 +124,37 @@ def test_fuse_splits_a_frame_into_scene_and_human_points(tmp_path: Path):
 
     scene, human = (
         files.load_npz(clip.path(paths.FUSED) / name, format)
-        for name, format in (("scene.npz", "bvr-scene"), ("human.npz", "bvr-human-points"))
+        for name, format in (
+            ("scene.npz", "bvr-scene"),
+            ("human.npz", "bvr-human-points"),
+        )
     )
-    transform = files.load_npz(clip.path(paths.FUSED) / "transform.npz", "bvr-transform")
-    assert len(scene["points"]) == 255 and float(scene["voxel_size"]) == pytest.approx(1e-3 * 2 / 8)
-    np.testing.assert_allclose(human["points"], [[0.0, 0.0, 2.0]])  # pixel (8, 8) is on the optical axis
+    transform = files.load_npz(
+        clip.path(paths.FUSED) / "transform.npz", "bvr-transform"
+    )
+    assert len(scene["points"]) == 255 and float(scene["voxel_size"]) == pytest.approx(
+        1e-3 * 2 / 8
+    )
+    np.testing.assert_allclose(
+        human["points"], [[0.0, 0.0, 2.0]]
+    )  # pixel (8, 8) is on the optical axis
     assert human["frame_id"].tolist() == [0] and human["obj_id"].tolist() == [0]
     np.testing.assert_allclose(np.linalg.norm(scene["normals"], axis=1), 1.0, atol=1e-5)
     assert (scene["normals"][:, 2] < 0).all()  # toward the camera
-    assert not transform["metric"] and transform["static_camera"] and float(transform["fps"]) == pytest.approx(30.0)
+    assert (
+        not transform["metric"]
+        and transform["static_camera"]
+        and float(transform["fps"]) == pytest.approx(30.0)
+    )
 
 
 def _turned_camera() -> tuple[np.ndarray, np.ndarray]:
     """A camera-from-world ``(4, 4)`` turned about three axes and moved, and pixel intrinsics ``(3, 3)``."""
     extrinsic = np.eye(4)
-    extrinsic[:3, :3], extrinsic[:3, 3] = cv2.Rodrigues(np.array([0.3, -0.5, 0.2]))[0], [0.4, -0.2, 1.5]
+    extrinsic[:3, :3], extrinsic[:3, 3] = (
+        cv2.Rodrigues(np.array([0.3, -0.5, 0.2]))[0],
+        [0.4, -0.2, 1.5],
+    )
     return extrinsic, np.array([[300.0, 0.0, 4.0], [0.0, 280.0, 3.0], [0.0, 0.0, 1.0]])
 
 
@@ -124,10 +163,16 @@ def test_a_turned_camera_means_the_same_to_fuse_the_body_and_scale():
     depth = 2.0 + np.random.default_rng(0).uniform(0.0, 1.0, (6, 8))
     v, u = np.mgrid[:6, :8]
     pixels = np.stack([u.ravel(), v.ravel()], axis=-1).astype(np.float64)  # (48, 2)
-    in_camera = np.c_[(pixels - intrinsic[:2, 2]) / np.diag(intrinsic)[:2], np.ones(48)] * depth.reshape(-1, 1)
+    in_camera = np.c_[
+        (pixels - intrinsic[:2, 2]) / np.diag(intrinsic)[:2], np.ones(48)
+    ] * depth.reshape(-1, 1)
 
-    world = backproject(torch.tensor(depth), torch.tensor(intrinsic), torch.tensor(extrinsic))  # fuse's points
-    projected = camera.project(world[None], torch.tensor(extrinsic)[None], torch.tensor(intrinsic)[None])[0]
+    world = backproject(
+        torch.tensor(depth), torch.tensor(intrinsic), torch.tensor(extrinsic)
+    )  # fuse's points
+    projected = camera.project(
+        world[None], torch.tensor(extrinsic)[None], torch.tensor(intrinsic)[None]
+    )[0]
     np.testing.assert_allclose(projected.numpy(), pixels, atol=1e-9)
 
     # A body whose root sits at a pixel's point in the camera frame stands at the fused point in the world.
@@ -135,7 +180,9 @@ def test_a_turned_camera_means_the_same_to_fuse_the_body_and_scale():
     q[..., :3], q[..., 6], q[..., 10::4] = torch.tensor(in_camera)[:, None], 1.0, 1.0
     root = body.to_world(q, torch.tensor(extrinsic)[None])[:, 0, :7]
     np.testing.assert_allclose(root[:, :3].numpy(), world.numpy(), atol=1e-9)
-    np.testing.assert_allclose(so3.to_matrix(root[0, 3:]).numpy(), extrinsic[:3, :3].T, atol=1e-9)
+    np.testing.assert_allclose(
+        so3.to_matrix(root[0, 3:]).numpy(), extrinsic[:3, :3].T, atol=1e-9
+    )
 
     # The scale step's clouds take the fused points back to the camera frame.
     clouds = estimate_scale.Clouds(
@@ -151,17 +198,25 @@ def test_a_turned_camera_means_the_same_to_fuse_the_body_and_scale():
     np.testing.assert_allclose(clouds(0, 0)[0], in_camera, atol=1e-9)
 
 
-def test_a_cloud_at_half_the_body_depth_reads_s_2_and_doubles_the_world(tmp_path: Path, monkeypatch):
+def test_a_cloud_at_half_the_body_depth_reads_s_2_and_doubles_the_world(
+    tmp_path: Path, monkeypatch
+):
     options = config.load()["scale"] | {"prefit": False}
     extrinsic, intrinsic = _turned_camera()
-    rays = np.c_[np.random.default_rng(0).uniform(-0.01, 0.01, (400, 2)), np.ones(400)]  # within the 8 x 6 canvas
-    log_scale, weight = estimate_scale._reading(rays * 2.0, rays * 1.0, np.ones(400), intrinsic, (6, 8), options)
+    rays = np.c_[
+        np.random.default_rng(0).uniform(-0.01, 0.01, (400, 2)), np.ones(400)
+    ]  # within the 8 x 6 canvas
+    log_scale, weight = estimate_scale._reading(
+        rays * 2.0, rays * 1.0, np.ones(400), intrinsic, (6, 8), options
+    )
     assert np.exp(log_scale) == pytest.approx(2.0) and weight > 0
 
     clip = Clip("one", tmp_path / "one.mp4", tmp_path / "out" / "one")
     fused = clip.path(paths.FUSED)
     extrinsics = np.stack([extrinsic, extrinsic]).astype(np.float32)
-    human = (rays * 1.0 - extrinsic[:3, 3]) @ extrinsic[:3, :3]  # the cloud, in the world
+    human = (rays * 1.0 - extrinsic[:3, 3]) @ extrinsic[
+        :3, :3
+    ]  # the cloud, in the world
     files.save_npz(
         fused / "transform.npz",
         "bvr-transform",
@@ -170,7 +225,12 @@ def test_a_cloud_at_half_the_body_depth_reads_s_2_and_doubles_the_world(tmp_path
         scale=np.float32(1.0),
         metric=np.bool_(False),
     )
-    files.save_npz(fused / "scene.npz", "bvr-scene", points=human[:5].astype(np.float32), voxel_size=np.float32(0.01))
+    files.save_npz(
+        fused / "scene.npz",
+        "bvr-scene",
+        points=human[:5].astype(np.float32),
+        voxel_size=np.float32(0.01),
+    )
     files.save_npz(
         fused / "human.npz",
         "bvr-human-points",
@@ -180,10 +240,17 @@ def test_a_cloud_at_half_the_body_depth_reads_s_2_and_doubles_the_world(tmp_path
         obj_id=np.zeros(800, int),
     )
     files.save_npz(
-        clip.path(paths.SMPLX_PARAMS), "bvr-smplx", valid_mask=np.ones((1, 2), bool), object_ids=np.array([0])
+        clip.path(paths.SMPLX_PARAMS),
+        "bvr-smplx",
+        valid_mask=np.ones((1, 2), bool),
+        object_ids=np.array([0]),
     )
     # The ruler's per-frame reading needs the body model; each frame reads what _reading read above.
-    monkeypatch.setattr(estimate_scale, "_ruler", lambda *_: (np.full((1, 2), log_scale), np.full((1, 2), weight)))
+    monkeypatch.setattr(
+        estimate_scale,
+        "_ruler",
+        lambda *_: (np.full((1, 2), log_scale), np.full((1, 2), weight)),
+    )
 
     estimate_scale.estimate_scale(clip, None, options)
 
@@ -196,18 +263,29 @@ def test_a_cloud_at_half_the_body_depth_reads_s_2_and_doubles_the_world(tmp_path
             ("scale", paths.SCALE, "bvr-scale"),
         )
     }
-    assert float(metric["scale"]["scale"]) == pytest.approx(2.0) and metric["transform"]["metric"]
-    np.testing.assert_allclose(metric["transform"]["extrinsics"][:, :3, 3], 2 * extrinsics[:, :3, 3], rtol=1e-6)
-    np.testing.assert_array_equal(metric["transform"]["extrinsics"][:, :3, :3], extrinsics[:, :3, :3])
+    assert (
+        float(metric["scale"]["scale"]) == pytest.approx(2.0)
+        and metric["transform"]["metric"]
+    )
+    np.testing.assert_allclose(
+        metric["transform"]["extrinsics"][:, :3, 3], 2 * extrinsics[:, :3, 3], rtol=1e-6
+    )
+    np.testing.assert_array_equal(
+        metric["transform"]["extrinsics"][:, :3, :3], extrinsics[:, :3, :3]
+    )
     np.testing.assert_allclose(metric["scene"]["points"], 2 * human[:5], rtol=1e-5)
     assert float(metric["scene"]["voxel_size"]) == pytest.approx(0.02)
-    np.testing.assert_allclose(metric["human"]["points"], 2 * np.r_[human, human], rtol=1e-5)
+    np.testing.assert_allclose(
+        metric["human"]["points"], 2 * np.r_[human, human], rtol=1e-5
+    )
 
 
 def test_estimate_point_normals_edge_cases():
     cameras = torch.zeros((1, 3))
     assert estimate_point_normals(torch.zeros((0, 3)), cameras, k=16).shape == (0, 3)
-    one = estimate_point_normals(torch.tensor([[0.0, 0.0, 2.0]]), cameras, k=16)  # k collapses to 1
+    one = estimate_point_normals(
+        torch.tensor([[0.0, 0.0, 2.0]]), cameras, k=16
+    )  # k collapses to 1
     assert one.shape == (1, 3) and float(one.norm()) == pytest.approx(1.0, abs=1e-5)
 
 
@@ -238,10 +316,14 @@ def test_chamfer_matches_only_visible_vertices():
 
 
 def test_start_velocity_prices_a_change_of_motion_not_motion():
-    start = torch.linspace(0, 1, 4)[None, :, None, None] * torch.tensor([1.0, 0.0, 0.0])  # (1, 4, 1, 3), steady
+    start = torch.linspace(0, 1, 4)[None, :, None, None] * torch.tensor(
+        [1.0, 0.0, 0.0]
+    )  # (1, 4, 1, 3), steady
     term = _start_velocity(start, torch.ones(1, 4, dtype=torch.bool), Time(30.0))
     assert float(term(SimpleNamespace(joint_translations=start))) == 0.0
-    assert float(term(SimpleNamespace(joint_translations=torch.zeros_like(start)))) > 0.0
+    assert (
+        float(term(SimpleNamespace(joint_translations=torch.zeros_like(start)))) > 0.0
+    )
 
 
 # Is the shot locked off? -------------------------------------------------------------------------------------------
@@ -252,8 +334,12 @@ _W, _H = 1280, 720
 
 def _wall(scale: float = 1.0) -> np.ndarray:
     """A patch of scene 5 units in front of a camera at the origin looking down +z."""
-    xy = np.stack(np.meshgrid(np.linspace(-2, 2, 12), np.linspace(-1, 1, 12)), -1).reshape(-1, 2)
-    return (np.concatenate([xy, np.full((len(xy), 1), 5.0)], 1) * scale).astype(np.float32)
+    xy = np.stack(
+        np.meshgrid(np.linspace(-2, 2, 12), np.linspace(-1, 1, 12)), -1
+    ).reshape(-1, 2)
+    return (np.concatenate([xy, np.full((len(xy), 1), 5.0)], 1) * scale).astype(
+        np.float32
+    )
 
 
 def _track(rotations: np.ndarray, centres: np.ndarray) -> np.ndarray:
@@ -269,12 +355,18 @@ def _yaw(angles_deg: np.ndarray) -> np.ndarray:
     a = np.radians(angles_deg)
     c, s = np.cos(a), np.sin(a)
     z, o = np.zeros_like(a), np.ones_like(a)
-    return np.stack([c, z, s, z, o, z, -s, z, c], -1).reshape(-1, 3, 3).astype(np.float32)
+    return (
+        np.stack([c, z, s, z, o, z, -s, z, c], -1).reshape(-1, 3, 3).astype(np.float32)
+    )
 
 
 def test_a_locked_camera_does_not_move_the_picture():
     motion = image_motion(
-        _track(_yaw(np.zeros(40)), np.zeros((40, 3), np.float32)), np.repeat(_K[None], 40, 0), _W, _H, _wall()
+        _track(_yaw(np.zeros(40)), np.zeros((40, 3), np.float32)),
+        np.repeat(_K[None], 40, 0),
+        _W,
+        _H,
+        _wall(),
     )
     assert motion == pytest.approx(0.0, abs=1e-9)
 
@@ -284,13 +376,20 @@ def test_a_pan_counts_as_moving_even_though_the_camera_never_travels():
     extrinsics = _track(_yaw(np.linspace(0.0, 4.0, 40)), np.zeros((40, 3), np.float32))
     motion = image_motion(extrinsics, np.repeat(_K[None], 40, 0), _W, _H, _wall())
     # The 90th-percentile frame sits ~1.6 deg off the median one: ~30 px at f = 1000 px, ~2.5 % of the width.
-    assert motion == pytest.approx(0.026, rel=0.2) and motion > config.load()["fuse"]["static_motion_max"]
+    assert (
+        motion == pytest.approx(0.026, rel=0.2)
+        and motion > config.load()["fuse"]["static_motion_max"]
+    )
 
 
 def test_the_answer_survives_metricization():
     # The same clip, up to scale and metric (cloud and camera translations times 7), must get the same answer.
-    centres = np.stack([np.linspace(0.0, 0.3, 40), np.zeros(40), np.zeros(40)], -1).astype(np.float32)
+    centres = np.stack(
+        [np.linspace(0.0, 0.3, 40), np.zeros(40), np.zeros(40)], -1
+    ).astype(np.float32)
     K = np.repeat(_K[None], 40, 0)
     unscaled = image_motion(_track(_yaw(np.zeros(40)), centres), K, _W, _H, _wall())
-    metric = image_motion(_track(_yaw(np.zeros(40)), centres * 7.0), K, _W, _H, _wall(7.0))
+    metric = image_motion(
+        _track(_yaw(np.zeros(40)), centres * 7.0), K, _W, _H, _wall(7.0)
+    )
     assert unscaled > 0 and metric == pytest.approx(unscaled, rel=1e-6)

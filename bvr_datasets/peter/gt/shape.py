@@ -71,30 +71,49 @@ def fitted(trial: Trial, tall: float, heavy: float) -> torch.Tensor:
     """The shape ``(10,)`` of the trial's climber, of height ``tall`` (m) and mass ``heavy`` (kg)."""
     human, config = trial.human, trial.config
     seen = torch.stack([view.tracked.sum() for view in trial.views])
-    converted = torch.stack([view.estimate.identity.values["betas"][0, 0] for view in trial.views])
+    converted = torch.stack(
+        [view.estimate.identity.values["betas"][0, 0] for view in trial.views]
+    )
     converted = (converted * seen[:, None]).sum(dim=0, keepdim=True) / seen.sum()
     start = placed(trial, body.bake(human, converted))
 
     problem = optim.Problem({"q": start, "betas": converted}, time=("q",))
     problem.cached(terms.RobotManifold(human.model).project, name="pose", reads=("q",))
-    problem.cached(lambda betas, pose: body.bake(human, betas).forward(pose), name="body")
+    problem.cached(
+        lambda betas, pose: body.bake(human, betas).forward(pose), name="body"
+    )
     problem.scalar("views_keypoints", trial.keypoints)
     problem.scalar("pose_prior", visual.pose_prior(start))
     problem.scalar("orientation_prior", visual.orientation_prior(start))
     problem.scalar("shape_height", lambda body: (height(body.identity) - tall).square())
     problem.scalar("shape_mass", lambda body: (mass(body.identity) - heavy).square())
-    problem.scalar("shape_prior", lambda betas: (betas - converted).square().sum(dim=-1))
+    problem.scalar(
+        "shape_prior", lambda betas: (betas - converted).square().sum(dim=-1)
+    )
 
     options = config["stages"]["kinematics_1"]
     weights = WEIGHTS | {
-        name: options["weights"][name] for name in ("views_keypoints", "pose_prior", "orientation_prior")
+        name: options["weights"][name]
+        for name in ("views_keypoints", "pose_prior", "orientation_prior")
     }
     free = first(BODY, human) if options["freeze_fingers"] else None
     result = optim.run(
         problem,
         [
-            fit.adam("shape", options["iterations"]["refine"], config, weights=weights, free=free),
-            fit.lbfgs("polish", options["iterations"]["polish"], config, weights=weights, free=free),
+            fit.adam(
+                "shape",
+                options["iterations"]["refine"],
+                config,
+                weights=weights,
+                free=free,
+            ),
+            fit.lbfgs(
+                "polish",
+                options["iterations"]["polish"],
+                config,
+                weights=weights,
+                free=free,
+            ),
         ],
     )
     return result.x["betas"][0]
@@ -102,29 +121,49 @@ def fitted(trial: Trial, tall: float, heavy: float) -> torch.Tensor:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source", type=Path, required=True, help="a folder of links <trial>.mp4")
-    parser.add_argument("--save-dir", type=Path, required=True, help="the run root; shapes go to <save-dir>/_shapes/")
+    parser.add_argument(
+        "--source", type=Path, required=True, help="a folder of links <trial>.mp4"
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the run root; shapes go to <save-dir>/_shapes/",
+    )
     parser.add_argument("--upstream", type=Path, help="the trials' trees")
-    parser.add_argument("--config", type=Path, required=True, help="bvr_datasets/peter/gt/gt.toml")
-    parser.add_argument("--clips", required=True, help="comma-separated trials; each climber's shape is their mean")
+    parser.add_argument(
+        "--config", type=Path, required=True, help="bvr_datasets/peter/gt/gt.toml"
+    )
+    parser.add_argument(
+        "--clips",
+        required=True,
+        help="comma-separated trials; each climber's shape is their mean",
+    )
     options = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
     config = configuration.load(options.config)
     torch.set_num_threads(config["run"]["threads"])
     human = _rigs.human(config["run"]["device"])
-    clips = {clip.name: clip for clip in paths.clips(options.source, options.save_dir, options.upstream)}
+    clips = {
+        clip.name: clip
+        for clip in paths.clips(options.source, options.save_dir, options.upstream)
+    }
     names = options.clips.split(",")
     files = {
         climber: options.save_dir / "_shapes" / f"{climber.upper()}.npz"
         for climber in sorted({name[0] for name in names})
     }
     if kept := [str(file) for file in files.values() if file.exists()]:
-        parser.error(f"{', '.join(kept)} exist; a shape is fitted once (move the file away to fit it again)")
+        parser.error(
+            f"{', '.join(kept)} exist; a shape is fitted once (move the file away to fit it again)"
+        )
     measures = {climber: measured(climber) for climber in files}
     shapes: dict[str, dict[str, torch.Tensor]] = {climber: {} for climber in files}
     for name in names:
         log.info("shape: %s", name)
-        shapes[name[0]][name] = fitted(Trial(clips[name], human, config), *measures[name[0]])
+        shapes[name[0]][name] = fitted(
+            Trial(clips[name], human, config), *measures[name[0]]
+        )
     for climber, trials in shapes.items():
         betas = torch.stack(list(trials.values())).mean(dim=0)
         identity = body.bake(human, betas[None])

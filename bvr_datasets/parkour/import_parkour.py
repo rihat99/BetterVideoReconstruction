@@ -115,7 +115,9 @@ def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
         _encode_video(frames_dir, video_path)
 
     # GT rows [0:n_video]: the authors pair video frame i with MoCap row i.
-    wrench = force_gt["contact_forces_local"][:n_video, PARKOUR_TO_LIMBS].astype(np.float32)
+    wrench = force_gt["contact_forces_local"][:n_video, PARKOUR_TO_LIMBS].astype(
+        np.float32
+    )
     captured = force_gt["mask_uncaptured_forces"][:n_video, PARKOUR_TO_LIMBS] == 0
 
     np.savez(
@@ -146,13 +148,19 @@ def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
         fps=np.float32(FPS),
     )
 
-    on = contacts[captured.all(axis=1)].mean(axis=0).round(2) if captured.all(axis=1).any() else "-"
+    on = (
+        contacts[captured.all(axis=1)].mean(axis=0).round(2)
+        if captured.all(axis=1).any()
+        else "-"
+    )
     print(f"  {name}: {n_video} frames, contact rate {on}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--clips", default=None, help="comma-separated clip names (default: all)")
+    parser.add_argument(
+        "--clips", default=None, help="comma-separated clip names (default: all)"
+    )
     args = parser.parse_args()
 
     force_gt, joint_gt = _load_gt()

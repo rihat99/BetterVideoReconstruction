@@ -12,7 +12,9 @@ from bvr.stages.refine_kinematics import BODY, smooth_fingers
 def _x_quats(angles: torch.Tensor) -> torch.Tensor:
     """Unit quaternions (scalar last) of rotations by ``angles (T,)`` about x, ``(T, 1, 4)``."""
     zeros = torch.zeros_like(angles)
-    return torch.stack((torch.sin(angles / 2), zeros, zeros, torch.cos(angles / 2)), dim=-1)[:, None]
+    return torch.stack(
+        (torch.sin(angles / 2), zeros, zeros, torch.cos(angles / 2)), dim=-1
+    )[:, None]
 
 
 def _q_with_fingers(track: torch.Tensor) -> torch.Tensor:
@@ -35,13 +37,19 @@ def _angle_deg(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 def test_a_still_hand_stays_still_when_half_its_quaternions_are_negated() -> None:
     still = _x_quats(torch.full((12,), 0.7))
     track = still.expand(12, 30, 4).clone()
-    track[6:] *= -1.0  # the same rotations; averaging raw components across the flip would cancel them
+    track[
+        6:
+    ] *= (
+        -1.0
+    )  # the same rotations; averaging raw components across the flip would cancel them
     q = _q_with_fingers(track)
 
     smooth = smooth_fingers(q, np.ones((1, 12), bool), 2.0)
 
     assert torch.allclose(_fingers(smooth).norm(dim=-1), torch.ones(12, 30), atol=1e-5)
-    assert float(_angle_deg(_fingers(smooth), still).max()) == pytest.approx(0.0, abs=1e-3)
+    assert float(_angle_deg(_fingers(smooth), still).max()) == pytest.approx(
+        0.0, abs=1e-3
+    )
     assert torch.equal(smooth[..., :BODY], q[..., :BODY])
     assert smooth_fingers(q, np.ones((1, 12), bool), 0.0) is q
 
@@ -52,22 +60,34 @@ def test_jitter_goes_and_the_motion_stays() -> None:
     noisy = _x_quats(curl + 0.05 * torch.randn(40)).expand(40, 30, 4).contiguous()
     clean = _x_quats(curl)
 
-    smooth = _fingers(smooth_fingers(_q_with_fingers(noisy), np.ones((1, 40), bool), 3.0))
+    smooth = _fingers(
+        smooth_fingers(_q_with_fingers(noisy), np.ones((1, 40), bool), 3.0)
+    )
 
     step = lambda track: float(_angle_deg(track[1:], track[:-1]).mean())  # noqa: E731
     assert step(smooth) - step(clean) < 0.25 * (step(noisy) - step(clean))
-    assert float(_angle_deg(smooth, clean).mean()) < float(_angle_deg(noisy, clean).mean())
+    assert float(_angle_deg(smooth, clean).mean()) < float(
+        _angle_deg(noisy, clean).mean()
+    )
 
 
 def test_a_tracking_gap_separates_what_is_smoothed() -> None:
     # Two tracked runs at different hand poses; each is constant, so a filter that stays inside a run leaves it.
-    track = _x_quats(torch.cat((torch.full((12,), 0.2), torch.full((8,), 1.4)))).expand(20, 30, 4).contiguous()
+    track = (
+        _x_quats(torch.cat((torch.full((12,), 0.2), torch.full((8,), 1.4))))
+        .expand(20, 30, 4)
+        .contiguous()
+    )
     tracked = np.ones((1, 20), bool)
     tracked[0, 8:12] = False
     q = _q_with_fingers(track)
 
     smooth = smooth_fingers(q, tracked, 4.0)
 
-    assert float(_angle_deg(_fingers(smooth)[:8], track[:8]).max()) == pytest.approx(0.0, abs=1e-3)
-    assert float(_angle_deg(_fingers(smooth)[12:], track[12:]).max()) == pytest.approx(0.0, abs=1e-3)
+    assert float(_angle_deg(_fingers(smooth)[:8], track[:8]).max()) == pytest.approx(
+        0.0, abs=1e-3
+    )
+    assert float(_angle_deg(_fingers(smooth)[12:], track[12:]).max()) == pytest.approx(
+        0.0, abs=1e-3
+    )
     assert torch.equal(smooth[0, 8:12], q[0, 8:12])

@@ -91,5 +91,7 @@ def padded_frame_weights(
     org = None if origins is None else origins.detach().cpu().numpy()
     weights = np.ones(pts.shape[0], dtype=np.float32)
     for t in range(pts.shape[0]):
-        weights[t] = smear_weight(alongray_smear(pts[t][ok[t]], None if org is None else org[t]))
+        weights[t] = smear_weight(
+            alongray_smear(pts[t][ok[t]], None if org is None else org[t])
+        )
     return torch.as_tensor(weights, device=cloud.device, dtype=cloud.dtype)

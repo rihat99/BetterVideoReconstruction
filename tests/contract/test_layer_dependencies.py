@@ -24,8 +24,16 @@ ALLOWED = {
     "bvr.geometry": {"bvr.camera"},
     "bvr.terms": {"bvr.camera", "bvr.body", "bvr.geometry"},
     "bvr.contacts": {"bvr.terms", "bvr.camera", "bvr.body", "bvr.geometry"},
-    "bvr.fit": {"bvr.files", "bvr.paths", "bvr.camera", "bvr.body", "bvr.geometry", "bvr.terms"},
-    "bvr.stages": CORE | {"bvr.run"},  # bvr.run.main is the entry point of every stage module
+    "bvr.fit": {
+        "bvr.files",
+        "bvr.paths",
+        "bvr.camera",
+        "bvr.body",
+        "bvr.geometry",
+        "bvr.terms",
+    },
+    "bvr.stages": CORE
+    | {"bvr.run"},  # bvr.run.main is the entry point of every stage module
     "bvr.run": {"bvr.config", "bvr.paths", "bvr.manifest"},
     "bvr.viewer": {"bvr.files", "bvr.paths", "bvr.body", "bvr.camera"},
     "bvr_datasets": CORE | {"bvr.stages", "bvr.run", "bvr.viewer"},
@@ -80,7 +88,9 @@ def imports(path: Path) -> set[str]:
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            names.update({node.module, *(f"{node.module}.{alias.name}" for alias in node.names)})
+            names.update(
+                {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
+            )
     return names
 
 
@@ -95,9 +105,15 @@ def test_every_import_is_an_edge_of_the_table() -> None:
                 target = package(name)
                 if target != "bvr" and target != own and target not in ALLOWED[own]:
                     violations.append(f"{module} imports {name}")
-                if own == target == "bvr.stages" and name in known and name not in (module, "bvr.stages"):
+                if (
+                    own == target == "bvr.stages"
+                    and name in known
+                    and name not in (module, "bvr.stages")
+                ):
                     violations.append(f"{module} imports the stage {name}")
-            elif top in ("better_robot", "better_human") and top not in LIBRARIES.get(own, ()):
+            elif top in ("better_robot", "better_human") and top not in LIBRARIES.get(
+                own, ()
+            ):
                 violations.append(f"{module} imports {top}")
     assert not violations, "\n".join(sorted(violations))
 

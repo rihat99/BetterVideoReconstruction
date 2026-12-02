@@ -54,9 +54,13 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
     settings = stage.config["gravity"]
     model = GeoCalib(weights=settings["weights"]).to(stage.device).eval()
-    fallback = np.array([float(value) for value in settings["fallback_gravity"].split(",")])
+    fallback = np.array(
+        [float(value) for value in settings["fallback_gravity"].split(",")]
+    )
     if fallback.shape != (3,) or not np.linalg.norm(fallback) > 0:
-        raise ValueError(f"[gravity].fallback_gravity must be 'x,y,z', not zero; got {settings['fallback_gravity']!r}")
+        raise ValueError(
+            f"[gravity].fallback_gravity must be 'x,y,z', not zero; got {settings['fallback_gravity']!r}"
+        )
     fallback = fallback / np.linalg.norm(fallback)
 
     @torch.no_grad()
@@ -64,7 +68,8 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         """GeoCalib on one BGR frame: camera-frame up (unit), mean up-field confidence, roll, pitch, focal."""
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         result = model.calibrate(
-            torch.from_numpy(rgb).permute(2, 0, 1).float().to(stage.device) / 255.0, camera_model="pinhole"
+            torch.from_numpy(rgb).permute(2, 0, 1).float().to(stage.device) / 255.0,
+            camera_model="pinhole",
         )
         gravity = result["gravity"]
         return {
@@ -77,9 +82,15 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
     def process(clip: paths.Clip) -> None:
         transform = files.load_npz(clip.find(paths.TRANSFORM), "bvr-transform")
-        extrinsics = transform["extrinsics"].astype(np.float64)  # (T, 4, 4) camera-from-world
+        extrinsics = transform["extrinsics"].astype(
+            np.float64
+        )  # (T, 4, 4) camera-from-world
         frame_indices = transform["frame_indices"].astype(int)
-        rows = np.unique(np.linspace(0, len(extrinsics) - 1, settings["num_frames"]).round().astype(int))
+        rows = np.unique(
+            np.linspace(0, len(extrinsics) - 1, settings["num_frames"])
+            .round()
+            .astype(int)
+        )
         found = []
         with tempfile.TemporaryDirectory(prefix="gravity_") as scratch:
             frame_paths = files.extract_frames(clip.video, Path(scratch) / "frames")
@@ -105,7 +116,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
         spread = angle[selected]
         spread_median = float(np.median(spread)) if spread.size else float("nan")
-        diversity = _rotation_spread_deg([extrinsics[row][:3, :3] for row in used[selected]])
+        diversity = _rotation_spread_deg(
+            [extrinsics[row][:3, :3] for row in used[selected]]
+        )
         failed = [
             reason
             for reason, failing in (
@@ -129,7 +142,10 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
         # The floor: the prior down (GeoCalib when reliable, else the fallback) seeds the lowest band and the tilt gate.
         prior = geocalib if reliable else fallback
         ground, ground_reject, plane_fields = floor(
-            files.load_npz(clip.find(paths.SCENE), "bvr-scene")["points"], prior, extrinsics, settings
+            files.load_npz(clip.find(paths.SCENE), "bvr-scene")["points"],
+            prior,
+            extrinsics,
+            settings,
         )
         gravity, source = (
             (geocalib, "geocalib")
@@ -151,11 +167,19 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             source=np.str_(source),
             gravity_world_geocalib=geocalib.astype(np.float32),
             gravity_world_frames=worlds.astype(np.float32),
-            up_cam_frames=np.stack([estimate["up"] for estimate in estimates]).astype(np.float32),
+            up_cam_frames=np.stack([estimate["up"] for estimate in estimates]).astype(
+                np.float32
+            ),
             confidence=confidence.astype(np.float32),
-            roll_deg=np.degrees([estimate["roll"] for estimate in estimates]).astype(np.float32),
-            pitch_deg=np.degrees([estimate["pitch"] for estimate in estimates]).astype(np.float32),
-            focal_px=np.array([estimate["focal"] for estimate in estimates], np.float32),
+            roll_deg=np.degrees([estimate["roll"] for estimate in estimates]).astype(
+                np.float32
+            ),
+            pitch_deg=np.degrees([estimate["pitch"] for estimate in estimates]).astype(
+                np.float32
+            ),
+            focal_px=np.array(
+                [estimate["focal"] for estimate in estimates], np.float32
+            ),
             rows=used.astype(np.int32),
             frame_indices=frame_indices[used].astype(np.int32),
             selected=selected,
@@ -164,7 +188,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             num_selected=np.int32(selected.sum()),
             inlier_spread_median_deg=np.float32(spread_median),
             inlier_spread_max_deg=np.float32(spread.max() if spread.size else np.nan),
-            angle_to_world_y_deg=np.float32(np.degrees(np.arccos(np.clip(geocalib[1], -1.0, 1.0)))),
+            angle_to_world_y_deg=np.float32(
+                np.degrees(np.arccos(np.clip(geocalib[1], -1.0, 1.0)))
+            ),
             max_confidence=np.float32(confidence.max()),
             camera_diversity_deg=np.float32(diversity),
             reliable=np.bool_(reliable),
@@ -214,7 +240,9 @@ def floor(
         return None, "no planar floor in the lowest band", {}
     centroid, up, extent, inliers = plane
     tilt = float(np.degrees(np.arccos(np.clip(up @ -prior, -1.0, 1.0))))
-    camera = float(np.median((centers(torch.from_numpy(extrinsics)).numpy() - centroid) @ up))
+    camera = float(
+        np.median((centers(torch.from_numpy(extrinsics)).numpy() - centroid) @ up)
+    )
     fields = dict(
         ground_centroid=centroid.astype(np.float32),
         ground_normal=up.astype(np.float32),
@@ -223,20 +251,35 @@ def floor(
         ground_angle_deg=np.float32(tilt),
     )
     if inliers < settings["ground_min_points"]:
-        return None, f"{inliers} inlier points < {settings['ground_min_points']}", fields
+        return (
+            None,
+            f"{inliers} inlier points < {settings['ground_min_points']}",
+            fields,
+        )
     if tilt > settings["ground_max_tilt_deg"]:
-        return None, f"normal {tilt:.1f} deg from expected down (> {settings['ground_max_tilt_deg']:g} deg)", fields
+        return (
+            None,
+            f"normal {tilt:.1f} deg from expected down (> {settings['ground_max_tilt_deg']:g} deg)",
+            fields,
+        )
     if camera <= settings["ground_min_camera_height"]:
         return (
             None,
-            (f"filming camera {camera:+.2f} m over the plane (not above {settings['ground_min_camera_height']:g} m)"),
+            (
+                f"filming camera {camera:+.2f} m over the plane (not above {settings['ground_min_camera_height']:g} m)"
+            ),
             fields,
         )
     return -up, "", fields
 
 
 def _combine(
-    worlds: np.ndarray, confidence: np.ndarray, *, conf_rel: float, inlier_deg: float, min_frames: int
+    worlds: np.ndarray,
+    confidence: np.ndarray,
+    *,
+    conf_rel: float,
+    inlier_deg: float,
+    min_frames: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Gravity ``(3,)`` from per-frame world gravities ``(S, 3)``, the frames used ``(S,)``, each frame's angle to it.
 
@@ -245,7 +288,11 @@ def _combine(
     """
     count = len(worlds)
     floor = min(min_frames, count)
-    keep = confidence >= conf_rel * confidence.max() if confidence.max() > 0 else np.ones(count, bool)
+    keep = (
+        confidence >= conf_rel * confidence.max()
+        if confidence.max() > 0
+        else np.ones(count, bool)
+    )
     if keep.sum() < floor:
         keep = np.zeros(count, bool)
         keep[np.argsort(confidence)[::-1][:floor]] = True
@@ -273,7 +320,11 @@ def _rotation_spread_deg(rotations: list[np.ndarray]) -> float:
     """The largest angle between two of ``rotations``: near zero means one viewpoint, whose frames agree trivially."""
     return max(
         (
-            float(np.degrees(np.arccos(np.clip((np.trace(a @ b.T) - 1.0) / 2.0, -1.0, 1.0))))
+            float(
+                np.degrees(
+                    np.arccos(np.clip((np.trace(a @ b.T) - 1.0) / 2.0, -1.0, 1.0))
+                )
+            )
             for i, a in enumerate(rotations)
             for b in rotations[i + 1 :]
         ),

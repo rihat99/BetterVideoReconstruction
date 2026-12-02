@@ -40,23 +40,35 @@ _UNDERSIDE, _TOP = ("ball_inner", "ball_outer", "big_toe", "heel"), ("toe_above"
 class Signals(NamedTuple):
     """Each contact frame against its nearest scene point, for every frame of a clip; all ``(T, F)``."""
 
-    signed: torch.Tensor  # offset along the point's normal (m), negative behind the surface
+    signed: (
+        torch.Tensor
+    )  # offset along the point's normal (m), negative behind the surface
     nearest: torch.Tensor  # distance to the point (m)
     confidence: torch.Tensor  # the point's confidence
-    facing: torch.Tensor  # how squarely the skin faces the surface: 1 straight into it, -1 away from it
+    facing: (
+        torch.Tensor
+    )  # how squarely the skin faces the surface: 1 straight into it, -1 away from it
 
 
 class Detection(NamedTuple):
     """The labels of one person and what they were cut from; numpy, all ``(T, F)``."""
 
     contact: np.ndarray  # bool: the label
-    guarded: np.ndarray  # the signed distance where it can be trusted, infinite elsewhere (m)
-    suppressed: np.ndarray  # bool: ruled out because the other side of the foot's toes touches
-    pressed: np.ndarray  # bool: pressing into the surface, which outranks stillness and span length
+    guarded: (
+        np.ndarray
+    )  # the signed distance where it can be trusted, infinite elsewhere (m)
+    suppressed: (
+        np.ndarray
+    )  # bool: ruled out because the other side of the foot's toes touches
+    pressed: (
+        np.ndarray
+    )  # bool: pressing into the surface, which outranks stillness and span length
 
 
 @torch.no_grad()
-def scene_signals(points: torch.Tensor, normals: torch.Tensor, scene: Scene, *, prune_margin_m: float) -> Signals:
+def scene_signals(
+    points: torch.Tensor, normals: torch.Tensor, scene: Scene, *, prune_margin_m: float
+) -> Signals:
     """The nearest scene point of each contact frame, frame by frame.
 
     ``points (T, F, 3)`` and ``normals (T, F, 3)`` are the contact frames' world positions and outward skin
@@ -65,10 +77,16 @@ def scene_signals(points: torch.Tensor, normals: torch.Tensor, scene: Scene, *, 
     whose box holds no scene point has no evidence: infinite distances, zero confidence, facing -1.
     """
     signed = points.new_full(points.shape[:2], torch.inf)
-    nearest, confidence, facing = signed.clone(), torch.zeros_like(signed), -torch.ones_like(signed)
+    nearest, confidence, facing = (
+        signed.clone(),
+        torch.zeros_like(signed),
+        -torch.ones_like(signed),
+    )
     low, high = points.amin(dim=1) - prune_margin_m, points.amax(dim=1) + prune_margin_m
     for frames in torch.arange(len(points)).split(max(1, _PAIRS // len(scene.points))):
-        boxes = ((scene.points >= low[frames, None]) & (scene.points <= high[frames, None])).all(dim=-1)
+        boxes = (
+            (scene.points >= low[frames, None]) & (scene.points <= high[frames, None])
+        ).all(dim=-1)
         # The nearest-point search stays per frame, over its box's points in the cloud's order: torch.cdist's values
         # depend on the table's width, so one padded table for many frames would move the distances in the last bit.
         for frame, inside in zip(frames.tolist(), boxes):
@@ -83,7 +101,9 @@ def scene_signals(points: torch.Tensor, normals: torch.Tensor, scene: Scene, *, 
     return Signals(signed, nearest, confidence, facing)
 
 
-def drift(points: torch.Tensor, tracked: torch.Tensor, *, fps: float, window_s: float) -> torch.Tensor:
+def drift(
+    points: torch.Tensor, tracked: torch.Tensor, *, fps: float, window_s: float
+) -> torch.Tensor:
     """The net distance ``(T, F)`` in metres that points ``(T, F, 3)`` cover across a window centred on each frame.
 
     The window is ``window_s`` wide. At the ends of the clip it is cut short and the distance scaled up to the
@@ -93,8 +113,12 @@ def drift(points: torch.Tensor, tracked: torch.Tensor, *, fps: float, window_s: 
     half = max(1, round(window_s * fps / 2))
     frame = torch.arange(len(points), device=points.device)
     first, last = (frame - half).clamp_min(0), (frame + half).clamp_max(len(points) - 1)
-    covered = (points[last] - points[first]).norm(dim=-1) * (2 * half / (last - first).clamp_min(1))[:, None]
-    return covered.masked_fill(~(tracked & tracked[first] & tracked[last])[:, None], torch.nan)
+    covered = (points[last] - points[first]).norm(dim=-1) * (
+        2 * half / (last - first).clamp_min(1)
+    )[:, None]
+    return covered.masked_fill(
+        ~(tracked & tracked[first] & tracked[last])[:, None], torch.nan
+    )
 
 
 def detect(
@@ -126,15 +150,23 @@ def detect(
     :param confirmed: ``(T, F)`` bool, where a second witness confirms a press (the readout's solved load). A hand
         sweeping along the wall presses as close as a hand planted on it; without this every press counts.
     """
-    signed, nearest, confidence, facing, drift = (value.cpu().numpy() for value in (*signals, drift))
-    guarded = np.where((nearest < max_dist_m) & (confidence > conf_thresh), signed, np.inf)
+    signed, nearest, confidence, facing, drift = (
+        value.cpu().numpy() for value in (*signals, drift)
+    )
+    guarded = np.where(
+        (nearest < max_dist_m) & (confidence > conf_thresh), signed, np.inf
+    )
     pressed = (guarded < still_override_m) & np.isfinite(drift)
     if confirmed is not None:
         pressed &= confirmed
     # A frame that neither is still nor presses looks infinitely far away, so it starts and holds no span.
     gated = np.where((drift < 2.0 * still_m) | pressed, guarded, np.inf)
     gated, suppressed = _one_toe_side(gated, facing, toe_sides(names), exit_thresh_m)
-    contact = min_span(hysteresis(gated < close_thresh_m, gated < exit_thresh_m), min_frames, keep=pressed)
+    contact = min_span(
+        hysteresis(gated < close_thresh_m, gated < exit_thresh_m),
+        min_frames,
+        keep=pressed,
+    )
     return Detection(contact, guarded, suppressed, pressed)
 
 
@@ -142,13 +174,19 @@ def toe_sides(names: Sequence[str]) -> list[tuple[list[int], list[int]]]:
     """Per foot, the columns of its underside frames and of the top of its toes, found by name."""
     column = {name: index for index, name in enumerate(names)}
     return [
-        ([column[f"{stem}_{side}"] for stem in _UNDERSIDE], [column[f"{stem}_{side}"] for stem in _TOP])
+        (
+            [column[f"{stem}_{side}"] for stem in _UNDERSIDE],
+            [column[f"{stem}_{side}"] for stem in _TOP],
+        )
         for side in ("left", "right")
     ]
 
 
 def _one_toe_side(
-    gated: np.ndarray, facing: np.ndarray, sides: list[tuple[list[int], list[int]]], exit_thresh_m: float
+    gated: np.ndarray,
+    facing: np.ndarray,
+    sides: list[tuple[list[int], list[int]]],
+    exit_thresh_m: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Keep one side of each foot's toes per frame; return the gated distance and what was ruled out.
 
@@ -159,12 +197,18 @@ def _one_toe_side(
     """
     gated, suppressed = gated.copy(), np.zeros(gated.shape, bool)
     for under, top in sides:
-        on_under, on_top = gated[:, under] < exit_thresh_m, gated[:, top] < exit_thresh_m
+        on_under, on_top = (
+            gated[:, under] < exit_thresh_m,
+            gated[:, top] < exit_thresh_m,
+        )
         both = on_under.any(axis=1) & on_top.any(axis=1)
-        under_wins = np.where(on_under, facing[:, under], -np.inf).max(axis=1) >= np.where(
-            on_top, facing[:, top], -np.inf
-        ).max(axis=1)
-        for columns, candidates, lost in ((top, on_top, both & under_wins), (under, on_under, both & ~under_wins)):
+        under_wins = np.where(on_under, facing[:, under], -np.inf).max(
+            axis=1
+        ) >= np.where(on_top, facing[:, top], -np.inf).max(axis=1)
+        for columns, candidates, lost in (
+            (top, on_top, both & under_wins),
+            (under, on_under, both & ~under_wins),
+        ):
             ruled_out = candidates & lost[:, None]
             gated[:, columns] = np.where(ruled_out, np.inf, gated[:, columns])
             suppressed[:, columns] |= ruled_out
@@ -190,7 +234,9 @@ def runs(column: np.ndarray) -> list[tuple[int, int]]:
     return list(zip(edges[::2].tolist(), edges[1::2].tolist()))
 
 
-def min_span(labels: np.ndarray, min_frames: int, keep: np.ndarray | None = None) -> np.ndarray:
+def min_span(
+    labels: np.ndarray, min_frames: int, keep: np.ndarray | None = None
+) -> np.ndarray:
     """``labels (T, F)`` without the spans shorter than ``min_frames``; a span with a ``keep`` frame stays.
 
     ``keep (T, F)`` marks evidence that is not flicker however brief: a frame pressing into the surface.
@@ -198,7 +244,9 @@ def min_span(labels: np.ndarray, min_frames: int, keep: np.ndarray | None = None
     labels = labels.copy()
     for column in range(labels.shape[1]):
         for start, stop in runs(labels[:, column]):
-            if stop - start < min_frames and not (keep is not None and keep[start:stop, column].any()):
+            if stop - start < min_frames and not (
+                keep is not None and keep[start:stop, column].any()
+            ):
                 labels[start:stop, column] = False
     return labels
 
@@ -238,7 +286,8 @@ def merge_spans(
             last = stop - 1
             if (
                 start - last <= max_gap_frames
-                and np.linalg.norm(points[start, column] - points[last, column]) <= merge_dist_m
+                and np.linalg.norm(points[start, column] - points[last, column])
+                <= merge_dist_m
                 and guarded[last : start + 1, column].max() < gap_sdf_m
             ):
                 merged[stop:start, column] = True

@@ -76,7 +76,9 @@ STRIDE = 5  # a pair is anchored on every 5th frame of the calibration video
 OFFSETS = tuple(range(-4, 9))  # candidate frame lags of the second camera
 MAX_VIEWS = 120  # views per video handed to a solver (more gets very slow)
 SCAN_VIEWS = 60  # views used while ranking the frame offsets
-FLIP_VIEWS = 30  # views used to decide the corner ordering (0.4 px vs 40 px, so a few do)
+FLIP_VIEWS = (
+    30  # views used to decide the corner ordering (0.4 px vs 40 px, so a few do)
+)
 MAX_SPEED_PX = 3.0  # board motion between neighbouring frames, in pixels
 N_TRIANGULATE = 10  # boards used for the consistency check
 SB_FLAGS = cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY
@@ -126,7 +128,12 @@ def detect(job: tuple[str, str]) -> tuple[str, list[int], np.ndarray, int]:
                     corners.append(pts.reshape(-1, 2))
         index += 1
     cap.release()
-    return cam, frames, np.asarray(corners, np.float32).reshape(-1, N_CORNERS, 2), looked
+    return (
+        cam,
+        frames,
+        np.asarray(corners, np.float32).reshape(-1, N_CORNERS, 2),
+        looked,
+    )
 
 
 def spread(n: int, k: int) -> np.ndarray:
@@ -231,14 +238,22 @@ def triangulate_board(
     P2 = np.hstack([R, T.reshape(3, 1)])
     pitches, flats, depths = [], [], []
     for i in spread(len(pts_a), N_TRIANGULATE):
-        na = cv2.undistortPoints(pts_a[i].reshape(-1, 1, 2), cal_a[0], cal_a[1]).reshape(-1, 2)
-        nb = cv2.undistortPoints(pts_b[i].reshape(-1, 1, 2), cal_b[0], cal_b[1]).reshape(-1, 2)
-        hom = cv2.triangulatePoints(P1, P2, na.T.astype(np.float64), nb.T.astype(np.float64))
+        na = cv2.undistortPoints(
+            pts_a[i].reshape(-1, 1, 2), cal_a[0], cal_a[1]
+        ).reshape(-1, 2)
+        nb = cv2.undistortPoints(
+            pts_b[i].reshape(-1, 1, 2), cal_b[0], cal_b[1]
+        ).reshape(-1, 2)
+        hom = cv2.triangulatePoints(
+            P1, P2, na.T.astype(np.float64), nb.T.astype(np.float64)
+        )
         xyz = (hom[:3] / hom[3]).T
         grid = xyz.reshape(PATTERN[1], PATTERN[0], 3)
         pitches.append(np.linalg.norm(np.diff(grid, axis=1), axis=2).ravel())
         pitches.append(np.linalg.norm(np.diff(grid, axis=0), axis=2).ravel())
-        flats.append(np.linalg.svd(xyz - xyz.mean(0), compute_uv=False)[2] / np.sqrt(N_CORNERS))
+        flats.append(
+            np.linalg.svd(xyz - xyz.mean(0), compute_uv=False)[2] / np.sqrt(N_CORNERS)
+        )
         depths.append(xyz[:, 2].mean())
     pitch = np.concatenate(pitches)
     return {
@@ -256,12 +271,18 @@ def angles(R: np.ndarray) -> tuple[float, float]:
     up = -R[1]  # and its up direction
     axis_deg = float(np.degrees(np.arccos(np.clip(axis[2], -1.0, 1.0))))
     up_left = np.array([0.0, -1.0, 0.0])
-    ref = up_left - np.dot(up_left, axis) * axis  # cam_left's up, made perpendicular to this axis
-    roll_deg = float(np.degrees(np.arctan2(np.dot(np.cross(ref, up), axis), np.dot(ref, up))))
+    ref = (
+        up_left - np.dot(up_left, axis) * axis
+    )  # cam_left's up, made perpendicular to this axis
+    roll_deg = float(
+        np.degrees(np.arctan2(np.dot(np.cross(ref, up), axis), np.dot(ref, up)))
+    )
     return axis_deg, roll_deg
 
 
-def run_detection(calib_dirs: dict[str, str]) -> dict[tuple[str, str], dict[int, np.ndarray]]:
+def run_detection(
+    calib_dirs: dict[str, str],
+) -> dict[tuple[str, str], dict[int, np.ndarray]]:
     jobs = [(calib_dirs[s], cam) for s in SETS for cam in CAMS]
     started = time.time()
     with ProcessPoolExecutor(max_workers=len(jobs)) as pool:
@@ -271,7 +292,10 @@ def run_detection(calib_dirs: dict[str, str]) -> dict[tuple[str, str], dict[int,
         for cam in CAMS:
             _, frames, corners, looked = results.pop(0)
             seen[(s, cam)] = dict(zip(frames, corners))
-            print(f"  {s} {cam:9s} board found in {len(frames):5d} of {looked} frames looked at", flush=True)
+            print(
+                f"  {s} {cam:9s} board found in {len(frames):5d} of {looked} frames looked at",
+                flush=True,
+            )
     print(f"  detection took {time.time() - started:.0f}s", flush=True)
     return seen
 
@@ -292,7 +316,9 @@ def run_intrinsics(seen: dict) -> tuple[dict, dict]:
     with ProcessPoolExecutor(max_workers=8) as pool:
         out = {
             (label, cam): (rms, K, dist, n)
-            for (label, rms, K, dist, n), (_, cam, _, _) in zip(pool.map(fit_intrinsics, jobs), jobs)
+            for (label, rms, K, dist, n), (_, cam, _, _) in zip(
+                pool.map(fit_intrinsics, jobs), jobs
+            )
         }
     print(f"  intrinsic fits took {time.time() - started:.0f}s", flush=True)
 
@@ -346,8 +372,13 @@ def run_intrinsics(seen: dict) -> tuple[dict, dict]:
                 f"cx={v[1][0, 2]:8.2f} cy={v[1][1, 2]:8.2f}",
                 flush=True,
             )
-        flag = "" if lo <= rms <= hi else "   <-- OUTSIDE, lenses may have been refocused"
-        print(f"            pooled rms {rms:.4f} vs per-video range {lo:.4f}..{hi:.4f}{flag}", flush=True)
+        flag = (
+            "" if lo <= rms <= hi else "   <-- OUTSIDE, lenses may have been refocused"
+        )
+        print(
+            f"            pooled rms {rms:.4f} vs per-video range {lo:.4f}..{hi:.4f}{flag}",
+            flush=True,
+        )
         print(
             f"            convergence, K({ITERS}) - K({ITERS // 2}): dfx={K[0, 0] - half[0, 0]:+.4f} "
             f"dfy={K[1, 1] - half[1, 1]:+.4f} dcx={K[0, 2] - half[0, 2]:+.4f} dcy={K[1, 2] - half[1, 2]:+.4f}",
@@ -356,7 +387,9 @@ def run_intrinsics(seen: dict) -> tuple[dict, dict]:
     return intr, report
 
 
-def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr_report: dict) -> None:
+def run_set(
+    scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr_report: dict
+) -> None:
     print(f"\n=== set {name}  ({calib_dir}) ===", flush=True)
     extrinsics = np.tile(np.eye(4), (3, 1, 1))
     rms_stereo, n_stereo, offsets, pair_info, checks = [], [], [], {}, {}
@@ -377,7 +410,10 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         best_off = min(OFFSETS, key=lambda o: scan[o][0])
         at_edge = best_off in (OFFSETS[0], OFFSETS[-1])
         row = "  ".join(f"{o:+d}:{scan[o][0]:6.3f}({scan[o][1]})" for o in OFFSETS)
-        print(f"  {a}->{b} offset scan (rms px, n avail, {SCAN_VIEWS} views used): {row}", flush=True)
+        print(
+            f"  {a}->{b} offset scan (rms px, n avail, {SCAN_VIEWS} views used): {row}",
+            flush=True,
+        )
         print(
             f"      chosen offset {best_off:+d}{'   <-- AT THE EDGE OF THE SEARCH, widen OFFSETS' if at_edge else ''}",
             flush=True,
@@ -387,7 +423,9 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         k = spread(len(pa), MAX_VIEWS)
         pa, pb = pa[k], pb[k]
         flipped = order_is_flipped(pa, pb, cal_a, cal_b, size)
-        used_b = pb[:, ::-1] if flipped else pb  # the self-check must see what the fit saw
+        used_b = (
+            pb[:, ::-1] if flipped else pb
+        )  # the self-check must see what the fit saw
         rms, R, T = stereo_fit(pa, used_b, cal_a, cal_b, size)
 
         extrinsics[CAMS.index(b), :3, :3] = R
@@ -401,7 +439,10 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
             "rms_px": rms,
             "n_views": len(pa),
             "frame_offset": best_off,
-            "offset_scan_rms_px": {str(o): (None if scan[o][0] == float("inf") else scan[o][0]) for o in OFFSETS},
+            "offset_scan_rms_px": {
+                str(o): (None if scan[o][0] == float("inf") else scan[o][0])
+                for o in OFFSETS
+            },
             "offset_scan_n_pairs": {str(o): scan[o][1] for o in OFFSETS},
             "corner_order_flipped": bool(flipped),
             "offset_at_search_edge": at_edge,
@@ -410,7 +451,10 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
             "roll_deg": roll_deg,
         }
         checks[f"{a}->{b}"] = check
-        print(f"  stereo {a}->{b}: rms={rms:.3f}px n={len(pa)} offset={best_off:+d} flipped={flipped}", flush=True)
+        print(
+            f"  stereo {a}->{b}: rms={rms:.3f}px n={len(pa)} offset={best_off:+d} flipped={flipped}",
+            flush=True,
+        )
         print(
             f"      baseline {np.linalg.norm(T) * 100:.2f} cm, optical axes {axis_deg:.2f} deg apart, "
             f"roll {roll_deg:+.2f} deg",
@@ -452,7 +496,10 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
                 "frame_stride": STRIDE,
                 "max_board_speed_px_per_frame": MAX_SPEED_PX,
                 "solver_iterations": ITERS,
-                "cameras": {cam: {"image_size_wh": list(image_size(cam)), **intr_report[cam]} for cam in CAMS},
+                "cameras": {
+                    cam: {"image_size_wh": list(image_size(cam)), **intr_report[cam]}
+                    for cam in CAMS
+                },
                 "pairs": pair_info,
                 "consistency_check_triangulated_board": checks,
             },
@@ -460,14 +507,24 @@ def run_set(scene: Path, name: str, calib_dir: str, seen: dict, intr: dict, intr
         )
         + "\n"
     )
-    print(f"  wrote {out / 'calibration.npz'} and {out / 'calibration.json'}", flush=True)
+    print(
+        f"  wrote {out / 'calibration.npz'} and {out / 'calibration.json'}", flush=True
+    )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
+    ap.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the ground truth's root: <save-dir>/scene/<set>/",
+    )
     scene = ap.parse_args().save_dir / "scene"
-    calib_dirs = {s: json.loads((scene / s / "frames/frames.json").read_text())["calibration"] for s in SETS}
+    calib_dirs = {
+        s: json.loads((scene / s / "frames/frames.json").read_text())["calibration"]
+        for s in SETS
+    }
     print("=== detection ===", flush=True)
     seen = run_detection(calib_dirs)
     print("\n=== intrinsics, pooled over " + "+".join(SETS) + " ===", flush=True)

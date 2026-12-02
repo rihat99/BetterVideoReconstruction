@@ -72,21 +72,28 @@ ROWS = {
 MEASURED = "+ forces, measured contacts"
 
 
-def predicted_joints(human: bh.HumanModel, path: Path, format: str) -> tuple[np.ndarray, np.ndarray]:
+def predicted_joints(
+    human: bh.HumanModel, path: Path, format: str
+) -> tuple[np.ndarray, np.ndarray]:
     """Re-pose the first person of one body file: the 16 Parkour joints ``(T, 16, 3)`` and its valid mask."""
     saved = files.load_npz(path, format)
     frames = int(saved["num_frames"])
-    betas = np.broadcast_to(saved["betas"][0], (frames, saved["betas"].shape[-1]))  # per clip or per frame
+    betas = np.broadcast_to(
+        saved["betas"][0], (frames, saved["betas"].shape[-1])
+    )  # per clip or per frame
     tensor = lambda array: torch.as_tensor(np.array(array, np.float32))  # noqa: E731
     with torch.no_grad():
         identity, q, _ = bh.from_classic(
             human,
             bh.families.SMPLXClassic(
-                betas=tensor(betas), **{name: tensor(saved[name][0]) for name in body.POSE_FIELDS}
+                betas=tensor(betas),
+                **{name: tensor(saved[name][0]) for name in body.POSE_FIELDS},
             ),
         )
         joints = identity.forward(q).joint_translations.numpy().astype(np.float64)
-    columns = [human.spec.joint_names.index(CORRESPONDENCE[name]) for name in CORRESPONDENCE]
+    columns = [
+        human.spec.joint_names.index(CORRESPONDENCE[name]) for name in CORRESPONDENCE
+    ]
     return joints[:, columns], np.asarray(saved["valid_mask"][0], bool)
 
 
@@ -100,26 +107,36 @@ def procrustes_errors(predicted: np.ndarray, truth: np.ndarray) -> np.ndarray:
         v = vt.T
         rotation = v @ np.diag([1.0, 1.0, np.linalg.det(v) * np.linalg.det(u)]) @ u.T
         scale = np.trace(rotation @ cross) / (pred_centred**2).sum()
-        errors[i] = np.linalg.norm(pred_centred @ (scale * rotation).T - gt_centred, axis=1)
+        errors[i] = np.linalg.norm(
+            pred_centred @ (scale * rotation).T - gt_centred, axis=1
+        )
     return errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--save-dir", type=Path, required=True, help="the run root")
-    parser.add_argument("--measured", type=Path, help="the run root of the measured contacts (last row)")
+    parser.add_argument(
+        "--measured", type=Path, help="the run root of the measured contacts (last row)"
+    )
     args = parser.parse_args(argv)
     rows = {label: (args.save_dir, *row) for label, row in ROWS.items()}
     if args.measured:
         rows[MEASURED] = (args.measured, *ROWS["+ forces"])
     human = body.load("cpu")
-    clips = sorted(d for d in args.save_dir.iterdir() if (d / paths.KINEMATIC_1).exists())
-    truth = {c.name: np.load(PARKOUR / "processed" / c.name / "joints_3d.npz") for c in clips}
+    clips = sorted(
+        d for d in args.save_dir.iterdir() if (d / paths.KINEMATIC_1).exists()
+    )
+    truth = {
+        c.name: np.load(PARKOUR / "processed" / c.name / "joints_3d.npz") for c in clips
+    }
     gt_columns = {}
     for clip, gt in truth.items():
         names = [str(x) for x in gt["joint_names"]]
         if sorted(names) != sorted(CORRESPONDENCE):
-            raise SystemExit(f"[parkour_pose] {clip} has unexpected joint names {names}")
+            raise SystemExit(
+                f"[parkour_pose] {clip} has unexpected joint names {names}"
+            )
         gt_columns[clip] = [names.index(name) for name in CORRESPONDENCE]
 
     per_clip: dict[str, dict[str, float]] = {}
@@ -130,7 +147,9 @@ def main(argv: list[str] | None = None) -> int:
             path = root / clip_dir.name / relative
             if not path.exists():
                 continue
-            gt = truth[clip_dir.name]["joints"][:, gt_columns[clip_dir.name]].astype(np.float64)
+            gt = truth[clip_dir.name]["joints"][:, gt_columns[clip_dir.name]].astype(
+                np.float64
+            )
             predicted, valid = predicted_joints(human, path, format)
             if len(predicted) < len(gt):
                 raise SystemExit(
@@ -143,7 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         per_clip[label] = clip_scores
         per_joint[label] = np.mean(joint_totals, axis=0)
 
-    print(f"\nProcrustes MPJPE [mm] — {len(clips)} clips, {sum(len(t['joints']) for t in truth.values())} frames\n")
+    print(
+        f"\nProcrustes MPJPE [mm] — {len(clips)} clips, {sum(len(t['joints']) for t in truth.values())} frames\n"
+    )
     header = "".join(f"{a:>13s}" for a in ACTIONS.values())
     print(f"{'':32s}{header}{'Avg':>13s}")
     for label, scores in per_clip.items():

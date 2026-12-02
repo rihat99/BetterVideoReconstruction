@@ -21,18 +21,39 @@ from bvr.viewer import app
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source", type=Path, required=True, help="a video or a folder of videos")
-    parser.add_argument("--save-dir", type=Path, required=True, help="the run root that holds their clips")
-    parser.add_argument("--upstream", type=Path, help="a run root to read what the run does not hold from")
-    parser.add_argument("--config", type=Path, help="a config delta (default: configs/bvr.toml)")
-    parser.add_argument("--record", type=Path, help="write the first clip to this video or still and exit")
+    parser.add_argument(
+        "--source", type=Path, required=True, help="a video or a folder of videos"
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        required=True,
+        help="the run root that holds their clips",
+    )
+    parser.add_argument(
+        "--upstream",
+        type=Path,
+        help="a run root to read what the run does not hold from",
+    )
+    parser.add_argument(
+        "--config", type=Path, help="a config delta (default: configs/bvr.toml)"
+    )
+    parser.add_argument(
+        "--record",
+        type=Path,
+        help="write the first clip to this video or still and exit",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     clips = [
-        clip for clip in paths.clips(args.source, args.save_dir, args.upstream) if clip.find(paths.TRANSFORM).exists()
+        clip
+        for clip in paths.clips(args.source, args.save_dir, args.upstream)
+        if clip.find(paths.TRANSFORM).exists()
     ]
     if not clips:
-        raise SystemExit(f"no clip of {args.source} under {args.save_dir} has {paths.TRANSFORM} (the scale step)")
+        raise SystemExit(
+            f"no clip of {args.source} under {args.save_dir} has {paths.TRANSFORM} (the scale step)"
+        )
     app.serve(clips, config.load(args.config), record=args.record)
 
 

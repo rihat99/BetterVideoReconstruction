@@ -58,7 +58,9 @@ def select(config: dict, sections: Iterable[str]) -> dict:
 def _load(path: Path, chain: tuple[Path, ...], defaults: Path) -> dict:
     path = path.resolve()
     if path in chain:
-        raise ConfigError("config base cycle: " + " -> ".join(str(p) for p in (*chain, path)))
+        raise ConfigError(
+            "config base cycle: " + " -> ".join(str(p) for p in (*chain, path))
+        )
     try:
         with path.open("rb") as file:
             tables = tomllib.load(file)
@@ -70,7 +72,9 @@ def _load(path: Path, chain: tuple[Path, ...], defaults: Path) -> dict:
     if path == defaults:
         return tables
     if not isinstance(base, str):
-        raise ConfigError(f'{path} names no base; a delta starts with base = "{defaults.relative_to(REPO_ROOT)}"')
+        raise ConfigError(
+            f'{path} names no base; a delta starts with base = "{defaults.relative_to(REPO_ROOT)}"'
+        )
     return _merge(_load(REPO_ROOT / base, (*chain, path), defaults), tables, path, ())
 
 
@@ -81,16 +85,26 @@ def _merge(base: dict, delta: dict, source: Path, table: tuple[str, ...]) -> dic
         name = ".".join((*table, key))
         if table[-1:] == ("weights",):
             if not _same_type(0.0, value):
-                raise ConfigError(f"{source}: {name} is {_kind(value)}, a weight is a number")
+                raise ConfigError(
+                    f"{source}: {name} is {_kind(value)}, a weight is a number"
+                )
             merged[key] = value
         elif key not in base:
             near = difflib.get_close_matches(key, base, n=1)
             hint = f"; the nearest is {'.'.join((*table, near[0]))}" if near else ""
-            raise ConfigError(f"{source}: the base has no {'table' if isinstance(value, dict) else 'key'} {name}{hint}")
+            raise ConfigError(
+                f"{source}: the base has no {'table' if isinstance(value, dict) else 'key'} {name}{hint}"
+            )
         elif not _same_type(base[key], value):
-            raise ConfigError(f"{source}: {name} is {_kind(value)}, the base has {_kind(base[key])}")
+            raise ConfigError(
+                f"{source}: {name} is {_kind(value)}, the base has {_kind(base[key])}"
+            )
         else:
-            merged[key] = _merge(base[key], value, source, (*table, key)) if isinstance(value, dict) else value
+            merged[key] = (
+                _merge(base[key], value, source, (*table, key))
+                if isinstance(value, dict)
+                else value
+            )
     return merged
 
 

@@ -39,28 +39,41 @@ class App:
         self.clips, self.settings = {clip.name: clip for clip in clips}, settings
         self.conf_drop_q = config["contacts"]["conf_drop_q"]
         self.human = body.load("cpu")
-        theme = replace(LIGHT, up=settings["up"], hues=layers.HUES, accent=layers.ACCENT)
-        self.viewer = Viewer(host="0.0.0.0", port=settings["port"], theme=theme, ground=False)
+        theme = replace(
+            LIGHT, up=settings["up"], hues=layers.HUES, accent=layers.ACCENT
+        )
+        self.viewer = Viewer(
+            host="0.0.0.0", port=settings["port"], theme=theme, ground=False
+        )
         self.viewer.aim()  # stop BetterRobot's framing after each add: the app frames the people itself
         self.viewer.timeline.play_button = True
         self.hidden = set(layers.HIDDEN)
         self.data: clips_module.ClipData | None = None
         self.source: str | None = None
         self.view: tuple[np.ndarray, np.ndarray] | None = None
-        self.torque_size, self.body_opacity = settings["torque_size"], layers.BODY_OPACITY
+        self.torque_size, self.body_opacity = (
+            settings["torque_size"],
+            layers.BODY_OPACITY,
+        )
         self.force_display = settings["force_display"]
         sidebar, names = self.viewer.sidebar, list(self.clips)
         sidebar.order(("Clip", "Timeline", "Images", "Body", "Layers", "Display"))
         if len(names) > 1:
             menu = sidebar.dropdown(
-                "Clip", "Clip", options=names, value=names[0], on_change=lambda name: self.show(self.clips[name])
+                "Clip",
+                "Clip",
+                options=names,
+                value=names[0],
+                on_change=lambda name: self.show(self.clips[name]),
             )
             for label, step in (("Previous", -1), ("Next", 1)):
                 sidebar.button(
                     "Clip",
                     label,
                     on_click=lambda step=step: setattr(
-                        menu, "value", names[(names.index(menu.value) + step) % len(names)]
+                        menu,
+                        "value",
+                        names[(names.index(menu.value) + step) % len(names)],
                     ),
                 )
         sidebar.dropdown(
@@ -70,7 +83,12 @@ class App:
             value=list(clips_module.SOURCES)[-1],
             on_change=self.show_source,
         )
-        sidebar.checkbox("Body", "Torque as size", value=self.torque_size, on_change=self.show_torque_size)
+        sidebar.checkbox(
+            "Body",
+            "Torque as size",
+            value=self.torque_size,
+            on_change=self.show_torque_size,
+        )
         sidebar.dropdown(
             "Body",
             "Forces",
@@ -107,31 +125,54 @@ class App:
             self._remove(self.viewer.tags)
             self.info.content = f"loading **{clip.name}** …"
             data = clips_module.read(
-                clip, human_max_points=self.settings["human_max_points"], conf_drop_q=self.conf_drop_q
+                clip,
+                human_max_points=self.settings["human_max_points"],
+                conf_drop_q=self.conf_drop_q,
             )
-            source = self.source if self.source in data.sources else (data.written or data.sources or (None,))[-1]
+            source = (
+                self.source
+                if self.source in data.sources
+                else (data.written or data.sources or (None,))[-1]
+            )
             bodies = self._bodies(clip, data, source)
             self.data, self.source = data, source
             settings = {
                 key: self.settings[key]
-                for key in ("point_size", "point_size_spacings", "human_point_size", "camera_scale")
+                for key in (
+                    "point_size",
+                    "point_size_spacings",
+                    "human_point_size",
+                    "camera_scale",
+                )
             }
             placed = layers.scene_layers(data, **settings) + bodies
             for tag, layer, _ in placed:
                 if tag == "scene":
-                    self.viewer.sidebar.set_value("Display", "Scene point size", value=layer.point_size)
+                    self.viewer.sidebar.set_value(
+                        "Display", "Scene point size", value=layer.point_size
+                    )
             # The view frames the people alone, else everything: the scene and the cameras would widen it, so they
             # are switched on once it is aimed.
-            later = {tag for tag, _, _ in placed if tag not in layers.BODY_TAGS} - self.hidden if bodies else set()
+            later = (
+                {tag for tag, _, _ in placed if tag not in layers.BODY_TAGS}
+                - self.hidden
+                if bodies
+                else set()
+            )
             self._add(placed, self.hidden | later)
-            self.viewer.add(ImagePanel("Video", data.video, nsteps=len(data.extrinsics)), tags="video")
+            self.viewer.add(
+                ImagePanel("Video", data.video, nsteps=len(data.extrinsics)),
+                tags="video",
+            )
             self.viewer.set_fps(data.fps)
             if source is not None:
                 self.viewer.sidebar.set_value("Body", "Source", value=source)
             # Seen from the filming camera's side; with neither bodies nor a scene the cameras alone are framed,
             # and their mean has no side.
             cameras = layers.camera_poses(data.extrinsics)[:, :3].mean(axis=0)
-            self.view = self.viewer.aim(look_from=cameras if bodies or data.scene is not None else None)
+            self.view = self.viewer.aim(
+                look_from=cameras if bodies or data.scene is not None else None
+            )
             for tag in later:
                 self.viewer.set_visible(tag, True)
             people = sum(tag == "body" for tag, _, _ in bodies)
@@ -147,7 +188,9 @@ class App:
         """Replace the bodies on screen by those of ``source``; the frame stays."""
         assert self.data is not None
         if source not in self.data.sources:
-            raise UnknownNameError("body source of this clip", source, valid=list(self.data.sources))
+            raise UnknownNameError(
+                "body source of this clip", source, valid=list(self.data.sources)
+            )
         bodies = self._bodies(self.clips[self.data.name], self.data, source)
         self._remove([tag for tag in self.viewer.tags if tag in layers.BODY_TAGS])
         self._add(bodies, self.hidden)
@@ -157,7 +200,9 @@ class App:
         """Let a dynamics body's joint torque size the joint spheres (``on``) or colour them."""
         self.torque_size = on
         for layer in self._tagged("skeleton"):
-            layer.set_joint_values(layer.joint_values, values_as="size" if on else "color")
+            layer.set_joint_values(
+                layer.joint_values, values_as="size" if on else "color"
+            )
 
     def show_force_display(self, display: str) -> None:
         """Draw the contact forces as ``display``, one of ``layers.FORCE_DISPLAYS``: the bodies are drawn again."""
@@ -180,7 +225,9 @@ class App:
         """Write the clip on screen to ``path`` (``.mp4``, ``.webm`` or a ``.png`` still) as the browsers see it."""
         return self.viewer.record(path, camera=self.view)
 
-    def _bodies(self, clip: paths.Clip, data: clips_module.ClipData, source: str | None) -> list[layers.Placed]:
+    def _bodies(
+        self, clip: paths.Clip, data: clips_module.ClipData, source: str | None
+    ) -> list[layers.Placed]:
         if source is None:
             return []
         bodies = clips_module.read_bodies(clip, source, self.human, data.extrinsics)
@@ -203,7 +250,9 @@ class App:
     def _remove(self, tags: list[str]) -> None:
         """Remove the layers of ``tags``, remembering which of them were switched off."""
         for tag in tags:
-            shown = any(layer.visible for layer in self.viewer.layers if tag in layer.tags)
+            shown = any(
+                layer.visible for layer in self.viewer.layers if tag in layer.tags
+            )
             (self.hidden.discard if shown else self.hidden.add)(tag)
             self.viewer.remove(tag)
 

@@ -75,7 +75,9 @@ def combine_log_scales(
     center = weighted_median(logs, w)
     mad = weighted_median(np.abs(logs - center), w)
     # A near-zero MAD (all frames agree) leaves every frame an inlier.
-    inlier = np.abs(logs - center) <= mad_k * mad if mad > 0.0 else np.ones_like(logs, bool)
+    inlier = (
+        np.abs(logs - center) <= mad_k * mad if mad > 0.0 else np.ones_like(logs, bool)
+    )
 
     log_scale = float(np.average(logs[inlier], weights=w[inlier]))
     full_inlier = np.zeros_like(frame_log, dtype=bool)

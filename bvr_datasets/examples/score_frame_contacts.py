@@ -115,7 +115,9 @@ def _empty_counts() -> dict[str, int]:
     return {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
 
 
-def _add_counts(into: dict[str, int], predicted: np.ndarray, annotated: np.ndarray) -> None:
+def _add_counts(
+    into: dict[str, int], predicted: np.ndarray, annotated: np.ndarray
+) -> None:
     """Accumulate the confusion counts of one ``(M,)`` bool prediction vs ``(M,)`` bool truth."""
     into["tp"] += int(np.count_nonzero(predicted & annotated))
     into["fp"] += int(np.count_nonzero(predicted & ~annotated))
@@ -158,7 +160,9 @@ def score_scene(scene_dir: Path, tag: str) -> dict:
     return score_prediction(pred, np.load(ann_path, allow_pickle=True))
 
 
-def score_prediction(pred: Mapping[str, np.ndarray], ann: Mapping[str, np.ndarray]) -> dict:
+def score_prediction(
+    pred: Mapping[str, np.ndarray], ann: Mapping[str, np.ndarray]
+) -> dict:
     """Score one labelling against one manual annotation.
 
     ``pred`` holds ``frame_contact (P,N,F)``, ``valid_mask (P,N)``, ``object_ids (P,)`` and
@@ -172,7 +176,9 @@ def score_prediction(pred: Mapping[str, np.ndarray], ann: Mapping[str, np.ndarra
     frame_idx = {str(n): i for i, n in enumerate(pred["contact_frame_names"])}
 
     ann_names = [str(n) for n in ann["joint_names"]]
-    ann_contacts = np.transpose(ann["contacts"].astype(np.int8), (0, 2, 1))  # (P_ann, N_ann, J_ann)
+    ann_contacts = np.transpose(
+        ann["contacts"].astype(np.int8), (0, 2, 1)
+    )  # (P_ann, N_ann, J_ann)
     ann_ids = [int(o) for o in ann["object_ids"]]
     ignored = ann["ignored"].astype(bool)
     fold, schema = fold_for_schema(ann_names)
@@ -247,8 +253,12 @@ def main() -> None:
         required=True,
         help="clip dirs <run root>/<scene>/ or a run root holding them",
     )
-    parser.add_argument("--contacts", default="1", choices=tuple(CONTACTS), help="contacts_<tag>.npz")
-    parser.add_argument("--json", type=Path, default=None, help="write the full numbers here")
+    parser.add_argument(
+        "--contacts", default="1", choices=tuple(CONTACTS), help="contacts_<tag>.npz"
+    )
+    parser.add_argument(
+        "--json", type=Path, default=None, help="write the full numbers here"
+    )
     args = parser.parse_args()
 
     scenes = _find_scenes(args.predictions, args.contacts)
@@ -268,8 +278,13 @@ def main() -> None:
         print()
 
     scored = list(report["scenes"].values())
-    by_joint = {name: _pool([r["joints"][name] for r in scored if name in r["joints"]]) for name in _JOINT_ORDER}
-    by_group = {group: _pool([by_joint[n] for n in names]) for group, names in _GROUPS.items()}
+    by_joint = {
+        name: _pool([r["joints"][name] for r in scored if name in r["joints"]])
+        for name in _JOINT_ORDER
+    }
+    by_group = {
+        group: _pool([by_joint[n] for n in names]) for group, names in _GROUPS.items()
+    }
     overall = _pool(list(by_joint.values()))
 
     print("=" * len(_HEADER))
@@ -279,7 +294,9 @@ def main() -> None:
     for group, counts in by_group.items():
         print(_row("POOLED", group, counts))
     print(_row("POOLED", "ALL", overall))
-    print(f"\nscenes scored: {len(scored)}    uncovered (never scored): {', '.join(sorted(uncovered))}")
+    print(
+        f"\nscenes scored: {len(scored)}    uncovered (never scored): {', '.join(sorted(uncovered))}"
+    )
 
     report["pooled"] = {
         "by_joint": {n: metrics(c) for n, c in by_joint.items()},

@@ -74,10 +74,14 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                 out / Path(paths.VGGT_CAMERA).name,
                 "bvr-camera",
                 extrinsics=prediction["extrinsics"],
-                intrinsics=normalize_K(intrinsics_px, vggt_height, vggt_width).astype(np.float32),
+                intrinsics=normalize_K(intrinsics_px, vggt_height, vggt_width).astype(
+                    np.float32
+                ),
                 intrinsics_px=intrinsics_px,
                 fov_x_deg=fov_x.astype(np.float32),
-                fov_y_deg=np.degrees(2 * np.arctan(vggt_height / 2 / intrinsics_px[:, 1, 1])).astype(np.float32),
+                fov_y_deg=np.degrees(
+                    2 * np.arctan(vggt_height / 2 / intrinsics_px[:, 1, 1])
+                ).astype(np.float32),
                 frame_indices=np.arange(count, dtype=np.int32),
                 image_height=np.int32(height),
                 image_width=np.int32(width),
@@ -111,7 +115,9 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     return process
 
 
-def model(settings: dict, device: torch.device) -> Callable[[list[Path]], dict[str, np.ndarray]]:
+def model(
+    settings: dict, device: torch.device
+) -> Callable[[list[Path]], dict[str, np.ndarray]]:
     """Load VGGT-Omega; return its forward over a list of images, which it sees as one scene.
 
     ``settings`` is the ``[vggt]`` table. The forward returns ``extrinsics (N, 4, 4)``, camera-from-world (OpenCV),
@@ -129,7 +135,9 @@ def model(settings: dict, device: torch.device) -> Callable[[list[Path]], dict[s
 
     checkpoint = settings["checkpoint"]
     weights = (
-        checkpoint if Path(checkpoint).is_file() else hf_hub_download(repo_id=checkpoint, filename=_CHECKPOINT_FILE)
+        checkpoint
+        if Path(checkpoint).is_file()
+        else hf_hub_download(repo_id=checkpoint, filename=_CHECKPOINT_FILE)
     )
     network = VGGTOmega(enable_alignment=False).eval()
     network.load_state_dict(torch.load(weights, map_location="cpu"))
@@ -137,14 +145,18 @@ def model(settings: dict, device: torch.device) -> Callable[[list[Path]], dict[s
 
     def preprocess(images: list[Path]) -> torch.Tensor:
         return load_and_preprocess_images(
-            [str(path) for path in images], mode=settings["mode"], image_resolution=settings["image_resolution"]
+            [str(path) for path in images],
+            mode=settings["mode"],
+            image_resolution=settings["image_resolution"],
         )
 
     def forward(images: list[Path]) -> dict[str, np.ndarray]:
         with torch.inference_mode():
             prediction = network(preprocess(images).to(device))
         height, width = (int(size) for size in prediction["images"].shape[-2:])
-        extrinsics, intrinsics_px = encoding_to_camera(prediction["pose_enc"], (height, width))
+        extrinsics, intrinsics_px = encoding_to_camera(
+            prediction["pose_enc"], (height, width)
+        )
         homogeneous = np.tile(np.eye(4, dtype=np.float32), (len(images), 1, 1))
         homogeneous[:, :3] = extrinsics[0].float().cpu().numpy()
         # One image of each size, loaded alone, has the shape that size takes on the canvas.
@@ -152,14 +164,21 @@ def model(settings: dict, device: torch.device) -> Callable[[list[Path]], dict[s
         for path in images:
             with Image.open(path) as image:
                 sizes.append(image.size)
-        shapes = {size: preprocess([images[sizes.index(size)]]).shape[-2:] for size in set(sizes)}
+        shapes = {
+            size: preprocess([images[sizes.index(size)]]).shape[-2:]
+            for size in set(sizes)
+        }
         return {
             "extrinsics": homogeneous,
             "intrinsics_px": intrinsics_px[0].float().cpu().numpy(),
             "depth": prediction["depth"][0, ..., 0].float().cpu().numpy(),
             "depth_conf": prediction["depth_conf"][0].float().cpu().numpy(),
             "window": np.array(
-                [((height - h) // 2, (width - w) // 2, h, w) for h, w in map(shapes.get, sizes)], np.int32
+                [
+                    ((height - h) // 2, (width - w) // 2, h, w)
+                    for h, w in map(shapes.get, sizes)
+                ],
+                np.int32,
             ),
         }
 

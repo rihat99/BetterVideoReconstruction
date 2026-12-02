@@ -48,18 +48,46 @@ FORCE_DISPLAYS = ("per joint", "per contact frame")
 #: The people's colours in order: light blue, salmon, green, lilac and gold.
 HUES = tuple(
     (red / 255, green / 255, blue / 255)
-    for red, green, blue in ((166, 189, 219), (242, 153, 102), (153, 217, 140), (204, 166, 224), (242, 217, 115))
+    for red, green, blue in (
+        (166, 189, 219),
+        (242, 153, 102),
+        (153, 217, 140),
+        (204, 166, 224),
+        (242, 217, 115),
+    )
 )
 ACCENT = (31 / 255, 58 / 255, 104 / 255)  # the sidebar's navy (#1f3a68)
 BODY_OPACITY = 0.7  # see-through, so the skeleton and the contact frames show
 FORCE_SCALE, TORQUE_SCALE = 1.5e-3, 4.8e-3  # metres per newton and per newton-metre
 FRAME_RADIUS, NORMAL_LENGTH = 0.012, 0.06
-LINK_RADIUS, LINK = 0.0036, (0.59, 0.75, 0.63)  # a contact frame's link to its joint: thin, yet no hairline
-FINGERS = ("index", "middle", "pinky", "ring", "thumb")  # a joint whose name holds one is a finger joint
+LINK_RADIUS, LINK = (
+    0.0036,
+    (0.59, 0.75, 0.63),
+)  # a contact frame's link to its joint: thin, yet no hairline
+FINGERS = (
+    "index",
+    "middle",
+    "pinky",
+    "ring",
+    "thumb",
+)  # a joint whose name holds one is a finger joint
 CONTACT, FREE, UNLABELLED = (0.92, 0.18, 0.18), (0.24, 0.78, 0.35), (0.55, 0.58, 0.62)
-FORCE, ROOT_FORCE, ROOT_TORQUE = (0.92, 0.18, 0.18), (0.24, 0.86, 0.35), (0.86, 0.24, 0.86)
-CAMERA, PATH, DOWN, FALLBACK_DOWN = (0.92, 0.16, 0.16), (1.0, 0.55, 0.0), (0.92, 0.16, 0.16), (0.96, 0.67, 0.16)
-FLOOR = (0.43, 0.43, 0.43), (0.27, 0.27, 0.27), (0.59, 0.59, 0.59)  # cell lines, section lines, fill
+FORCE, ROOT_FORCE, ROOT_TORQUE = (
+    (0.92, 0.18, 0.18),
+    (0.24, 0.86, 0.35),
+    (0.86, 0.24, 0.86),
+)
+CAMERA, PATH, DOWN, FALLBACK_DOWN = (
+    (0.92, 0.16, 0.16),
+    (1.0, 0.55, 0.0),
+    (0.92, 0.16, 0.16),
+    (0.96, 0.67, 0.16),
+)
+FLOOR = (
+    (0.43, 0.43, 0.43),
+    (0.27, 0.27, 0.27),
+    (0.59, 0.59, 0.59),
+)  # cell lines, section lines, fill
 FLOOR_FILL = 0.25  # the floor's grey fill, see-through
 FORCE_ARROW = {"shaft_radius": 0.012, "head_radius": 0.028, "head_length": 0.05}
 
@@ -67,22 +95,46 @@ Placed = tuple[str, Layer, np.ndarray | None]
 
 
 def scene_layers(
-    data: ClipData, *, point_size: float, point_size_spacings: float, human_point_size: float, camera_scale: float
+    data: ClipData,
+    *,
+    point_size: float,
+    point_size_spacings: float,
+    human_point_size: float,
+    camera_scale: float,
 ) -> list[Placed]:
     """The layers of ``data`` that every body source shares; the scene's points are ``point_size_spacings`` of its
     sample spacing in radius, so a surface reads closed at any spacing, or ``point_size`` where it is not recorded."""
     poses = camera_poses(data.extrinsics)
     placed: list[Placed] = []
     if data.scene is not None:
-        size = point_size if data.spacing is None else point_size_spacings * data.spacing
+        size = (
+            point_size if data.spacing is None else point_size_spacings * data.spacing
+        )
         placed.append(
-            ("scene", PointsLayer("points", data.scene[0], colors=data.scene[1] / 255.0, point_size=size), None)
+            (
+                "scene",
+                PointsLayer(
+                    "points",
+                    data.scene[0],
+                    colors=data.scene[1] / 255.0,
+                    point_size=size,
+                ),
+                None,
+            )
         )
     if data.human is not None:
-        placed.append(("human_points", HumanPoints(data.human, len(poses), point_size=human_point_size), None))
+        placed.append(
+            (
+                "human_points",
+                HumanPoints(data.human, len(poses), point_size=human_point_size),
+                None,
+            )
+        )
     intrinsics = np.median(data.intrinsics, axis=0)
     # The frustum is cut where its volume is 4 camera_scale^3, as viser sizes one, at any field of view.
-    halves = np.asarray(data.size) / (2.0 * intrinsics[[0, 1], [0, 1]])  # tan of the half fields of view, x and y
+    halves = np.asarray(data.size) / (
+        2.0 * intrinsics[[0, 1], [0, 1]]
+    )  # tan of the half fields of view, x and y
     placed += [
         (
             "cameras",
@@ -96,7 +148,13 @@ def scene_layers(
             ),
             None,
         ),
-        ("cameras", LinesLayer("path", np.stack([poses[:-1, :3], poses[1:, :3]], axis=1), colors=PATH), None),
+        (
+            "cameras",
+            LinesLayer(
+                "path", np.stack([poses[:-1, :3], poses[1:, :3]], axis=1), colors=PATH
+            ),
+            None,
+        ),
     ]
     if data.gravity is not None:
         down = ArrowsLayer(
@@ -150,17 +208,28 @@ def body_layers(
     The contact forces are drawn as ``force_display``, one of :data:`FORCE_DISPLAYS`."""
     placed: list[Placed] = []
     radii = {
-        name: finger_joint_radius if any(finger in name for finger in FINGERS) else joint_radius
+        name: finger_joint_radius
+        if any(finger in name for finger in FINGERS)
+        else joint_radius
         for name in human.model.joint_names[1:]
     }
     # A joint with a torque is drawn in the top colour of the torque ramp, orange: torque as colour paints over it,
     # torque as size keeps it, and it stands out of the person's hue.
-    torqued = {} if bodies.torques is None else dict.fromkeys(human.model.joint_names[2:], theme.ramp[1])
+    torqued = (
+        {}
+        if bodies.torques is None
+        else dict.fromkeys(human.model.joint_names[2:], theme.ramp[1])
+    )
     growth = (torque_shrink, torque_growth)
-    medium = SkeletonRecipe(joint_radius=radii, bodies=False, color=torqued, growth=growth)
+    medium = SkeletonRecipe(
+        joint_radius=radii, bodies=False, color=torqued, growth=growth
+    )
     minimal = replace(MINIMAL, bodies=False, color=torqued, growth=growth)
     # The joint each contact frame hangs on, in joint_poses, which leaves out the universe (joint 0 of the model).
-    hung = [human.model.frame_parent_joint_ids[frame] - 1 for frame in human.contact_frames.frame_ids]
+    hung = [
+        human.model.frame_parent_joint_ids[frame] - 1
+        for frame in human.contact_frames.frame_ids
+    ]
     forces, per_joint = bodies.forces, force_display == FORCE_DISPLAYS[0]
     if forces is not None and per_joint:
         # Per joint: each frame's force summed at the joint it hangs on, a finger's at its wrist, so a gripping hand
@@ -170,17 +239,30 @@ def body_layers(
             while any(finger in human.spec.joint_names[joint] for finger in FINGERS):
                 joint = human.spec.parents[joint]
             summed_at.append(joint)
-        forces = np.zeros((*bodies.forces.shape[:2], len(human.spec.joint_names), 3), np.float32)
+        forces = np.zeros(
+            (*bodies.forces.shape[:2], len(human.spec.joint_names), 3), np.float32
+        )
         np.add.at(forces, (slice(None), slice(None), summed_at), bodies.forces)
     torques = (
         None
         if bodies.torques is None
-        else np.linalg.norm(bodies.torques[..., 6:].reshape(*bodies.torques.shape[:2], -1, 3), axis=-1)
+        else np.linalg.norm(
+            bodies.torques[..., 6:].reshape(*bodies.torques.shape[:2], -1, 3), axis=-1
+        )
     )  # (P, T, 51) per joint
     drawn = None if torques is None else torques[bodies.tracked]
-    top = 1.0 if drawn is None or np.isnan(drawn).all() else float(np.nanpercentile(drawn, 95)) or 1.0
+    top = (
+        1.0
+        if drawn is None or np.isnan(drawn).all()
+        else float(np.nanpercentile(drawn, 95)) or 1.0
+    )
     for person, object_id in enumerate(bodies.object_ids):
-        tracked, q, hue, name = bodies.tracked[person], bodies.q[person], theme.hue(person), f"person_{object_id}"
+        tracked, q, hue, name = (
+            bodies.tracked[person],
+            bodies.q[person],
+            theme.hue(person),
+            f"person_{object_id}",
+        )
         if not tracked.any():
             continue
         identity = human.bake(betas=torch.as_tensor(bodies.betas[person]))
@@ -192,10 +274,22 @@ def body_layers(
         positions = frames[..., :3].numpy()
         anchors = joints[:, hung]
         # The universe and the free root keep the skeleton's colour (NaN); the root's wrench is drawn as arrows.
-        values = None if torques is None else np.pad(torques[person], ((0, 0), (2, 0)), constant_values=np.nan)
-        colors = UNLABELLED if bodies.contact is None else np.where(bodies.contact[person][..., None], CONTACT, FREE)
+        values = (
+            None
+            if torques is None
+            else np.pad(torques[person], ((0, 0), (2, 0)), constant_values=np.nan)
+        )
+        colors = (
+            UNLABELLED
+            if bodies.contact is None
+            else np.where(bodies.contact[person][..., None], CONTACT, FREE)
+        )
         placed += [
-            ("body", bh.viz.mesh_layer(state, name=name, color=hue, opacity=opacity), tracked),
+            (
+                "body",
+                bh.viz.mesh_layer(state, name=name, color=hue, opacity=opacity),
+                tracked,
+            ),
             (
                 "skeleton",
                 RobotVisual(
@@ -215,7 +309,11 @@ def body_layers(
             (
                 "contact_frames",
                 SpheresLayer(
-                    name, positions, radii=np.full(positions.shape[1], FRAME_RADIUS), colors=colors, opacity=1.0
+                    name,
+                    positions,
+                    radii=np.full(positions.shape[1], FRAME_RADIUS),
+                    colors=colors,
+                    opacity=1.0,
                 ),
                 tracked,
             ),
@@ -264,7 +362,8 @@ def body_layers(
         if bodies.torques is not None:
             # The root's residual force and torque, stored in the root's frame: a consistent solve makes them short.
             wrench = so3.act(
-                torch.as_tensor(q[:, None, 3:7]), torch.as_tensor(bodies.torques[person, :, :6].reshape(-1, 2, 3))
+                torch.as_tensor(q[:, None, 3:7]),
+                torch.as_tensor(bodies.torques[person, :, :6].reshape(-1, 2, 3)),
             ).numpy() * [[FORCE_SCALE], [TORQUE_SCALE]]
             placed.append(
                 (
@@ -284,7 +383,9 @@ def body_layers(
 
 def camera_poses(extrinsics: np.ndarray) -> np.ndarray:
     """Camera-to-world poses ``(T, 7)`` of world-to-camera matrices ``(T, 4, 4)``."""
-    return se3.inverse(se3.from_matrix(torch.as_tensor(extrinsics, dtype=torch.float64))).numpy()
+    return se3.inverse(
+        se3.from_matrix(torch.as_tensor(extrinsics, dtype=torch.float64))
+    ).numpy()
 
 
 class HumanPoints(Layer):
@@ -293,7 +394,11 @@ class HumanPoints(Layer):
     starts hidden, so a switch of clip does not read it."""
 
     def __init__(
-        self, read: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]], frames: int, *, point_size: float
+        self,
+        read: Callable[[], tuple[list[np.ndarray], list[np.ndarray]]],
+        frames: int,
+        *,
+        point_size: float,
     ) -> None:
         super().__init__("points", frames)
         self.read, self.point_size = read, point_size
@@ -309,7 +414,10 @@ class HumanPoints(Layer):
         if self.cloud is None:
             points, colors = self.read()
             self.cloud = PointsLayer(
-                "points", points, colors=[rgb / 255.0 for rgb in colors], point_size=self.point_size
+                "points",
+                points,
+                colors=[rgb / 255.0 for rgb in colors],
+                point_size=self.point_size,
             )
             self.cloud.build(*self._root)
         self.cloud.set_step(step)

@@ -49,7 +49,9 @@ class Distance(NamedTuple):
     """Each contact frame against its nearest candidate."""
 
     signed: torch.Tensor  # (P, T, F) offset along the candidate's normal (m); the gradient reaches the frame
-    nearest: torch.Tensor  # (P, T, F) distance to the candidate (m); infinite where a frame has none
+    nearest: (
+        torch.Tensor
+    )  # (P, T, F) distance to the candidate (m); infinite where a frame has none
     confidence: torch.Tensor  # (P, T, F) the candidate's confidence
 
     def near(self, conf_thresh: float, max_dist_m: float) -> torch.Tensor:
@@ -69,7 +71,12 @@ class Patches(NamedTuple):
 
 @torch.no_grad()
 def candidates(
-    scene: Scene, body: torch.Tensor, tracked: torch.Tensor, *, prune_margin_m: float, max_candidates: int
+    scene: Scene,
+    body: torch.Tensor,
+    tracked: torch.Tensor,
+    *,
+    prune_margin_m: float,
+    max_candidates: int,
 ) -> Candidates:
     """The scene points a body can reach in each frame.
 
@@ -81,8 +88,12 @@ def candidates(
     low = (body.amin(dim=-2) - prune_margin_m).flatten(0, 1)
     high = (body.amax(dim=-2) + prune_margin_m).flatten(0, 1)
     found = []
-    for rows in torch.arange(len(low), device=low.device).split(max(1, _PAIRS // len(scene.points))):
-        inside = ((scene.points >= low[rows, None]) & (scene.points <= high[rows, None])).all(dim=-1)
+    for rows in torch.arange(len(low), device=low.device).split(
+        max(1, _PAIRS // len(scene.points))
+    ):
+        inside = (
+            (scene.points >= low[rows, None]) & (scene.points <= high[rows, None])
+        ).all(dim=-1)
         offset = scene.points - (low[rows, None] + high[rows, None]) / 2
         found.append(
             offset.square()
@@ -90,9 +101,13 @@ def candidates(
             .masked_fill(~inside, torch.inf)
             .topk(min(max_candidates, len(scene.points)), dim=1, largest=False)
         )
-    distance, index = (torch.cat(part).unflatten(0, tracked.shape) for part in zip(*found))
+    distance, index = (
+        torch.cat(part).unflatten(0, tracked.shape) for part in zip(*found)
+    )
     counted = distance.isfinite() & tracked[..., None]
-    return Candidates(scene.points[index], scene.normals[index], scene.confidence[index], counted)
+    return Candidates(
+        scene.points[index], scene.normals[index], scene.confidence[index], counted
+    )
 
 
 def signed_distance(chunk: int) -> Callable[[torch.Tensor, Candidates], Distance]:
@@ -105,19 +120,34 @@ def signed_distance(chunk: int) -> Callable[[torch.Tensor, Candidates], Distance
         for start in range(0, len(points), chunk):
             rows = slice(start, start + chunk)
             with torch.no_grad():
-                table = torch.cdist(points[rows], near[rows]).masked_fill(~counted[rows, None, :], torch.inf)
+                table = torch.cdist(points[rows], near[rows]).masked_fill(
+                    ~counted[rows, None, :], torch.inf
+                )
                 nearest, index = table.min(dim=2)
             pick = index[..., None].expand(-1, -1, 3)
             offset = points[rows] - near[rows].gather(1, pick)
             parts.append(
-                ((offset * normals[rows].gather(1, pick)).sum(dim=-1), nearest, confidence[rows].gather(1, index))
+                (
+                    (offset * normals[rows].gather(1, pick)).sum(dim=-1),
+                    nearest,
+                    confidence[rows].gather(1, index),
+                )
             )
-        return Distance(*(torch.cat(part).unflatten(0, frames.shape[:2]) for part in zip(*parts)))
+        return Distance(
+            *(torch.cat(part).unflatten(0, frames.shape[:2]) for part in zip(*parts))
+        )
 
     return value
 
 
-def penetration(*, conf_thresh: float, max_dist_m: float, max_pen_m: float, margin_m: float, huber_m: float) -> Term:
+def penetration(
+    *,
+    conf_thresh: float,
+    max_dist_m: float,
+    max_pen_m: float,
+    margin_m: float,
+    huber_m: float,
+) -> Term:
     """Term: contact frames stay out of the scene, the mean of ``Huber(relu(-s - margin_m), huber_m)`` in m^2.
 
     ``s`` is the signed distance. Nothing is charged down to ``margin_m`` of penetration (soft tissue, depth
@@ -127,7 +157,9 @@ def penetration(*, conf_thresh: float, max_dist_m: float, max_pen_m: float, marg
     kernel = optim.Huber(delta=huber_m)
 
     def loss(distance: Distance) -> torch.Tensor:
-        active = distance.near(conf_thresh, max_dist_m) & (distance.signed.detach() > -max_pen_m)
+        active = distance.near(conf_thresh, max_dist_m) & (
+            distance.signed.detach() > -max_pen_m
+        )
         cost = kernel.rho(torch.relu(-distance.signed - margin_m).square())
         return (cost * active).sum(dim=(1, 2)) / active.sum(dim=(1, 2)).clamp_min(1)
 
@@ -143,8 +175,12 @@ def attraction(*, conf_thresh: float, max_dist_m: float, band_m: float) -> Term:
 
     def loss(distance: Distance, labels: torch.Tensor) -> torch.Tensor:
         gap = distance.signed.detach()
-        active = distance.near(conf_thresh, max_dist_m) & (gap > 0) & (gap < band_m) & labels
-        return (distance.signed * active).sum(dim=(1, 2)) / active.sum(dim=(1, 2)).clamp_min(1)
+        active = (
+            distance.near(conf_thresh, max_dist_m) & (gap > 0) & (gap < band_m) & labels
+        )
+        return (distance.signed * active).sum(dim=(1, 2)) / active.sum(
+            dim=(1, 2)
+        ).clamp_min(1)
 
     return loss
 
@@ -174,16 +210,26 @@ def patches(
     point = frames[person, frame, contact, :3]
     confident = scene.confidence > conf_thresh
     found = []
-    for rows in torch.arange(len(point), device=point.device).split(max(1, _PAIRS // len(scene.points))):
+    for rows in torch.arange(len(point), device=point.device).split(
+        max(1, _PAIRS // len(scene.points))
+    ):
         view = extrinsics[frame[rows]], intrinsics[frame[rows]]
         pixel = camera.project(point[rows, None], *view)
         on_image = (camera.to_camera(point[rows, None], view[0])[..., 2] > 0) & (
             (pixel >= -radius_px) & (pixel <= image_size + radius_px)
         ).all(dim=-1)
-        seen = (camera.to_camera(scene.points, view[0])[..., 2] > camera.NEAR) & confident
+        seen = (
+            camera.to_camera(scene.points, view[0])[..., 2] > camera.NEAR
+        ) & confident
         around = (camera.project(scene.points, *view) - pixel).norm(dim=-1) < radius_px
-        distance = (scene.points - point[rows, None]).norm(dim=-1).masked_fill(~(seen & around & on_image), torch.inf)
-        found.append(distance.topk(min(patch_k, len(scene.points)), dim=1, largest=False))
+        distance = (
+            (scene.points - point[rows, None])
+            .norm(dim=-1)
+            .masked_fill(~(seen & around & on_image), torch.inf)
+        )
+        found.append(
+            distance.topk(min(patch_k, len(scene.points)), dim=1, largest=False)
+        )
     distance, index = (torch.cat(part) for part in zip(*found))
     resolved = distance.isfinite().any(dim=1)
     return Patches(
@@ -204,7 +250,12 @@ def acquisition(*, delta_m: float) -> Term:
 
     def loss(frames: torch.Tensor, patches: Patches) -> torch.Tensor:
         point = frames[patches.person, patches.frame, patches.contact, :3]
-        squared = (patches.points - point[:, None]).square().sum(dim=-1).masked_fill(~patches.counted, torch.inf)
+        squared = (
+            (patches.points - point[:, None])
+            .square()
+            .sum(dim=-1)
+            .masked_fill(~patches.counted, torch.inf)
+        )
         cost = delta_m**2 * (torch.sqrt(1.0 + squared.amin(dim=1) / delta_m**2) - 1.0)
         people = frames.shape[0]
         instances = torch.bincount(patches.person, minlength=people).clamp_min(1)
