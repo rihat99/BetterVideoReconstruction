@@ -246,3 +246,10 @@ def test_an_old_file_reads_with_the_new_frame_name(tmp_path: Path) -> None:
     files.save_npz(tmp_path / "new.npz", "bvr-contacts", contact_frame_names=np.array(["head_top"]))
     with pytest.raises(ValueError, match="expected bvr-kindyn"):
         files.load_npz(tmp_path / "new.npz", "bvr-kindyn")
+
+
+def test_only_the_old_bounding_box_file_reads_with_pickle(tmp_path: Path) -> None:
+    np.savez(tmp_path / "old.npz", labels=np.array(["person", "person"], dtype=object))  # as old sam3/bboxes.npz
+    assert list(files.load_npz(tmp_path / "old.npz", "bvr-bboxes")["labels"]) == ["person", "person"]
+    with pytest.raises(ValueError, match="allow_pickle"):
+        files.load_npz(tmp_path / "old.npz", "bvr-kinematics")

@@ -55,8 +55,9 @@ def load_npz(path: Path, format: str) -> dict[str, np.ndarray]:
     without a format was written before formats were named: it is read as it is, and its contact
     frame ``head`` is returned as ``head_top``.
     """
-    # The bounding-box file of old trees holds object arrays, which numpy reads only with pickle.
-    with np.load(path, allow_pickle=True) as archive:
+    # The bounding-box file of old trees holds its labels as an object array, which numpy reads only with pickle.
+    # No other file of the stage table holds one, and a pickle runs code: every other format reads without it.
+    with np.load(path, allow_pickle=format == "bvr-bboxes") as archive:
         arrays = {key: archive[key] for key in archive.files}
     if "format" in arrays:
         found, version = str(arrays.pop("format")), int(arrays.pop("format_version"))
