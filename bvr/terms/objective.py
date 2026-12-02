@@ -1,4 +1,4 @@
-"""The kinematic objective: one problem with every value and term of a kinematic fit.
+"""The kinematic objective: one problem with every value and term of a fit.
 
 A fit is a BetterRobot `optim.Problem` whose batch is the people of a clip. Its one
 variable is the trajectory q (P, T, 211); a term is a function of cached values that
@@ -116,6 +116,8 @@ def kinematics_problem(
             start_body, tracked, cameras, time.fps, **config["reprojection_start"]
         ),
     )
+
+    # The body's visible surface against the person's depth points, if any.
     if cloud is not None:
         term(
             "chamfer",
@@ -136,6 +138,8 @@ def kinematics_problem(
                 },
             ),
         )
+
+    # The priors: the body joints and the root near their start rotations.
     term("pose_prior", visual.pose_prior(start))
     term("orientation_prior", visual.orientation_prior(start))
 
@@ -156,10 +160,13 @@ def kinematics_problem(
         motion.radial_velocity(time, camera.centers(cameras[0]), tracked),
     )
 
-    # Contact: the terms that read the scene or the labels (CONTACT_TERMS).
+    # Contact: the terms that read the scene or the labels (CONTACT_TERMS). A contact
+    # frame that stays labelled stays put.
     term(
         "contact_velocity", motion.contact_velocity(time, **config["contact_velocity"])
     )
+
+    # The contact frames stay out of the scene.
     term(
         "penetration",
         scene.penetration(
@@ -175,6 +182,9 @@ def kinematics_problem(
             }
         ),
     )
+
+    # Labelled contact frames come onto the scene, and each resolved instance onto
+    # its patch.
     term(
         "contact_attraction",
         scene.attraction(
