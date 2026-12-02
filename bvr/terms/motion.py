@@ -165,11 +165,12 @@ def neighbour(model: Model, time: Time, tracked: torch.Tensor, columns: slice) -
 
 
 def radial_velocity(time: Time, centers: torch.Tensor, tracked: torch.Tensor) -> Term:
-    """Build a term: the mean squared speed of the joints along their viewing rays.
+    """Build a term: the squared speed of the joints along their viewing rays.
 
-    The unit is m per reference step, squared. Depth along the ray is what one camera
-    sees worst, so that is where a trajectory jitters. The ray, from the camera centre
-    to the joint, is held constant: the term slows motion along it and never turns it.
+    The term is the mean of that square, in m per reference step, squared. Depth along
+    the ray is what one camera sees worst, so that is where a trajectory jitters. The
+    ray, from the camera centre to the joint, is held constant: the term slows motion
+    along it and never turns it.
 
     Args:
         time: Time axis of the clip.
