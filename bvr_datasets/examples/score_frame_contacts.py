@@ -1,24 +1,27 @@
-"""Score contact predictions against the manual per-joint annotations.
+r"""Score contact predictions against the manual per-joint annotations.
 
-The contact steps label the body's 35 named contact frames. The
-manual annotations in ``<data root>/examples/data/<stem>.npz`` label coarse joints (a 10-joint
-or a 14-joint schema). To compare them we fold each coarse joint's frames together with an OR — a
-joint is predicted in contact if ANY of its frames is:
+The contact steps label the body's 35 named contact frames. The manual annotations in
+`<data root>/examples/data/<stem>.npz` label coarse joints (a 10-joint or a 14-joint
+schema). To compare them we fold each coarse joint's frames together with an OR: a
+joint is predicted in contact if any of its frames is.
 
-    hand  <- palm | finger                    (both schemas)
-    knee  <- knee                             (both schemas)
-    foot  <- all toe/ball frames              (14-joint schema: its "foot" means the forefoot)
-    ankle <- heel                             (14-joint schema only)
-    foot  <- toe/ball frames | heel           (10-joint schema: "foot" is the whole foot)
+    hand  <- palm | palm_distal | finger | thumb   (both schemas)
+    knee  <- knee                                  (both schemas)
+    foot  <- all toe/ball frames                   (14-joint schema: forefoot)
+    ankle <- heel                                  (14-joint schema only)
+    foot  <- toe/ball frames | heel                (10-joint schema: whole foot)
 
-hip, elbow, shoulder and the torso/head frames are excluded from scoring, so the metric
-stays comparable across frame sets.
+Hip, elbow, shoulder and the torso and head frames are excluded from scoring, so the
+metric stays comparable across frame sets.
 
 Annotations are tri-state: 1 = contact, 0 = no contact, -1 = unlabeled. Only cells that
-are 0 or 1 and whose frame is in the prediction's ``valid_mask`` are scored. Annotated
-people flagged ``ignored`` are skipped. People are matched by ``object_ids``.
+are 0 or 1 and whose frame is in the prediction's `valid_mask` are scored. Annotated
+people flagged `ignored` are skipped. People are matched by `object_ids`.
 
-    uv run python bvr_datasets/examples/score_frame_contacts.py --predictions <run root> --contacts 1|2
+Usage:
+
+    uv run python bvr_datasets/examples/score_frame_contacts.py \
+        --predictions <run root> --contacts 1|2
 """
 
 from __future__ import annotations
@@ -33,11 +36,11 @@ import numpy as np
 
 from bvr import files, paths
 
-#: The contact file each ``--contacts`` tag scores.
+# The contact file each --contacts tag scores.
 CONTACTS = {"1": paths.CONTACTS_1, "2": paths.CONTACTS_2}
 
-#: The joints of the two annotation schemas. The 14-joint one adds ankles and shoulders, and its
-#: "foot" is the forefoot.
+# The joints of the two annotation schemas. The 14-joint one adds ankles and
+# shoulders, and its "foot" is the forefoot.
 SCHEMA_10 = frozenset(
     {
         "left_hand",
@@ -54,9 +57,9 @@ SCHEMA_10 = frozenset(
 )
 SCHEMA_14 = SCHEMA_10 | {"left_ankle", "right_ankle", "left_shoulder", "right_shoulder"}
 
-# Which contact frames fold onto which annotated coarse joint, per annotation schema. The
-# elbow / shoulder / hip / torso frames stay unscored so the metric keeps meaning what it
-# always meant.
+# Which contact frames fold onto which annotated coarse joint, per annotation schema.
+# The elbow, shoulder, hip and torso frames stay unscored, so the metric keeps meaning
+# what it always meant.
 _HANDS = {
     "left_hand": ("palm_left", "finger_left", "palm_distal_left", "thumb_left"),
     "right_hand": ("palm_right", "finger_right", "palm_distal_right", "thumb_right"),
@@ -98,10 +101,19 @@ _GROUPS: dict[str, tuple[str, ...]] = {
 
 
 def fold_for_schema(ann_names: list[str]) -> tuple[dict[str, tuple[str, ...]], int]:
-    """Pick the frame→coarse-joint fold for one annotation, by EXACT joint-name set.
+    """Pick the fold of frames onto coarse joints for one annotation's names.
 
-    Returns ``(fold, schema)`` where ``schema`` is 10 or 14. Raises on any other name set
-    rather than silently dropping joints.
+    The name set must equal one schema's exactly. Any other set raises rather than
+    silently dropping joints.
+
+    Args:
+        ann_names: The annotation's joint names.
+
+    Returns:
+        The fold, and the schema: 10 or 14.
+
+    Raises:
+        ValueError: The names are neither schema's.
     """
     names = set(ann_names)
     if names == SCHEMA_10:
@@ -112,13 +124,14 @@ def fold_for_schema(ann_names: list[str]) -> tuple[dict[str, tuple[str, ...]], i
 
 
 def _empty_counts() -> dict[str, int]:
+    """Return zero confusion counts."""
     return {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
 
 
 def _add_counts(
     into: dict[str, int], predicted: np.ndarray, annotated: np.ndarray
 ) -> None:
-    """Accumulate the confusion counts of one ``(M,)`` bool prediction vs ``(M,)`` bool truth."""
+    """Add the confusion counts of an (M,) bool prediction against (M,) truth."""
     into["tp"] += int(np.count_nonzero(predicted & annotated))
     into["fp"] += int(np.count_nonzero(predicted & ~annotated))
     into["fn"] += int(np.count_nonzero(~predicted & annotated))
@@ -126,6 +139,7 @@ def _add_counts(
 
 
 def _pool(rows: list[dict[str, int]]) -> dict[str, int]:
+    """Sum confusion counts."""
     out = _empty_counts()
     for row in rows:
         for key in out:
@@ -134,14 +148,22 @@ def _pool(rows: list[dict[str, int]]) -> dict[str, int]:
 
 
 def metrics(counts: dict[str, int]) -> dict[str, float | int | None]:
-    """Precision / recall / F1 of a confusion count dict.
+    """Compute precision, recall and F1 of confusion counts.
 
-    A rate is ``None`` when its denominator is empty (nothing predicted / nothing annotated);
-    F1 is ``None`` only when the joint was neither predicted nor annotated positive anywhere.
+    A rate is None when its denominator is empty (nothing predicted, or nothing
+    annotated). F1 is None only when the joint was neither predicted nor annotated
+    positive anywhere.
+
+    Args:
+        counts: The tp, fp, fn and tn counts.
+
+    Returns:
+        The counts, with `precision`, `recall` and `f1` added.
     """
     tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
     precision = tp / (tp + fp) if tp + fp else None
     recall = tp / (tp + fn) if tp + fn else None
+
     if precision is None and recall is None:
         f1 = None
     else:
@@ -151,8 +173,21 @@ def metrics(counts: dict[str, int]) -> dict[str, float | int | None]:
 
 
 def score_scene(scene_dir: Path, tag: str) -> dict:
-    """Score one clip directory ``<run root>/<scene>/`` against ``<data root>/examples/data/<scene>.npz``:
-    :func:`score_prediction` of its ``human_optim/contacts_<tag>.npz``."""
+    """Score one clip's contacts against its manual annotation.
+
+    The clip is `<run root>/<scene>/`, scored by `score_prediction` of its
+    `human_optim/contacts_<tag>.npz` against `<data root>/examples/data/<scene>.npz`.
+
+    Args:
+        scene_dir: The clip's tree in the run root.
+        tag: The contact file's tag, "1" or "2".
+
+    Returns:
+        The result of `score_prediction`.
+
+    Raises:
+        FileNotFoundError: The clip has no manual annotation.
+    """
     pred = files.load_npz(scene_dir / CONTACTS[tag], "bvr-contacts")
     ann_path = paths.data_root() / "examples" / "data" / f"{scene_dir.name}.npz"
     if not ann_path.exists():
@@ -165,10 +200,21 @@ def score_prediction(
 ) -> dict:
     """Score one labelling against one manual annotation.
 
-    ``pred`` holds ``frame_contact (P,N,F)``, ``valid_mask (P,N)``, ``object_ids (P,)`` and
-    ``contact_frame_names (F,)`` (a contacts file, or the labels of a kindyn_1 file); ``ann`` holds
-    ``contacts (P_ann,J_ann,N_ann)`` — note the annotation's time axis is LAST — ``joint_names``,
-    ``object_ids`` and ``ignored``. Returns the per-joint counts pooled over the scored people.
+    Args:
+        pred: A contacts file, or the labels of a kindyn_1 file: `frame_contact`
+            (P, N, F), `valid_mask` (P, N), `object_ids` (P,) and
+            `contact_frame_names` (F,).
+        ann: The annotation: `contacts` (P_ann, J_ann, N_ann), whose time axis is
+            last, `joint_names`, `object_ids` and `ignored`.
+
+    Returns:
+        The schema, the scored and skipped object ids, the uncovered joints, the
+        frame count, the per-joint counts and those counts pooled over the scored
+        people.
+
+    Raises:
+        ValueError: The prediction and the annotation differ in frame count, or the
+            annotation's schema is unknown.
     """
     frame_contact = pred["frame_contact"].astype(bool)  # (P, N, F)
     valid_mask = pred["valid_mask"].astype(bool)  # (P, N)
@@ -176,9 +222,8 @@ def score_prediction(
     frame_idx = {str(n): i for i, n in enumerate(pred["contact_frame_names"])}
 
     ann_names = [str(n) for n in ann["joint_names"]]
-    ann_contacts = np.transpose(
-        ann["contacts"].astype(np.int8), (0, 2, 1)
-    )  # (P_ann, N_ann, J_ann)
+    # The annotation's time axis moves to the middle: (P_ann, N_ann, J_ann).
+    ann_contacts = np.transpose(ann["contacts"].astype(np.int8), (0, 2, 1))
     ann_ids = [int(o) for o in ann["object_ids"]]
     ignored = ann["ignored"].astype(bool)
     fold, schema = fold_for_schema(ann_names)
@@ -194,6 +239,8 @@ def score_prediction(
     joints = {name: _empty_counts() for name in fold}
     scored_ids: list[int] = []
     skipped: list[int] = []
+
+    # Score each predicted person the annotation holds and does not ignore.
     for person, object_id in enumerate(pred_ids):
         if object_id not in ann_ids:
             skipped.append(object_id)
@@ -202,6 +249,7 @@ def score_prediction(
         if bool(ignored[ann_person]):
             skipped.append(object_id)
             continue
+
         scored_ids.append(object_id)
         for name, frames in fold.items():
             cols = [frame_idx[f] for f in frames]
@@ -222,7 +270,15 @@ def score_prediction(
 
 
 def _find_scenes(predictions: list[Path], tag: str) -> list[Path]:
-    """Expand each ``--predictions`` path into scene dirs holding a ``contacts_<tag>.npz``."""
+    """Expand each --predictions path into the clip folders that hold contacts.
+
+    A path that holds the tag's contact file is a clip, and any other path is a run
+    root whose clips are listed.
+
+    Args:
+        predictions: Clip folders or run roots.
+        tag: The contact file's tag, "1" or "2".
+    """
     scenes: list[Path] = []
     for path in predictions:
         if (path / CONTACTS[tag]).exists():
@@ -232,10 +288,14 @@ def _find_scenes(predictions: list[Path], tag: str) -> list[Path]:
     return scenes
 
 
-_HEADER = f"{'scene':22s} {'joint':12s} {'TP':>6s} {'FP':>6s} {'FN':>6s} {'TN':>6s} {'prec':>7s} {'rec':>7s} {'F1':>7s}"
+_HEADER = (
+    f"{'scene':22s} {'joint':12s} {'TP':>6s} {'FP':>6s} {'FN':>6s} {'TN':>6s} "
+    f"{'prec':>7s} {'rec':>7s} {'F1':>7s}"
+)
 
 
 def _row(scene: str, joint: str, counts: dict) -> str:
+    """Format one table row of counts and rates."""
     m = metrics(counts)
     fmt = lambda v: "      -" if v is None else f"{v:7.3f}"  # noqa: E731
     return (
@@ -245,6 +305,7 @@ def _row(scene: str, joint: str, counts: dict) -> str:
 
 
 def main() -> None:
+    """Score every clip given, print the table and optionally write the JSON."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--predictions",
@@ -253,6 +314,7 @@ def main() -> None:
         required=True,
         help="clip dirs <run root>/<scene>/ or a run root holding them",
     )
+
     parser.add_argument(
         "--contacts", default="1", choices=tuple(CONTACTS), help="contacts_<tag>.npz"
     )
@@ -267,16 +329,19 @@ def main() -> None:
 
     print(_HEADER)
     print("-" * len(_HEADER))
+
     for scene_dir in scenes:
         result = score_scene(scene_dir, args.contacts)
         report["scenes"][scene_dir.name] = result
         uncovered |= set(result["uncovered_joints"])
+
         for name in _JOINT_ORDER:
             if name in result["joints"]:
                 print(_row(scene_dir.name, name, result["joints"][name]))
         print(_row(scene_dir.name, "ALL", result["pooled"]))
         print()
 
+    # Pool the counts over every scored clip, by joint, by group and overall.
     scored = list(report["scenes"].values())
     by_joint = {
         name: _pool([r["joints"][name] for r in scored if name in r["joints"]])
@@ -290,14 +355,17 @@ def main() -> None:
     print("=" * len(_HEADER))
     for name in _JOINT_ORDER:
         print(_row("POOLED", name, by_joint[name]))
+
     print("-" * len(_HEADER))
     for group, counts in by_group.items():
         print(_row("POOLED", group, counts))
     print(_row("POOLED", "ALL", overall))
     print(
-        f"\nscenes scored: {len(scored)}    uncovered (never scored): {', '.join(sorted(uncovered))}"
+        f"\nscenes scored: {len(scored)}    "
+        f"uncovered (never scored): {', '.join(sorted(uncovered))}"
     )
 
+    # The JSON report carries the rates beside the counts.
     report["pooled"] = {
         "by_joint": {n: metrics(c) for n, c in by_joint.items()},
         "by_group": {g: metrics(c) for g, c in by_group.items()},
@@ -307,6 +375,7 @@ def main() -> None:
     for result in scored:
         result["joints"] = {n: metrics(c) for n, c in result["joints"].items()}
         result["pooled"] = metrics(result["pooled"])
+
     if args.json is not None:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2))
