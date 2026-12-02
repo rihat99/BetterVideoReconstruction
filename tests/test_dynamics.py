@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import better_human as bh
 import pytest
 import torch
 
@@ -54,3 +55,8 @@ def test_the_force_split_sends_a_change_of_size_and_a_turn_to_different_parts() 
     assert rate[..., 0].abs().max() < 1e-3 and torch.allclose(
         rate[..., 1].norm(dim=-1), torch.tensor(200.0 * math.sin(0.05)), atol=1e-3
     )
+
+
+def test_the_body_weight_of_an_identity_without_mass_is_refused(human: bh.HumanModel) -> None:
+    with pytest.raises(ValueError, match="has_mass"):
+        dynamics.weight(human.bake(betas=torch.zeros(2, 1, 10), mass=False))

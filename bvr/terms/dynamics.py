@@ -66,6 +66,8 @@ def under_gravity(identity: bh.Identity, down: torch.Tensor) -> bh.Identity:
 
 def weight(identity: bh.Identity) -> torch.Tensor:
     """The body weight ``(P,)`` in newtons of each person of ``identity`` (:func:`bvr.body.bake`)."""
+    if not identity.has_mass:
+        raise ValueError("the identity carries no mass (identity.has_mass is False): bake it with mass=True")
     return GRAVITY * identity.model.body_inertias[:, 0, :, 0].sum(dim=-1)
 
 
