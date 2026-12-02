@@ -9,6 +9,7 @@ A prompts file is a JSON list with one entry per object, each with an optional `
 ``text`` (with optional ``confidence``, ``top_k``, ``min_area_frac``), ``bbox`` (xyxy pixels),
 ``select_bbox`` (ground ``text``, default "person", and keep the detection whose box best matches,
 with ``iou_thresh``), ``mask`` (a PNG path) or ``points`` (``{"positive": [[x, y]], "negative": []}``).
+Any other key raises: a misspelt one would be ignored.
 
 Writes, under the clip's directory::
 
@@ -37,6 +38,9 @@ from bvr import files, paths, run
 
 log = logging.getLogger(__name__)
 
+#: Every key a prompt entry may hold; another is a misspelling, which would otherwise be ignored.
+_PROMPT_KEYS = set("label text confidence top_k min_area_frac select_bbox iou_thresh bbox mask points".split())
+
 # Overlay colours (BGR), one per object, cycled.
 _PALETTE = ((230, 200, 60), (60, 80, 230), (90, 200, 100), (200, 100, 230), (60, 200, 230), (230, 130, 60))
 
@@ -48,13 +52,13 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     from sam3.model_builder import build_sam3_video_model
 
     settings = stage.config["sam3"]
+    prompts = _prompts(settings)
     device = str(stage.device)
     video_model = build_sam3_video_model(checkpoint_path=settings["checkpoint"] or None, device=device)
     video_model.tracker.backbone = video_model.detector.backbone
     tracker = video_model.tracker
     # The tracker entered a process-wide bf16 autocast when it was built, so grounding runs in bf16 too.
     grounding = Sam3Processor(build_sam3_image_model(), device=device, confidence_threshold=settings["confidence"])
-    prompts = _prompts(settings)
 
     def process(clip: paths.Clip) -> None:
         with tempfile.TemporaryDirectory(prefix="sam3_") as scratch:
@@ -93,10 +97,17 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 
 
 def _prompts(settings: dict) -> list[dict]:
-    """The prompt entries of the config: its prompts file, else the text."""
-    if settings["prompts"]:
-        return json.loads(Path(settings["prompts"]).read_text())
-    return [{"text": settings["text"]}]
+    """The prompt entries of the config: its prompts file, else the text. An unknown key raises."""
+    if not settings["prompts"]:
+        return [{"text": settings["text"]}]
+    prompts = json.loads(Path(settings["prompts"]).read_text())
+    for entry in prompts:
+        unknown = sorted(set(entry) - _PROMPT_KEYS) + sorted(set(entry.get("points", {})) - {"positive", "negative"})
+        if unknown:
+            raise ValueError(
+                f"unknown key(s) {', '.join(unknown)} in the prompt entry {entry} of {settings['prompts']}"
+            )
+    return prompts
 
 
 def _seeds(
