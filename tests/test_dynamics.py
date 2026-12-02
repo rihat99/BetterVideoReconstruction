@@ -8,7 +8,8 @@ import better_human as bh
 import pytest
 import torch
 
-from bvr.terms import dynamics
+from bvr import body
+from bvr.terms import dynamics, motion, objective
 from bvr.terms.motion import Time
 
 
@@ -55,6 +56,25 @@ def test_the_force_split_sends_a_change_of_size_and_a_turn_to_different_parts() 
     assert rate[..., 0].abs().max() < 1e-3 and torch.allclose(
         rate[..., 1].norm(dim=-1), torch.tensor(200.0 * math.sin(0.05)), atol=1e-3
     )
+
+
+def test_the_fixed_pose_form_equals_the_full_inverse_dynamics(human: bh.HumanModel) -> None:
+    # The oracle is torques(), the inverse dynamics with the contact wrenches; balance() is its affine split.
+    generator = torch.Generator().manual_seed(0)
+    time = Time(60.0)
+    identity = dynamics.under_gravity(
+        body.bake(human, 0.5 * torch.randn(2, 10, generator=generator)), torch.tensor([0.1, -1.0, 0.2])
+    )
+    q = human.model.q_neutral.expand(2, 20, -1).clone()
+    q[..., :3] += torch.linspace(0, 1, 20)[None, :, None] * torch.tensor([0.3, 0.5, -0.2])
+    q[..., 7:] += 0.05 * torch.randn(2, 20, q.shape[-1] - 7, generator=generator)
+    state = objective.posed(identity, q)
+    forces = 100.0 * torch.randn(2, 20, len(human.contact_frames.names), 3, generator=generator)
+    free, jacobians = dynamics.balance(state, time)
+    velocity = motion.velocity(human.model, time)(state.q)
+    full = dynamics.torques(state, velocity, time.difference(velocity), forces, time=time)
+    assert full.abs().max() > 100.0  # the forces matter
+    torch.testing.assert_close(free - torch.einsum("ptfdr,ptfd->ptr", jacobians, forces), full, atol=1e-3, rtol=1e-5)
 
 
 def test_the_body_weight_of_an_identity_without_mass_is_refused(human: bh.HumanModel) -> None:
