@@ -239,15 +239,15 @@ def _fit(
         }
 
     def centre_translation(view: optim.Problem, x: dict) -> tuple[dict, dict]:
-        """Move the translation by the mean offset of the body from the goal."""
+        """Move the translation by the mean offset from the body to the goal."""
         with torch.no_grad():
             return {
                 **x,
                 "transl": x["transl"] + (centred - vertices(**x)).mean(dim=1),
             }, {}
 
-    # Adam at 0.1 for the first three phases. The last starts at 0.01 and is cut tenfold
-    # at a third and at two thirds of its steps.
+    # Adam at 0.1 for the first three phases. The last starts at 0.01, cut tenfold at a
+    # third and at two thirds of its iterations.
     coarse = optim.TorchOptim(lambda parameters: torch.optim.Adam(parameters, lr=0.1))
     iterations = settings["iterations"]
     milestones = [iterations // 3, 2 * iterations // 3]

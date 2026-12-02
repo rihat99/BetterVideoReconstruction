@@ -67,7 +67,7 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
             height, width = cv2.imread(str(frame_paths[0])).shape[:2]
             count = len(frame_paths)
 
-            # Refuse a clip that does not fit one forward, or frames the loader crops.
+            # Refuse a clip over [vggt].max_frames, or frames the loader would crop.
             if count > settings["max_frames"]:
                 raise ValueError(
                     f"{count} frames, more than [vggt].max_frames = "

@@ -99,7 +99,8 @@ def kindyn_1(clip: paths.Clip, human: bh.HumanModel, config: dict) -> None:
         body.bake(human, tensor(start["betas"])), tensor(down)
     )
 
-    # A contact frame may carry force where contacts_2 labels it, on a tracked frame.
+    # A fitted person's contact frame may carry force where contacts_2 labels it, on a
+    # tracked frame.
     listed = {object_id: row for row, object_id in enumerate(contacts["object_ids"])}
     held = torch.zeros(
         *tracked.shape, len(human.contact_frames.names), dtype=torch.bool, device=device
