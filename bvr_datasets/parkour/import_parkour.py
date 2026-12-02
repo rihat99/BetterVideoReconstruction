@@ -42,7 +42,7 @@ Usage:
 
     uv run python bvr_datasets/parkour/import_parkour.py            # all 28 clips
     uv run python bvr_datasets/parkour/import_parkour.py --clips kv01_PKFC,mu02_PKLP
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

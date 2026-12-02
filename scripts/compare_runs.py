@@ -31,7 +31,7 @@ force confidence. Support and residual are each side's own, over the frames wher
 inverse dynamics count by today's rule (`bvr.terms.dynamics.counted_rows` of its
 `valid_mask` and labels). A person without contact labels has none. Pooled rows
 concatenate every clip's entries.
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

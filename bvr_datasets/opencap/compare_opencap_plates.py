@@ -65,7 +65,7 @@ list), with the metrics beside it.
 Usage, with `--clips <list.txt>` added to score only the clips a file lists:
 
     uv run python bvr_datasets/opencap/compare_opencap_plates.py --save-dir <run>
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

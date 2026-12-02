@@ -11,7 +11,7 @@ Knobs live in ``bvr_datasets/climbingvideos/configs/corpus.toml`` ``[split]``; t
 ``--config`` and ``--dry-run``. Applying writes the labels into ``scenes.db``
 (a deliberate, user-approved write to the upstream DB, alongside the QA
 discard) and saves the applied assignment as JSON next to ``scenes.db``.
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

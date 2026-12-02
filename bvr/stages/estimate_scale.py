@@ -528,7 +528,7 @@ def _prefit(
             previous["scale"],
             pooled["scale"],
             "  ".join(
-                f"{name} {'/'.join(f'{value:.4g}' for value in (loss / options['weights'][name]).tolist())}"
+                f"{name} {'/'.join(f'{value:.4g}' for value in (loss / options['weights'][name]).tolist())}"  # noqa: E501
                 for name, loss in result.state.extra["terms"].items()
             ),
         )

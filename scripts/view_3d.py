@@ -10,7 +10,7 @@ headless Chromium instead of serving it.
         --save-dir ../data/examples/out
     uv run python scripts/view_3d.py --source ../data/examples/data/boulder_1.mp4
         --save-dir <run> --upstream <root>
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

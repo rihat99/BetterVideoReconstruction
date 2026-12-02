@@ -81,7 +81,7 @@ def at(frames: int, **distance: float | list[float]) -> np.ndarray:
     return table
 
 
-def test_scene_signals_measure_the_offset_along_the_scene_normal_and_no_scene_is_no_evidence() -> (
+def test_scene_signals_measure_the_offset_along_the_scene_normal_and_no_scene_is_no_evidence() -> (  # noqa: E501
     None
 ):
     grid = torch.cartesian_prod(torch.linspace(-1, 1, 21), torch.linspace(-1, 1, 21))
@@ -105,7 +105,7 @@ def test_scene_signals_measure_the_offset_along_the_scene_normal_and_no_scene_is
     assert found.confidence[2, 0] == 0.0 and found.facing[2, 0] == -1.0
 
 
-def test_drift_is_the_net_distance_over_the_window_and_unknown_where_an_end_of_it_is_not_tracked() -> (
+def test_drift_is_the_net_distance_over_the_window_and_unknown_where_an_end_of_it_is_not_tracked() -> (  # noqa: E501
     None
 ):
     points = torch.zeros(20, 1, 3)
@@ -138,7 +138,7 @@ def test_a_frame_touches_where_it_is_near_and_still() -> None:
     ).contact.any()
 
 
-def test_a_press_outranks_stillness_and_span_length_unless_the_second_witness_denies_it() -> (
+def test_a_press_outranks_stillness_and_span_length_unless_the_second_witness_denies_it() -> (  # noqa: E501
     None
 ):
     moving = torch.full((10, len(NAMES)), 0.2)
@@ -258,7 +258,7 @@ def test_a_gap_is_bridged_only_if_the_frame_stayed_put_and_near() -> None:
     )
 
 
-def test_the_loaded_side_of_the_toes_takes_the_whole_contact_and_the_foot_keeps_its_frames() -> (
+def test_the_loaded_side_of_the_toes_takes_the_whole_contact_and_the_foot_keeps_its_frames() -> (  # noqa: E501
     None
 ):
     marked = np.zeros((8, len(NAMES)), bool)
@@ -347,7 +347,7 @@ def test_load_never_labels_a_heel_or_a_knee_and_geometry_never_a_knee() -> None:
     )
 
 
-def test_a_hand_frame_reports_at_its_wrist_and_a_joint_is_as_still_as_its_stillest_frame() -> (
+def test_a_hand_frame_reports_at_its_wrist_and_a_joint_is_as_still_as_its_stillest_frame() -> (  # noqa: E501
     None
 ):
     names = ("pelvis", "left_wrist", "left_index1", "left_index2", "left_knee")

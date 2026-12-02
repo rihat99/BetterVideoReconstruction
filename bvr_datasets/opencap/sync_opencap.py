@@ -49,7 +49,7 @@ Usage, for every imported clip, or for the clips named in `--clips` (such as
 
     uv run python bvr_datasets/opencap/sync_opencap.py --save-dir <run>
     uv run python bvr_datasets/opencap/sync_opencap.py --save-dir <run> --clips <names>
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

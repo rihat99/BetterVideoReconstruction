@@ -35,7 +35,7 @@ FRONT_CAMERA = torch.tensor(
 )
 
 
-def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_camera_sees(
+def test_the_chamfer_term_matches_the_depth_points_to_the_half_of_the_body_the_camera_sees(  # noqa: E501
     human: bh.HumanModel,
 ):
     """The near half of a body explains the front camera's view better.

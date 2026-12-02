@@ -542,7 +542,7 @@ fit = "{note}"
 
 [contact_confidence.free]   # the label says free
 {free}
-"""
+"""  # noqa: E501
 
 
 def toml_block(heads: dict[str, dict[str, float]], confidence: dict) -> str:

@@ -15,7 +15,7 @@ converter's shape. A climber's shape is the mean over the trials given, written 
 `--source`, `--save-dir` and `--upstream` are those of `fit_multiview`, which then reads
 the shapes. The measurements of climber `a` are below; those of any other climber are
 private and are read from `LOCAL`.
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

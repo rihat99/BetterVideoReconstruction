@@ -81,6 +81,20 @@ line-length = 88
 # The authors' model code, kept unchanged.
 extend-exclude = ["third_party"]
 
+[tool.ruff.lint]
+# Unused names and syntax errors (F, E9). Lines, docstrings and comments end at 88
+# columns (E501, W505); a line that cannot be split, such as a help text argparse
+# prints, carries `# noqa: E501`. A docstring opens with a one-line imperative summary
+# that ends in punctuation and a blank line after it (D205, D212, D401, D415).
+select = ["F", "E9"]
+extend-select = ["E501", "W505", "D205", "D212", "D401", "D415"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 88
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [tool.pytest.ini_options]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 testpaths = ["tests"]

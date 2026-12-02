@@ -82,7 +82,7 @@ Usage, for the 12 default clips and for one trial:
 
     uv run python bvr_datasets/opencap/import_opencap.py
     uv run python bvr_datasets/opencap/import_opencap.py --subjects 2 --trials DJ1
-"""
+"""  # noqa: D205
 
 from __future__ import annotations
 
