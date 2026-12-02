@@ -1,53 +1,54 @@
 """Write our solved foot forces in the OpenCap dataset's own OpenSim ``.mot`` layout.
 
-The dataset states a plate measurement as a *triple* — a force ``F``, a centre of
-pressure ``p`` on the floor, and a free moment ``T`` about it — while our solve states a
-set of point forces ``f_i`` at the contact frames ``r_i`` of a foot. The two are the same
-wrench written two ways, and this script is the conversion, so our estimate can be read
-by anything that reads the dataset (OpenSim's ``ExternalLoads``, the paper's own
-scripts) and plotted against it column for column.
+The dataset states a plate measurement as a triple: a force F, a centre of pressure p
+on the floor, and a free moment T about it. Our solve states a set of point forces f_i
+at the contact frames r_i of a foot. The two are the same wrench written two ways,
+and this script is the conversion, so our estimate can be read by anything that reads
+the dataset (OpenSim's `ExternalLoads`, the paper's own scripts) and plotted against
+it column for column.
 
-**The math.** Our side gives the wrench directly: ``F = Σ f_i`` and ``M_O = Σ r_i × f_i``
-about the ground origin. :mod:`bvr_datasets.opencap.plates` inverts that to the triple; its
+The math. Our side gives the wrench directly: F = Σ f_i and M_O = Σ r_i × f_i about
+the ground origin. `bvr_datasets.opencap.plates` inverts that to the triple. Its
 module docstring carries the derivation, sign by sign, and the tests round-trip the
 dataset's own force files through it.
 
-Frames: our forces live in our world (VGGT's first camera), the file wants the OpenSim
-ground frame, so every point and vector is taken back through the importer's calibration
-before the triple is formed — ``f' = Rᵀ f``, ``r' = Rᵀ (r − t)`` with ``R, t`` the
-``R_cam_from_mocap`` of ``meta.json``. Contact-frame positions ``r_i`` are the TRUE ones,
-re-posed from the saved ``q`` + ``betas`` (:func:`frame_positions`), not the parent joint.
+Frames: our forces live in our world (VGGT's first camera), and the file wants the
+OpenSim ground frame. So every point and vector is taken back through the importer's
+calibration before the triple is formed: f' = Rᵀ f, r' = Rᵀ (r − t) with R, t the
+`R_cam_from_mocap` of `meta.json`. Contact-frame positions r_i are the true ones,
+re-posed from the saved q and betas (`frame_positions`), not the parent joint.
 
-``y0`` is the floor plane the dataset itself reports (the median ``ground_force_py`` over
+y0 is the floor plane the dataset itself reports (the median `ground_force_py` over
 the clip's loaded samples, ≈0.006 m). Each row is written one of three ways, and the
-distinction matters because our solve is not a plate and can produce a force a plate never
-could:
+distinction matters because our solve is not a plate and can produce a force a plate
+never could:
 
-* ``‖F‖ < LOADED_N`` — nothing is being carried. The WHOLE row is zeroed, which is how the
+* ‖F‖ < LOADED_N: nothing is being carried. The whole row is zeroed, which is how the
   dataset writes an unloaded plate.
-* ``F_y > LOADED_N`` — the ordinary case, the inversion above.
-* ``‖F‖ ≥ LOADED_N`` but ``F_y ≤ LOADED_N`` — a real force with no vertical component to
-  divide by, so the line of action never meets the floor and the COP does not exist. The
-  force is kept (deleting hundreds of solved newtons would make the file disagree with the
-  comparison), and the point is put at the force-weighted mean of that foot's own loaded
-  contact frames, projected onto the floor plane; ``T_y`` is then the vertical moment left
-  over about that point. **The horizontal moment residual is dropped** — a plate triple has
-  nowhere to put it — so such a row preserves the force and the vertical moment but not the
-  full wrench. They are counted in ``cop_undefined_rows`` and printed.
+* F_y > LOADED_N: the ordinary case, the inversion above.
+* ‖F‖ ≥ LOADED_N but F_y ≤ LOADED_N: a real force with no vertical component to
+  divide by, so the line of action never meets the floor and the COP does not exist.
+  The force is kept (deleting hundreds of solved newtons would make the file disagree
+  with the comparison), and the point is put at the force-weighted mean of that
+  foot's own loaded contact frames, projected onto the floor plane. T_y is then the
+  vertical moment left over about that point. The horizontal moment residual is
+  dropped, because a plate triple has nowhere to put it, so such a row preserves the
+  force and the vertical moment but not the full wrench. These rows are counted in
+  `cop_undefined_rows` and printed.
 
-Only the feet are exported — the layout has no column for a hand, and these trials have no
-hand contact.
+Only the feet are exported: the layout has no column for a hand, and these trials
+have no hand contact.
 
-Which contact frames belong to a foot is read off their PARENT JOINT rather than their
-name, exactly as the comparison's ``limb_members`` does, so the two cannot disagree and
-a body carrying non-limb frames (``sacrum``, ``chest``, ``head``) does not trip a name
-rule that was written for the hands-and-feet rigs.
+Which contact frames belong to a foot is read off their parent joint rather than
+their name, exactly as the comparison's `limb_members` does. So the two cannot
+disagree, and a body carrying non-limb frames (`sacrum`, `chest`, `head`) does not
+trip a name rule that was written for the hands-and-feet rigs.
 
-Output ``<run>/<clip>/human_optim/estimated_forces.mot`` (19 columns at 60 Hz, the
-dataset's header style) and ``estimated_forces.npz`` beside it, for every clip of the run root
-that has a ``kindyn_1.npz``.
+Output: `<run>/<clip>/human_optim/estimated_forces.mot` (19 columns at 60 Hz, the
+dataset's header style) and `estimated_forces.npz` beside it, for every clip of the
+run root that has a `kindyn_1.npz`.
 
-Usage::
+Usage:
 
     uv run python bvr_datasets/opencap/export_opencap_mot.py --save-dir <run>
 """
@@ -67,7 +68,7 @@ from bvr_datasets._rigs import LIMBS, human, limb_members
 from bvr_datasets.opencap.plates import LOADED_N, cop_free_torque, vertical_free_torque
 from bvr_datasets.opencap.sensor_forces import PROCESSED, world_from_mocap
 
-#: The 19 columns, in the dataset's order. ``R`` is the right foot, ``L`` the left.
+# The 19 columns, in the dataset's order. R is the right foot, L the left.
 COLUMNS = ["time"] + [
     f"{side}_ground_{field}"
     for side in ("R", "L")
@@ -76,42 +77,65 @@ COLUMNS = ["time"] + [
     + [f"torque_{a}" for a in "xyz"]
 ]
 
-#: ``.mot`` side prefix -> the limb name the force files use.
+# The .mot side prefix -> the limb name the force files use.
 SIDES = {"R": "right_foot", "L": "left_foot"}
 
 
 def plate_triple(
     force: np.ndarray, moment: np.ndarray, fallback: np.ndarray, y0: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
-    """Our foot wrench → the dataset's ``(force, cop, free_torque)`` plus the undefined count.
+    """Convert our foot wrench into the dataset's plate triple.
 
-    :param force: ``(N, 3)`` foot force in the OpenSim ground frame, newtons.
-    :param moment: ``(N, 3)`` its moment about the ground origin, N·m.
-    :param fallback: ``(N, 3)`` a point on the floor to use where no COP exists — the
-        force-weighted mean of that foot's loaded contact frames (:func:`foot_wrenches`).
-    :param y0: the floor plane, metres.
-    :returns: the three ``(N, 3)`` blocks and how many rows took the fallback point. See
-        the module docstring for the three cases.
+    See the module docstring for the three cases a row can fall in.
+
+    Args:
+        force: (N, 3) foot force in the OpenSim ground frame, newtons.
+        moment: (N, 3) its moment about the ground origin, N·m.
+        fallback: (N, 3) a point on the floor to use where no COP exists: the
+            force-weighted mean of that foot's loaded contact frames
+            (`foot_wrenches`).
+        y0: The floor plane, metres.
+
+    Returns:
+        force: (N, 3) force, zero on unloaded rows.
+        cop: (N, 3) centre of pressure.
+        free_torque: (N, 3) free moment, vertical only.
+        undefined: How many rows took the fallback point.
     """
     cop, torque, defined = cop_free_torque(force, moment, y0)
     carrying = np.linalg.norm(force, axis=-1) >= LOADED_N
     undefined = carrying & ~defined
+
+    # A carried force with no vertical load: the caller's point and the vertical
+    # moment about it.
     if undefined.any():
         cop[undefined] = fallback[undefined]
         torque[undefined] = vertical_free_torque(
             fallback[undefined], force[undefined], moment[undefined]
         )
+
     gate = (defined | undefined)[:, None]
     return force * gate, cop * gate, torque * gate, int(undefined.sum())
 
 
 @torch.no_grad()
 def frame_positions(kindyn: dict) -> np.ndarray:
-    """Re-pose the first person's saved ``q`` → contact-frame world positions ``(N, F, 3)``."""
+    """Re-pose the first person's saved q at the run's contact frames.
+
+    Args:
+        kindyn: The arrays of the run's kindyn_1.npz.
+
+    Returns:
+        (N, F, 3) contact-frame world positions, float64.
+
+    Raises:
+        SystemExit: The body's contact frames differ from the run's.
+    """
     names = [str(x) for x in kindyn["contact_frame_names"]]
     rig = human("cpu", names)
     if list(rig.contact_frames.names) != names:
         raise SystemExit("the body's contact frames do not match the run's")
+
     state = objective.posed(
         body.bake(rig, torch.as_tensor(kindyn["betas"][:1])),
         torch.as_tensor(kindyn["q"][:1]),
@@ -120,7 +144,14 @@ def frame_positions(kindyn: dict) -> np.ndarray:
 
 
 def floor_y(clip: Path) -> float:
-    """The dataset's own floor plane for this clip: median COP height over loaded samples."""
+    """Read the dataset's own floor plane for a clip.
+
+    The plane is the median COP height of both feet over the loaded samples, and 0
+    when no sample is loaded.
+
+    Args:
+        clip: The processed clip folder, which holds forces.npz.
+    """
     gt = np.load(clip / "forces.npz", allow_pickle=True)
     cop = np.asarray(gt["cop"], np.float64)[:, 2:]  # the two feet
     loaded = np.asarray(gt["force"], np.float64)[:, 2:, 1] > LOADED_N
@@ -131,11 +162,24 @@ def floor_y(clip: Path) -> float:
 def foot_wrenches(
     kindyn: dict, rotation: np.ndarray, translation: np.ndarray, y0: float
 ) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Per foot, ``(force, moment-about-the-ground-origin, fallback point)`` in mocap coordinates.
+    """Sum each foot's point forces into a wrench in mocap coordinates.
 
-    The fallback point is where that foot is pressing — the ‖f‖-weighted mean of its
-    contact frames, flattened onto the floor plane. It is only used on the rare row whose
-    COP does not exist (see :func:`plate_triple`), never where the inversion applies.
+    The fallback point is where that foot is pressing: the ‖f‖-weighted mean of its
+    contact frames, flattened onto the floor plane. It is only used on the rare row
+    whose COP does not exist (see `plate_triple`), never where the inversion applies.
+
+    Args:
+        kindyn: The arrays of the run's kindyn_1.npz.
+        rotation: (3, 3) our world from the mocap frame.
+        translation: (3,) our world from the mocap frame.
+        y0: The floor plane, metres.
+
+    Returns:
+        By .mot side prefix: the (N, 3) force, the (N, 3) moment about the ground
+        origin and the (N, 3) fallback point.
+
+    Raises:
+        SystemExit: The run has no contact frame on a foot.
     """
     members = limb_members([str(x) for x in kindyn["joint_names"]])  # LIMBS order
     parents = [int(p) for p in kindyn["contact_frame_parents"]]
@@ -143,17 +187,21 @@ def foot_wrenches(
     forces = np.asarray(kindyn["frame_forces"][0], np.float64)  # (N, F, 3) our world
     points_mocap = (points - translation) @ rotation  # Rᵀ (r − t)
     forces_mocap = forces @ rotation  # Rᵀ f
+
     out = {}
     for side, limb in SIDES.items():
         joints = set(members[LIMBS.index(limb)])
         cols = [c for c, parent in enumerate(parents) if parent in joints]
         if not cols:
             raise SystemExit(f"the run has no contact frame on the {limb}")
+
+        # The fallback point, the frames weighted by their force, on the floor.
         weight = np.linalg.norm(forces_mocap[:, cols], axis=-1)[..., None]  # (N, C, 1)
         centre = (points_mocap[:, cols] * weight).sum(1) / np.maximum(
             weight.sum(1), 1e-9
         )
         centre[:, 1] = y0
+
         out[side] = (
             forces_mocap[:, cols].sum(1),
             np.cross(points_mocap[:, cols], forces_mocap[:, cols]).sum(1),
@@ -163,7 +211,12 @@ def foot_wrenches(
 
 
 def write_mot(path: Path, table: np.ndarray) -> None:
-    """Write ``(N, 19)`` as a ``.mot`` in the dataset's header and column style."""
+    """Write a table as a .mot in the dataset's header and column style.
+
+    Args:
+        path: The .mot to write.
+        table: (N, 19) rows of time and the columns of `COLUMNS`.
+    """
     header = [
         f"name {path.stem}",
         f"datacolumns {table.shape[1]}",
@@ -171,12 +224,25 @@ def write_mot(path: Path, table: np.ndarray) -> None:
         f"range {table[0, 0]:.6f} {table[-1, 0]:.6f}",
         "endheader ",
     ]
+
     rows = ["\t".join(f"{v:20.8f}" for v in row) + "\t" for row in table]
-    path.write_text("\n".join(header + ["\t".join(COLUMNS) + "\t"] + rows) + "\n")
+    lines = header + ["\t".join(COLUMNS) + "\t"] + rows
+    path.write_text("\n".join(lines) + "\n")
 
 
 def export(clip: Path, run_dir: Path) -> int:
-    """Convert one clip's solved forces (``run_dir/kindyn_1.npz``) into the dataset's force-file form."""
+    """Convert one clip's solved forces into the dataset's force-file form.
+
+    The forces are read from `run_dir/kindyn_1.npz`, and the .mot and npz are written
+    beside it.
+
+    Args:
+        clip: The processed clip folder.
+        run_dir: The clip's human_optim folder in the run.
+
+    Returns:
+        The number of rows written.
+    """
     kindyn = files.load_npz(run_dir / "kindyn_1.npz", "bvr-kindyn")
     rotation, translation = world_from_mocap(clip)
     y0 = floor_y(clip)
@@ -184,6 +250,7 @@ def export(clip: Path, run_dir: Path) -> int:
     fps = float(np.asarray(kindyn["fps"], np.float32))
     n_frames = len(next(iter(wrenches.values()))[0])
 
+    # Time, then each side's force, COP and free torque, three columns each.
     columns, saved, undefined = [np.arange(n_frames) / fps], {}, {}
     for side in SIDES:
         force, moment, fallback = wrenches[side]
@@ -193,6 +260,7 @@ def export(clip: Path, run_dir: Path) -> int:
     table = np.stack(columns, 1)
 
     write_mot(run_dir / "estimated_forces.mot", table)
+
     np.savez(
         run_dir / "estimated_forces.npz",
         columns=np.array(COLUMNS),
@@ -208,9 +276,11 @@ def export(clip: Path, run_dir: Path) -> int:
         R_world_from_mocap=rotation.astype(np.float32),
         t_world_from_mocap=translation.astype(np.float32),
     )
+
     peak = {side: float(np.abs(w[0][:, 1]).max()) for side, w in wrenches.items()}
     print(
-        f"{clip.name}: wrote estimated_forces.mot  ({n_frames} rows, floor y {y0 * 1000:.1f} mm, "
+        f"{clip.name}: wrote estimated_forces.mot  ({n_frames} rows, "
+        f"floor y {y0 * 1000:.1f} mm, "
         f"peak Fy R {peak['R']:.0f} N  L {peak['L']:.0f} N, COP undefined on "
         f"{undefined['right_foot']} R / {undefined['left_foot']} L rows)"
     )
@@ -218,6 +288,14 @@ def export(clip: Path, run_dir: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Export every processed clip that has a kindyn_1.npz in the run root.
+
+    Args:
+        argv: The command-line arguments, `sys.argv[1:]` when None.
+
+    Returns:
+        The exit code, 0.
+    """
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--source", type=Path, default=PROCESSED, help="the processed clip root"
@@ -235,8 +313,10 @@ def main(argv: list[str] | None = None) -> int:
         if not (run_dir / "kindyn_1.npz").exists():
             print(f"{clip.name}: no kindyn_1.npz, skipped")
             continue
+
         export(clip, run_dir)
         written += 1
+
     print(f"\n[export_opencap_mot] {written} clip(s)")
     return 0
 
