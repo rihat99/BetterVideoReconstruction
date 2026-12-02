@@ -1,19 +1,21 @@
-"""Steps ``contacts_1`` and ``contacts_2``: which contact frames of the fitted bodies touch the scene.
+"""Steps contacts_1 and contacts_2: which contact frames touch the scene.
 
-``contacts_1`` reads the bodies of ``kinematics_1`` and ``contacts_2`` those of ``kinematics_2``.
-For every person, frame of the clip and contact frame the step asks two witnesses and unions
-their answers (:mod:`bvr.contacts`):
+The contact frames are those of the fitted bodies: contacts_1 reads the bodies of
+kinematics_1 and contacts_2 those of kinematics_2. For every person, frame of the clip
+and contact frame the step asks two witnesses and unions their answers
+(`bvr.contacts`):
 
     geometry  the contact frame is near the scene and still
     force     at this pose the frame has to carry load for the motion to be possible
 
-Stillness is read from ``drift_pre`` of the body file, the motion ``kinematics_1`` measured before
-any contact term acted. The step never measures it again on the body it is given.
+Stillness is read from `drift_pre` of the body file, the motion kinematics_1 measured
+before any contact term acted. The step never measures it again on the body it is given.
 
-The labels are folded onto report joints (a contact frame's parent joint, the wrist for every
-frame of a hand), and each folded label gets the fitted probability that an annotator agrees with
-it. The file also carries the clip's quality flag, because this is the first step where its three
-signals exist: camera travel, depth smear, and the root residual before any force.
+The labels are folded onto report joints (a contact frame's parent joint, the wrist for
+every frame of a hand), and each folded label gets the fitted probability that an
+annotator agrees with it. The file also carries the clip's quality flag, because this is
+the first step where its three signals exist: camera travel, depth smear, and the root
+residual before any force.
 """
 
 from __future__ import annotations
@@ -33,15 +35,25 @@ from bvr.terms import dynamics, motion, objective, scene
 
 log = logging.getLogger(__name__)
 
-#: The force witness looks for the scene this far around the contact frames (m). The detector's margin answers
-#: "is it touching"; here an empty box has to mean that the body is far from everything that was reconstructed.
+# The force witness looks for the scene this far around the contact frames (m). The
+# detector's margin answers "is it touching"; here an empty box has to mean that the
+# body is far from everything that was reconstructed.
 SEARCH_MARGIN = 1.0
 
-#: Version of the label arrays, and of the rules that make them; readers refuse another schema.
+# Version of the label arrays, and of the rules that make them; readers refuse another
+# schema.
 LABEL_SCHEMA, LABEL_METHOD, CONFIDENCE_METHOD = 2, "frames-v4", "calibrated-v2"
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
+    """Build the process of the step the stage runs.
+
+    Args:
+        stage: The stage, naming contacts_1 or contacts_2.
+
+    Returns:
+        The process, a function of one clip.
+    """
     human = body.load(stage.device)
     bodies, written = {
         "contacts_1": (paths.KINEMATIC_1, paths.CONTACTS_1),
@@ -53,7 +65,15 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
 def contacts(
     clip: paths.Clip, human: bh.HumanModel, config: dict, bodies: str, written: str
 ) -> None:
-    """Read the contacts of the bodies in the clip's file ``bodies`` and write them to ``written``."""
+    """Read the contacts of the bodies in one of a clip's files and write them.
+
+    Args:
+        clip: The clip.
+        human: The body model.
+        config: The config tables.
+        bodies: Name of the body file to read.
+        written: Name of the contact file to write.
+    """
     options, gate, force = (
         config["contacts"],
         config["contact_gate"],
@@ -64,6 +84,7 @@ def contacts(
     def tensor(array: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(array, device=device)
 
+    # The clip's bodies, camera, static scene and gravity.
     fitted = files.load_npz(clip.find(bodies), "bvr-kinematics")
     transform = files.load_npz(clip.find(paths.TRANSFORM), "bvr-transform")
     static = files.load_npz(clip.find(paths.SCENE), "bvr-scene")
@@ -73,6 +94,7 @@ def contacts(
         *load_scene_cloud(static, conf_drop_q=options["conf_drop_q"], device=device)
     )
 
+    # The bodies under the clip's gravity, and their contact frames.
     tracked, drift = fitted["valid_mask"].astype(bool), tensor(fitted["drift_pre"])
     identity = dynamics.under_gravity(
         body.bake(human, tensor(fitted["betas"])), tensor(down)
@@ -81,6 +103,8 @@ def contacts(
     frames = body.contact_frames(state)
     normals, weight = body.frame_normals(frames), dynamics.weight(identity)
 
+    # The force witness: each frame's distance to anything reconstructed, and the
+    # forces a solve at this pose puts on the frames.
     far = torch.stack(
         [
             detector.scene_signals(*person, cloud, prune_margin_m=SEARCH_MARGIN).nearest
@@ -107,6 +131,9 @@ def contacts(
             )
         },
     )
+
+    # The force each frame carries, in body weights. The witness is mute where it was
+    # not heard, or where it left more root residual than mute_res_bw.
     carried = (solved.forces.norm(dim=-1) / weight[:, None, None]).cpu().numpy()
     mute = (
         (~solved.heard | (solved.after / weight[:, None] > force["mute_res_bw"]))
@@ -114,6 +141,8 @@ def contacts(
         .numpy()
     )
 
+    # The geometry witness reads the scene near each frame, and each person's labels
+    # unite both witnesses.
     near = [
         detector.scene_signals(*person, cloud, prune_margin_m=options["prune_margin_m"])
         for person in zip(frames[..., :3], normals)
@@ -135,6 +164,7 @@ def contacts(
         )
         for person, signals in enumerate(near)
     ]
+
     for object_id, readout, seen in zip(fitted["object_ids"], readouts, tracked):
         counts = ", ".join(
             f"{name} {count}"
@@ -148,9 +178,11 @@ def contacts(
             seen.sum(),
             counts,
         )
+
     contact, geometric, loaded = (np.stack(part) for part in zip(*readouts))
 
-    # A drift is evidence only on a tracked frame; the confidence reads the stillest frame of each joint.
+    # A drift is evidence only on a tracked frame; the confidence reads the stillest
+    # frame of each joint.
     measured = np.where(tracked[..., None], drift.cpu().numpy(), np.nan)
     report = confidence.report_joints(
         human.contact_frames.parent_joints, spec.joint_names, spec.parents
@@ -166,6 +198,8 @@ def contacts(
         ]
     )
 
+    # The quality flag from its three signals: camera travel, depth smear and the root
+    # residual before any force.
     heard = solved.heard.cpu().numpy()
     before = np.where(heard, (solved.before / weight[:, None]).cpu().numpy(), np.nan)
     unexplained = float(np.nanmedian(before)) if heard.any() else float("nan")
@@ -173,7 +207,8 @@ def contacts(
     smear = _smear(clip, transform["extrinsics"])
     flag = quality.quality_flag(travel, unexplained, smear, **config["quality"])
     log.info(
-        "quality: camera travel %.2f, smear %.2f, residual before forces %.2f body weights: %s",
+        "quality: camera travel %.2f, smear %.2f, "
+        "residual before forces %.2f body weights: %s",
         travel,
         smear,
         unexplained,
@@ -181,7 +216,10 @@ def contacts(
     )
 
     def centimetres(metres: torch.Tensor) -> np.ndarray:
-        """Centimetres, NaN where nothing was measured: on an untracked frame, or with no scene point near."""
+        """Convert metres to centimetres, NaN where nothing was measured.
+
+        Nothing was measured on an untracked frame, or with no scene point near.
+        """
         values = (100.0 * metres).cpu().numpy()
         return np.where(np.isfinite(values) & tracked[..., None], values, np.nan)
 
@@ -225,9 +263,10 @@ def contacts(
 
 
 def _smear(clip: paths.Clip, extrinsics: np.ndarray) -> float:
-    """The median depth smear of the clip's human points, which the scale step measures and stores.
+    """Return the median depth smear of the clip's human points.
 
-    A tree whose scale step ran before it stored the smear is measured here, as the contacts steps did then.
+    The scale step measures and stores it. A tree whose scale step ran before it stored
+    the smear is measured here, as the contacts steps did then.
     """
     scale = files.load_npz(clip.find(paths.SCALE), "bvr-scale")
     if "smear_median" in scale:
