@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
-    """A folder of two clips.
+    """Make a folder of two clips.
 
     No stage here decodes them, so a clip is a few bytes.
     """
@@ -33,7 +33,7 @@ def source(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def arguments(tmp_path: Path, source: Path) -> list[str]:
-    """The arguments of a run over `source` on the CPU, with one thread."""
+    """Return the arguments of a run over `source` on the CPU, with one thread."""
     delta = tmp_path / "cpu.toml"
     delta.write_text('base = "configs/bvr.toml"\n[run]\ndevice = "cpu"\nthreads = 1\n')
 

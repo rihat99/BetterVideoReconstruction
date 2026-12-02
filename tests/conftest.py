@@ -21,7 +21,7 @@ sys.path.insert(0, REPO_ROOT)
 
 @pytest.fixture(scope="session")
 def human() -> bh.HumanModel:
-    """The pipeline's body on the CPU, loaded once.
+    """Load the pipeline's body on the CPU, once per session.
 
     A load takes most of a body test's time.
     """

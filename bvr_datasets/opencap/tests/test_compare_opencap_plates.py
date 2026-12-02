@@ -17,7 +17,7 @@ from bvr_datasets.opencap import compare_opencap_plates
 
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch) -> Path:
-    """A run root of three clips whose series and metrics are stood in for.
+    """Build a run root of three clips with stand-in series and metrics.
 
     The clips' files are not read.
     """

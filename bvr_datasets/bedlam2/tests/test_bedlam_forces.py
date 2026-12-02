@@ -27,7 +27,7 @@ _SOLES = (
 
 @pytest.fixture(scope="module")
 def human():
-    """The pipeline's body on the CPU, loaded once for both solves."""
+    """Load the pipeline's body on the CPU, once for both solves."""
     return body.load("cpu")
 
 
