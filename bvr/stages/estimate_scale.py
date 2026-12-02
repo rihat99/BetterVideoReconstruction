@@ -137,7 +137,7 @@ def estimate_scale(clip: paths.Clip, human: bh.HumanModel, options: dict) -> Non
         scale_mad=np.float32(pooled["mad"]),
         n_frames_used=np.int32(pooled["n_used"]),
         n_people=np.int32(len(tracked)),
-        method=np.array("prefit-dual" if options["prefit"] else "human-log-ratio"),
+        method=np.array("prefit-dual" if fitted is not None else "human-log-ratio"),
         per_frame_scale=np.exp(readings[0]).astype(np.float32),
         per_frame_weight=readings[1].astype(np.float32),
         frame_indices=transform["frame_indices"].astype(np.int32),
