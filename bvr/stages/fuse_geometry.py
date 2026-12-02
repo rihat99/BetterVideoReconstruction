@@ -1,36 +1,45 @@
-"""Step ``fuse``: VGGT's depth maps as one scene cloud and per-frame human points, up to scale.
+"""Step `fuse`: VGGT's depth maps as a scene cloud and human points.
 
-VGGT gives every frame a camera and a depth map that agree across the clip up to one unknown factor.
-This step builds the clouds in that unscaled world; ``scale`` measures the factor against the bodies
-and writes the metric files. Per frame, the depth loses its flying pixels at depth edges, and the
-SAM 3 masks split it: the human points are the own pixels of every person with a reconstructed body,
-tagged with the person and the frame; the scene is the rest, less a band of ``human_dilate`` pixels
-around every tracked person and less the pixels under the ``conf_drop_q`` quantile of the confidence
-of every valid pixel, the people's included. The scene then:
+VGGT gives every frame a camera and a depth map that agree across the clip up to one
+unknown factor. This step builds the clouds in that unscaled world, per frame for the
+human points; `scale` measures the factor against the bodies and writes the metric
+files. Per frame, the depth loses its flying pixels at depth edges, and the SAM 3
+masks split it. The human points are the own pixels of every person with a
+reconstructed body, tagged with the person and the frame. The scene is the rest, less
+a band of `human_dilate` pixels around every tracked person, and less the pixels
+under the `conf_drop_q` quantile of the confidence of every valid pixel, the people's
+included. The scene then:
 
-1. merges into voxels ``voxel_px`` pixel footprints wide at the median scene depth, so the size holds
-   in the unscaled world. It merges twice, the second time on the grid shifted by half a voxel: a
-   surface on a cell face leaves two copies after the first pass;
-2. keeps the points that are in front in some frame. VGGT's depth of one wall differs by a few
-   centimetres between frames, which leaves a slab whose back no camera sees;
-3. drops connected clusters of fewer than ``min_scene_voxels`` voxels: floating fragments;
+1. merges into voxels `voxel_px` pixel footprints wide at the median scene depth, so
+   the size holds in the unscaled world. It merges twice, the second time on the grid
+   shifted by half a voxel: a surface on a cell face leaves two copies after the first
+   pass;
+2. keeps the points that are in front in some frame. VGGT's depth of one wall differs
+   by a few centimetres between frames, which leaves a slab whose back no camera sees;
+3. drops connected clusters of fewer than `min_scene_voxels` voxels: floating
+   fragments;
 4. gets one normal per point, turned to the nearest camera.
 
-A shot counts as locked off when the scene slides less than ``static_motion_max`` of the image width
-across the frames (``bvr.geometry.camera_motion``).
+A shot counts as locked off when the scene slides less than `static_motion_max` of
+the image width across the frames (`bvr.geometry.camera_motion`).
 
-Writes, under the clip's directory::
+Writes, under the clip's directory:
 
-    geometry/fused/transform.npz   bvr-transform: extrinsics (T, 4, 4) camera-from-world;
-                                   intrinsics_px_orig (T, 3, 3) in pixels of the video, intrinsics
-                                   normalised; fov_x_deg, fov_y_deg, frame_indices (T,); image_width,
-                                   image_height, vggt_width, vggt_height; fps; static_camera,
-                                   camera_motion; scale = 1 and metric = false
-    geometry/fused/scene.npz       bvr-scene: points (M, 3), colors (M, 3) uint8, confidence (M,), the
-                                   largest of its voxel; normals (M, 3); count (M,) depth pixels merged;
+    geometry/fused/transform.npz   bvr-transform: extrinsics (T, 4, 4)
+                                   camera-from-world; intrinsics_px_orig (T, 3, 3)
+                                   in pixels of the video, intrinsics normalised;
+                                   fov_x_deg, fov_y_deg, frame_indices (T,);
+                                   image_width, image_height, vggt_width,
+                                   vggt_height; fps; static_camera, camera_motion;
+                                   scale = 1 and metric = false
+    geometry/fused/scene.npz       bvr-scene: points (M, 3), colors (M, 3) uint8,
+                                   confidence (M,), the largest of its voxel;
+                                   normals (M, 3); count (M,) depth pixels merged;
                                    voxel_size
-    geometry/fused/human.npz       bvr-human-points: points (n, 3), colors, confidence; frame_id (n,) the
-                                   row of the transform, obj_id (n,) the person; frame_indices (T,)
+    geometry/fused/human.npz       bvr-human-points: points (n, 3), colors,
+                                   confidence; frame_id (n,) the row of the
+                                   transform, obj_id (n,) the person;
+                                   frame_indices (T,)
 """
 
 from __future__ import annotations
@@ -57,11 +66,26 @@ log = logging.getLogger(__name__)
 
 
 def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
+    """Return the per-clip fuse, with the step's `[fuse]` table and device.
+
+    Args:
+        stage: The step.
+    """
     return lambda clip: fuse(clip, stage.config["fuse"], stage.device)
 
 
 def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
-    """Build the clouds of ``clip`` and write ``geometry/fused/``."""
+    """Build the clouds of a clip and write `geometry/fused/`.
+
+    Args:
+        clip: The clip.
+        options: The `[fuse]` table.
+        device: Device of the clouds.
+
+    Raises:
+        ValueError: No scene depth survives the masks and the filters, or the video
+            and VGGT's camera file differ in frame count.
+    """
     camera = files.load_npz(clip.find(paths.VGGT_CAMERA), "bvr-camera")
     tracked = files.load_npz(clip.find(paths.SAM3_BBOXES), "bvr-bboxes")["object_ids"]
     climbers = files.load_npz(clip.find(paths.SMPLX_PARAMS), "bvr-smplx")["object_ids"]
@@ -69,20 +93,26 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
     size = int(camera["vggt_height"]), int(camera["vggt_width"])
 
     def prepare(index: int, image: np.ndarray) -> tuple[np.ndarray, ...]:
-        """The CPU part of one frame: its depth, confidence and colours, and which pixels are scene and human."""
+        """Prepare one frame on the CPU.
+
+        Returns its depth, confidence and colours, which pixels are scene and human,
+        and the tracked person seen at each pixel, all on VGGT's grid.
+        """
         maps = np.load(clip.find(paths.VGGT_DEPTH) / f"frame_{index:06d}.npz")
         depth, confidence = (
             maps["depth"].astype(np.float32),
             maps["depth_conf"].astype(np.float32),
         )
         valid = clean_depth(depth, edge_rtol=options["edge_rtol"])
-        owner = np.full(
-            size, -1, np.int32
-        )  # the tracked person seen at each pixel; the first one where masks overlap
+
+        # The tracked person seen at each pixel; the first one where masks overlap.
+        owner = np.full(size, -1, np.int32)
         for person in tracked:
             mask = files.read_mask(
                 clip.find(paths.SAM3) / f"{person:02d}" / f"frame_{index:06d}.png"
             )
+
+            # The mask on VGGT's grid.
             mask = (
                 cv2.resize(
                     mask.astype(np.uint8), size[::-1], interpolation=cv2.INTER_NEAREST
@@ -90,12 +120,14 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
                 > 0
             )
             owner[mask & (owner < 0)] = person
+
         scene = valid & ~_dilate(owner >= 0, options["human_dilate"])
         if options["conf_drop_q"] > 0 and valid.any():
             scene &= confidence >= np.quantile(
                 confidence[valid], options["conf_drop_q"]
             )
         human = valid & np.isin(owner, climbers)
+
         colors = cv2.resize(
             cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
             size[::-1],
@@ -103,6 +135,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
         )
         return depth, confidence, colors, scene, human, owner
 
+    # Each frame's scene and human points, in the unscaled world.
     scene, human, medians = [], [], []
     for row, maps in enumerate(
         _prefetched(prepare, enumerate(_frames(clip.video, len(extrinsics))))
@@ -110,6 +143,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
         depth, confidence, colors, scene_pixels, human_pixels, owner = maps
         if scene_pixels.any():
             medians.append(float(np.median(depth[scene_pixels])))
+
         depth, confidence, colors, scene_pixels, human_pixels, owner = (
             torch.from_numpy(a).to(device) for a in maps
         )
@@ -133,12 +167,14 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
                 torch.full_like(owner[human_pixels], row),
             )
         )
+
     if not medians:
         raise ValueError(
             f"{clip.name}: no scene depth survives the masks and the filters"
         )
 
-    # The voxel is what a voxel_px-pixel patch covers at the median scene depth, so the world's scale cancels.
+    # The voxel is what a voxel_px-pixel patch covers at the median scene depth, so
+    # the world's scale cancels.
     voxel = (
         options["voxel_px"]
         * float(np.median(medians))
@@ -147,6 +183,9 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
     points, confidence, colors, count, cells = _merge(
         *(torch.cat(part) for part in zip(*scene)), voxel
     )
+
+    # Keep the points in front in some frame, in clusters large enough, and give
+    # each a normal.
     seen = _visible(
         points, extrinsics, intrinsics, size, bin_px=options["voxel_px"], voxel=voxel
     )
@@ -162,6 +201,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
         points, centers(torch.from_numpy(extrinsics)).to(points), k=options["normal_k"]
     )
 
+    # How far the scene slides across the picture, on the video's pixel grid.
     height, width = int(camera["image_height"]), int(camera["image_width"])
     intrinsics_video = denormalize_K(camera["intrinsics"], height, width)
     motion = image_motion(
@@ -170,6 +210,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
     human_points, human_confidence, human_colors, people, frames = (
         torch.cat(part) for part in zip(*human)
     )
+
     with files.staged_directory(clip.path(paths.FUSED)) as folder:
         files.save_npz(
             folder / "transform.npz",
@@ -190,6 +231,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
             scale=np.float32(1.0),
             metric=np.bool_(False),
         )
+
         files.save_npz(
             folder / "scene.npz",
             "bvr-scene",
@@ -202,6 +244,7 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
                 count=count,
             ),
         )
+
         files.save_npz(
             folder / "human.npz",
             "bvr-human-points",
@@ -214,8 +257,10 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
                 obj_id=people,
             ),
         )
+
     log.info(
-        "scene %d points (voxel %.4f, %d hidden, %d in small clusters); human %d points of %s; camera slides "
+        "scene %d points (voxel %.4f, %d hidden, %d in small clusters); "
+        "human %d points of %s; camera slides "
         "%.2f %% of the width",
         len(points),
         voxel,
@@ -230,12 +275,15 @@ def fuse(clip: paths.Clip, options: dict, device: torch.device) -> None:
 def _merge(
     points: torch.Tensor, confidence: torch.Tensor, colors: torch.Tensor, voxel: float
 ) -> tuple[torch.Tensor, ...]:
-    """Merge a cloud ``(N, 3)`` into voxels twice: ``(points, confidence, colors, count, cells)`` per merged point.
+    """Merge a cloud of (N, 3) points into voxels twice.
 
-    The first pass takes each voxel's centroid, its largest confidence and its mean colour. The second merges those
-    on the same grid shifted by half a voxel, weighted by how many points each holds. Both passes share the grid's
-    origin: a second origin taken from the centroids can line the grids up again and leave the copies apart.
-    ``cells (M, 3)`` are the integer voxels of the second grid, for the cluster filter.
+    The first pass takes each voxel's centroid, its largest confidence and its mean
+    colour. The second merges those on the same grid shifted by half a voxel,
+    weighted by how many points each holds. Both passes share the grid's origin: a
+    second origin taken from the centroids can line the grids up again and leave the
+    copies apart. Returns `(points, confidence, colors, count, cells)` per merged
+    point, where `cells (M, 3)` are the integer voxels of the second grid, for the
+    cluster filter.
     """
     origin = points.amin(0)
     centroids, members, count, _ = voxel_downsample(points, voxel, origin=origin)
@@ -248,6 +296,7 @@ def _merge(
         / count[:, None]
     )
 
+    # The second pass, on the grid shifted by half a voxel.
     _, members, _, cells = voxel_downsample(centroids, voxel, origin=origin, shift=0.5)
     second, weight = len(cells), count.to(points.dtype)
     total = group_reduce(weight, members, second, "sum")
@@ -278,17 +327,20 @@ def _visible(
     bin_px: float,
     voxel: float,
 ) -> torch.Tensor:
-    """Which points ``(M,)`` lie within one voxel of the front of their image bin in at least one frame.
+    """Find the points within a voxel of their image bin's front in a frame.
 
-    The bins are ``bin_px`` pixels wide, the merge voxel's own footprint, so a bin holds about one point of a surface;
-    the depth band of one voxel keeps a surface that slants through a bin. A wall behind a hold still wins the bins of
-    the frames that saw it.
+    The bins are `bin_px` pixels wide, the merge voxel's own footprint, so a bin holds
+    about one point of a surface; the depth band of one voxel keeps a surface that
+    slants through a bin. A wall behind a hold still wins the bins of the frames that
+    saw it. Returns (M,) bool, true for a point in front in at least one frame.
     """
     height, width = size
-    bin_px = max(bin_px, 1.0)  # a smaller bin would be a z-buffer of single pixels
+    # A smaller bin would be a z-buffer of single pixels.
+    bin_px = max(bin_px, 1.0)
     columns = int(np.ceil(width / bin_px))
     bins = int(np.ceil(height / bin_px)) * columns
     keep = torch.zeros(len(points), dtype=torch.bool, device=points.device)
+
     for extrinsic, intrinsic in zip(
         torch.from_numpy(extrinsics).to(points), torch.from_numpy(intrinsics).to(points)
     ):
@@ -299,6 +351,8 @@ def _visible(
         inside = torch.where(
             (depth > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
         )[0]
+
+        # The nearest depth in each bin, and the points within a voxel of it.
         cell = (v[inside] / bin_px).long() * columns + (u[inside] / bin_px).long()
         front = torch.full((bins,), torch.inf, dtype=depth.dtype, device=depth.device)
         front.scatter_reduce_(0, cell, depth[inside], "amin", include_self=False)
@@ -311,7 +365,7 @@ def _numpy(**tensors: torch.Tensor) -> dict[str, np.ndarray]:
 
 
 def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
-    """``mask (H, W)`` grown by ``radius`` pixels with an elliptical element."""
+    """Grow an (H, W) mask by `radius` pixels with an elliptical element."""
     if radius <= 0:
         return mask
     element = cv2.getStructuringElement(
@@ -321,7 +375,10 @@ def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
 
 
 def _frames(video, count: int) -> Iterator[np.ndarray]:
-    """The frames of ``video``, decoded in order; raises, after the last, unless there are ``count`` of them."""
+    """Yield the frames of `video`, decoded in order.
+
+    After the last frame it raises ValueError unless there are `count` of them.
+    """
     decoded = 0
     for decoded, image in enumerate(files.frames(video), 1):
         if decoded <= count:
@@ -333,10 +390,11 @@ def _frames(video, count: int) -> Iterator[np.ndarray]:
 def _prefetched(
     function: Callable[..., tuple], items: Iterable[tuple], ahead: int = 8
 ) -> Iterator[tuple]:
-    """``function(*item)`` for each item, in order, computed on four threads at most ``ahead`` items in advance.
+    """Yield `function(*item)` for each item in order, computed on threads.
 
-    Reading and cleaning a frame is CPU work (decompression, the edge filter, mask images); this keeps it off the
-    loop that sends the frames to the device.
+    Four threads compute at most `ahead` items in advance. Reading and cleaning a
+    frame is CPU work (decompression, the edge filter, mask images); this keeps it
+    off the loop that sends the frames to the device.
     """
     with ThreadPoolExecutor(4) as pool:
         pending = deque()

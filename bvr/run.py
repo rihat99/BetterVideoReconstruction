@@ -1,18 +1,19 @@
 """The stage table and the code that runs it.
 
-The chain, in order::
+The chain, in order:
 
     sam3 -> vggt -> sapiens -> sam3d -> smplx -> fuse -> scale -> gravity
          -> kinematics_1 -> contacts_1 -> kinematics_2 -> contacts_2 -> kindyn_1
 
-:data:`STEPS` has one row per step: its stage module, the config tables it reads, and the files it
-reads and writes under a clip's directory. Stages meet only through those files.
+`STEPS` has one row per step: its stage module, the config tables it reads, and the
+files it reads and writes under a clip's directory. Stages meet only through those
+files.
 
-:func:`chain` runs steps over the clips of a source, one process per step over all its clips, so
-a model loads once and its memory is gone before the next step. :func:`main` is the entry point
-of every stage module, which makes ``python -m bvr.stages.<module>`` the same command the chain
-starts. A clip that fails is data: its manifest says ``failed``, the other clips go on, and the
-exit code is 1 at the end.
+`chain` runs steps over the clips of a source, one process per step over all its
+clips, so a model loads once and its memory is gone before the next step. `main` is
+the entry point of every stage module, which makes `python -m bvr.stages.<module>`
+the same command the chain starts. A clip that fails is data: its manifest says
+`failed`, the other clips go on, and the exit code is 1 at the end.
 """
 
 from __future__ import annotations
@@ -39,24 +40,35 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("bvr.run")
 
-#: The clip's video, as an input of a step.
+# The clip's video, as an input of a step.
 VIDEO = "video"
 
 
 @dataclass(frozen=True)
 class Step:
-    """One row of the stage table."""
+    """One row of the stage table.
 
-    name: str  # what --steps, the manifests and the logs call it
-    module: str  # python -m bvr.stages.<module>
-    sections: tuple[str, ...]  # the config tables it reads, as dotted paths
-    inputs: tuple[str, ...]  # VIDEO, and files and folders relative to the clip
-    outputs: tuple[str, ...]  # files and folders relative to the clip
-    mode: str = ""  # what a load other than the module's does instead (bvr.run.stage); hashed with the config
+    Attributes:
+        name: What --steps, the manifests and the logs call the step.
+        module: The stage module, run as `python -m bvr.stages.<module>`.
+        sections: The config tables the step reads, as dotted paths.
+        inputs: `VIDEO`, and files and folders relative to the clip.
+        outputs: Files and folders relative to the clip.
+        mode: What a load other than the module's does instead (`bvr.run.stage`),
+            hashed with the config.
+    """
+
+    name: str
+    module: str
+    sections: tuple[str, ...]
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    mode: str = ""
 
 
 _GEOMETRY = (paths.TRANSFORM, paths.SCENE, paths.HUMAN)
-# The files, not the folder: a folder's checksum covers names and sizes, and an npz keeps its size when values change.
+# The files, not the folder: a folder's checksum covers names and sizes, and an npz
+# keeps its size when values change.
 _FUSED = tuple(
     f"{paths.FUSED}/{name}" for name in ("transform.npz", "scene.npz", "human.npz")
 )
@@ -189,16 +201,22 @@ def chain(
     shard: tuple[int, int] = (1, 1),
     dry_run: bool = False,
 ) -> int:
-    """Run steps of the chain over the clips of ``source``; return the process exit code.
+    """Run steps of the chain over the clips of a source.
 
-    :param source: a video, or a folder of videos (each a clip).
-    :param save_dir: the run root; a clip's tree is ``<save_dir>/<stem>/``.
-    :param config_path: a delta over ``configs/bvr.toml``.
-    :param steps: steps to run, in chain order; default ``[run].steps`` of the config.
-    :param upstream: another run root; a stage reads from it what this run does not have.
-    :param skip_existing: skip a step for a clip whose manifest still vouches for it.
-    :param shard: ``(i, n)`` takes every n-th clip starting at the i-th, so n runs fill one root.
-    :param dry_run: log the commands and touch nothing.
+    Args:
+        source: A video, or a folder of videos (each a clip).
+        save_dir: The run root; a clip's tree is `<save_dir>/<stem>/`.
+        config_path: A delta over `configs/bvr.toml`.
+        steps: Steps to run, in chain order. None runs `[run].steps` of the config.
+        upstream: Another run root; a stage reads from it what this run does not
+            have.
+        skip_existing: Skip a step for a clip whose manifest still vouches for it.
+        shard: `(i, n)` takes every n-th clip starting at the i-th, so n runs fill
+            one root.
+        dry_run: Log the commands and touch nothing.
+
+    Returns:
+        The process exit code: 1 when a clip failed, else 0.
     """
     _log_to_console(logging.getLogger("bvr"))
     config = configuration.load(config_path)
@@ -214,9 +232,13 @@ def chain(
         save_dir,
         ", ".join(step.name for step in selected),
     )
+
     failed: set[str] = set()
     rewritten: set[str] = set()
     for step in selected:
+        # A clip that failed a step runs no later one. With --skip-existing, a clip
+        # runs only where its manifest no longer vouches for the step, or where a
+        # step before it would have rerun in this dry run.
         todo = [clip for clip in clips if clip.name not in failed]
         if skip_existing:
             todo = [
@@ -228,6 +250,7 @@ def chain(
         if not todo:
             log.info("%s: nothing to do", step.name)
             continue
+
         command = [
             sys.executable,
             "-m",
@@ -243,17 +266,21 @@ def chain(
             # One token: a clip named "-x" after a bare --clips would read as an option.
             "--clips=" + ",".join(clip.name for clip in todo),
         ]
+
         log.info("%s", shlex.join(command))
         if dry_run:
             # A step that would run rewrites the inputs of the steps after it.
             rewritten.update(clip.name for clip in todo)
             continue
         subprocess.run(command, check=False)
-        # Done means a manifest that vouches for this config, code, libraries and inputs: a stage that died before
-        # writing one (a load that raised, a killed process) leaves the previous run's manifest in place.
+
+        # Done means a manifest that vouches for this config, code, libraries and
+        # inputs. A stage that died before writing one (a load that raised, a killed
+        # process) leaves the previous run's manifest in place.
         failed.update(
             clip.name for clip in todo if _stale(step, clip, config, code, dependencies)
         )
+
     for name in sorted(failed):
         log.error("%s failed; see %s", name, save_dir / name / "manifests")
     return 1 if failed else 0
@@ -261,19 +288,30 @@ def chain(
 
 @dataclass(frozen=True)
 class Stage:
-    """What a stage module's ``load`` receives: one step of one run."""
+    """What a stage module's `load` receives: one step of one run.
 
-    step: str  # the step's name; a module that serves two steps reads it
-    config: dict  # the config tables of the step's row, and [run]
+    Attributes:
+        step: The step's name; a module that serves two steps reads it.
+        config: The config tables of the step's row, and `[run]`.
+        device: The device of `[run].device`.
+    """
+
+    step: str
+    config: dict
     device: torch.device
 
 
 def main(load: Callable[[Stage], Callable[[Clip], None]]) -> None:
-    """Entry point of a stage module: run its step over the clips named on the command line.
+    """Run a stage module's step over the clips named on the command line.
 
-    ``load`` is called once, after the settings of ``[run]`` are applied and only if a clip has
-    work to do. It loads what the clips share (a model, the body) and returns the function that
-    processes one clip: it reads through ``clip.find`` and writes through ``clip.path``.
+    This is the entry point of every stage module, and it exits the process with the
+    exit code of `stage`.
+
+    Args:
+        load: Called once, after the settings of `[run]` are applied and only if a
+            clip has work to do. It loads what the clips share (a model, the body)
+            and returns the function that processes one clip, which reads through
+            `clip.find` and writes through `clip.path`.
     """
     module = sys.modules[load.__module__].__spec__.name.rpartition(".")[2]
     sys.exit(stage(module, load, sys.argv[1:]))
@@ -287,18 +325,35 @@ def stage(
     inputs: Sequence[str] = (),
     mode: str = "",
 ) -> int:
-    """Run one step of ``bvr.stages.<module>`` over its clips; return the process exit code.
+    """Run one step of `bvr.stages.<module>` over its clips.
 
-    A recipe whose ``load`` is not the module's names what that load does differently, so that a resume never takes
-    the outputs of one for the other's: ``inputs`` are the files it reads beyond the step's row, relative to the
-    clip, which the manifest records and checks like the row's, and ``mode`` joins the config the manifest hashes.
+    A recipe whose `load` is not the module's names what that load does differently,
+    so that a resume never takes the outputs of one for the other's.
+
+    Args:
+        module: The stage module's name, without `bvr.stages.`.
+        load: The `load` of `main`.
+        arguments: The command line, without the program.
+        inputs: Files the recipe's load reads beyond the step's row, relative to the
+            clip; the manifest records and checks them like the row's.
+        mode: What the recipe's load does differently; it joins the config that the
+            manifest hashes.
+
+    Returns:
+        The process exit code: 1 when a clip failed, else 0.
+
+    Raises:
+        ValueError: The module has no row in `STEPS`.
     """
-    import cv2  # here, so that the chain's own process, which starts the stages, does not load cv2 or torch
+    # Imported here, so that the chain's own process, which starts the stages, does
+    # not load cv2 or torch.
+    import cv2
     import torch
 
     steps = {step.name: step for step in STEPS if step.module == module}
     if not steps:
         raise ValueError(f"bvr.stages.{module} has no row in bvr.run.STEPS")
+
     parser = argparse.ArgumentParser(prog=f"python -m bvr.stages.{module}")
     parser.add_argument(
         "--source", type=Path, required=True, help="a video, or a folder of videos"
@@ -310,6 +365,7 @@ def stage(
     parser.add_argument(
         "--upstream", type=Path, help="a run root to read missing inputs from"
     )
+
     parser.add_argument(
         "--step",
         choices=sorted(steps),
@@ -319,12 +375,14 @@ def stage(
     parser.add_argument(
         "--clips", help="comma-separated clip names (default: every clip of the source)"
     )
+
     parser.add_argument(
         "--skip-existing",
         action="store_true",
         help="skip clips whose manifest still holds",
     )
     options = parser.parse_args(arguments)
+
     step = replace(
         steps[options.step], inputs=(*steps[options.step].inputs, *inputs), mode=mode
     )
@@ -335,7 +393,9 @@ def stage(
         if unknown := sorted(set(names) - {clip.name for clip in clips}):
             parser.error(f"no clip named {', '.join(unknown)} at {options.source}")
         clips = [clip for clip in clips if clip.name in names]
-    # A module started with ``python -m`` is ``__main__``: its own logger is outside ``bvr``.
+
+    # A module started with `python -m` is `__main__`: its own logger is outside
+    # `bvr`.
     loggers = [
         logging.getLogger(name)
         for name in {"bvr", load.__module__}
@@ -343,6 +403,7 @@ def stage(
     ]
     for logger in loggers:
         _log_to_console(logger)
+
     code, environment = manifest.code(options.save_dir), manifest.environment()
     if options.skip_existing:
         clips = [
@@ -359,16 +420,20 @@ def stage(
     cv2.setNumThreads(settings["threads"])
     torch.manual_seed(settings["seed"])
     if settings["deterministic"]:
-        # cuBLAS reads this when it creates its handle, so it is set before the first CUDA call.
+        # cuBLAS reads this when it creates its handle, so it is set before the first
+        # CUDA call.
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True, warn_only=True)
         torch.backends.cudnn.benchmark = False
+
     device = torch.device(settings["device"])
     on_gpu = device.type == "cuda"
     command = ["python", "-m", f"bvr.stages.{module}", *arguments]
     process = load(Stage(step.name, stage_config, device))
+
     failed = 0
     for clip in clips:
+        # Clear the old outputs, and log the clip to a file of its own.
         inputs = _inputs(step, clip)
         _clear(step, clip)
         clip.log(step.name).parent.mkdir(parents=True, exist_ok=True)
@@ -376,9 +441,12 @@ def stage(
         for logger in loggers:
             logger.addHandler(file_log)
         log.info("%s: %s", step.name, clip.name)
+
+        # Process the clip and check that it wrote an output.
         if on_gpu:
             torch.cuda.reset_peak_memory_stats(device)
         started, clock = datetime.now(UTC), time.monotonic()
+
         try:
             process(clip)
             outputs = {
@@ -389,15 +457,15 @@ def stage(
                     f"{step.name} wrote none of {', '.join(step.outputs)}"
                 )
             error = None
-        except (
-            Exception
-        ) as raised:  # a clip that fails is data: it is recorded and the next one runs
+        except Exception as raised:
+            # A clip that fails is data: it is recorded and the next one runs.
             log.exception("%s: %s failed", step.name, clip.name)
             outputs, error, failed = (
                 {},
                 f"{type(raised).__name__}: {raised}",
                 failed + 1,
             )
+
         manifest.write(
             clip.manifest(step.name),
             manifest.record(
@@ -420,6 +488,7 @@ def stage(
                 outputs=outputs,
             ),
         )
+
         for logger in loggers:
             logger.removeHandler(file_log)
         file_log.close()
@@ -427,22 +496,24 @@ def stage(
 
 
 def _steps(names: Sequence[str]) -> list[Step]:
-    """The rows of ``names``, which must be steps of the chain in its order."""
+    """Return the rows of `names`, steps of the chain in the chain's order."""
     order = [step.name for step in STEPS]
     if unknown := [name for name in names if name not in order]:
         raise ValueError(
             f"unknown step(s) {', '.join(unknown)}; the chain is {', '.join(order)}"
         )
+
     places = [order.index(name) for name in names]
     if any(first >= second for first, second in zip(places, places[1:])):
         raise ValueError(
-            f"steps must follow the chain's order {', '.join(order)}; got {', '.join(names)}"
+            f"steps must follow the chain's order {', '.join(order)}; "
+            f"got {', '.join(names)}"
         )
     return [STEPS[place] for place in places]
 
 
 def _config(step: Step, config: dict) -> dict:
-    """What ``step`` reads: the tables of its row, and ``[run]`` without the chain selection."""
+    """Return what `step` reads: its row's tables and `[run]` but its steps."""
     selected = configuration.select(config, step.sections)
     selected["run"] = {
         key: value for key, value in config["run"].items() if key != "steps"
@@ -453,7 +524,10 @@ def _config(step: Step, config: dict) -> dict:
 
 
 def _inputs(step: Step, clip: Clip) -> dict:
-    """Where each input of ``step`` is read for ``clip``, with its checksum (``None`` if absent)."""
+    """Return where each input of `step` is read for `clip`, with its checksum.
+
+    The checksum is None for an absent input.
+    """
     found = {
         name: clip.video if name == VIDEO else clip.find(name) for name in step.inputs
     }
@@ -476,14 +550,17 @@ def _stale(step: Step, clip: Clip, config: dict, code: dict, environment: dict) 
 
 
 def _clear(step: Step, clip: Clip) -> None:
-    """Move what a rerun of ``step`` replaces to the trash: outputs, stagings and the manifest."""
+    """Move what a rerun of `step` replaces to the trash.
+
+    That is the outputs, their stagings and the manifest.
+    """
     label = f"{step.name}_{time.strftime('%Y%m%d-%H%M%S')}"
     trash, attempt = clip.trash(label), 1
-    while (
-        trash.exists()
-    ):  # a second rerun within the same second: nothing in the trash is overwritten
+    # A second rerun within the same second: nothing in the trash is overwritten.
+    while trash.exists():
         attempt += 1
         trash = clip.trash(f"{label}_{attempt}")
+
     replaced = [clip.manifest(step.name)]
     for name in step.outputs:
         replaced += [clip.path(name), clip.path(name + ".staging")]
@@ -495,7 +572,13 @@ def _clear(step: Step, clip: Clip) -> None:
 
 
 def _log_to_console(logger: logging.Logger) -> None:
-    """Send a logger to the console at INFO; a stage adds a DEBUG file per clip."""
+    """Send a logger to the console at INFO.
+
+    A stage adds a DEBUG file per clip.
+
+    Args:
+        logger: The logger, left as it is when it has a handler.
+    """
     if not logger.handlers:
         console = logging.StreamHandler()
         console.setLevel(logging.INFO)
