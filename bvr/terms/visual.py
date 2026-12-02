@@ -16,7 +16,6 @@ from __future__ import annotations
 import better_human as bh
 import numpy as np
 import torch
-from better_human.core import vertex_normals
 from better_robot import optim
 from scipy.signal import savgol_filter
 from scipy.sparse import csr_matrix
@@ -169,12 +168,23 @@ def chamfer(
         cloud.flatten(0, 1), counted.flatten(0, 1), camera.centers(extrinsics).repeat(people, 1)
     )
     points, real = cloud.flatten(0, 1), counted.flatten(0, 1)
+    # Visibility needs the normals of the sampled vertices alone: their faces, posed through the vertices those
+    # faces use (about half the mesh), each normal summed in the order of better_human.core.vertex_normals.
+    faces = spec.faces[torch.isin(spec.faces, sample).any(dim=1)]
+    ring = torch.unique(faces)
+    corners, sampled = torch.searchsorted(ring, faces), torch.isin(faces, sample).flatten()
+    owner = torch.searchsorted(sample, faces.flatten()[sampled])
+    face_of = torch.arange(len(faces), device=spec.device).repeat_interleave(3)[sampled]
 
     @torch.no_grad()
     def visible(body: bh.HumanState) -> torch.Tensor:
-        mesh = body.vertices
-        normals = vertex_normals(mesh, spec.faces)[..., sample, :] @ extrinsics[:, :3, :3].mT
-        return ((normals * camera.to_camera(mesh[..., sample, :], extrinsics)).sum(dim=-1) < 0).flatten(0, 1)
+        mesh = body.points(ring)
+        a, b, c = (mesh[..., corners[:, k], :] for k in range(3))
+        normals = mesh.new_zeros(*mesh.shape[:-2], len(sample), 3)
+        normals.index_add_(-2, owner, torch.linalg.cross(b - a, c - a, dim=-1)[..., face_of, :])
+        normals = (normals / normals.norm(dim=-1, keepdim=True).clamp_min(1e-8)) @ extrinsics[:, :3, :3].mT
+        at = mesh[..., torch.searchsorted(ring, sample), :]
+        return ((normals * camera.to_camera(at, extrinsics)).sum(dim=-1) < 0).flatten(0, 1)
 
     def loss(body: bh.HumanState) -> torch.Tensor:
         vertices, facing = body.points(sample).flatten(0, 1), visible(body)
