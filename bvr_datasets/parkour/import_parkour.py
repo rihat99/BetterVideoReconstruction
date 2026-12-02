@@ -1,23 +1,23 @@
 """Import the LAAS Parkour dataset (Li et al. CVPR'19) into ``data/Parkour-dataset/processed/``.
 
-Source tree: ``<data root>/Parkour-dataset`` (the
-``zongmianli/Parkour-dataset`` repo + its pre-extracted ``frames/``). 28 clips of
-four parkour actions (kong vault ``kv``, muscle-up ``mu``, pull-up ``pu``,
-safety vault ``sv``), one subject each, static camera, 720x576. Ground truth is
-Vicon MoCap + force plates: 16 3D joints and four 6D contact wrenches (feet on
-floor plates, hands on an instrumented bar).
+Source tree: `<data root>/Parkour-dataset`, the `zongmianli/Parkour-dataset` repository
+with its pre-extracted `frames/`. 28 clips of four parkour actions (kong vault `kv`,
+muscle-up `mu`, pull-up `pu`, safety vault `sv`), one subject each, static camera,
+720x576. The ground truth is Vicon MoCap and force plates: 16 3D joints and four 6D
+contact wrenches (feet on floor plates, hands on an instrumented bar).
 
-Output layout (one folder per clip):
+Output layout, one folder per clip:
 
-    data/Parkour-dataset/processed/<clip>/  video.mp4  forces.npz  contacts.npz  joints_3d.npz
+    data/Parkour-dataset/processed/<clip>/
+        video.mp4  forces.npz  contacts.npz  joints_3d.npz
 
-Sync: the dataset bakes a 3-frame video/MoCap offset — the shipped videos start
-3 frames late and the last 3 GT rows are dropped, so after import **row i of
-every array is video frame i**. The shipped mp4 containers claim 10 fps but the
-true rate is 25 fps (= the GT rate), so ``video.mp4`` is re-encoded from the
-lossless PNG frames at 25 fps — the container rate is what sets dt downstream.
+Sync: the dataset bakes a 3-frame video/MoCap offset. The shipped videos start 3 frames
+late and the last 3 ground-truth rows are dropped, so after import row i of every array
+is video frame i. The shipped mp4 containers claim 10 fps but the true rate is 25 fps
+(the ground-truth rate), so `video.mp4` is re-encoded from the lossless PNG frames at
+25 fps. The container rate is what sets dt downstream.
 
-``forces.npz`` (all arrays row-aligned with the video):
+`forces.npz`, all arrays row-aligned with the video:
 
     forces    (N, 4, 6) float32  [fx fy fz mx my mz] per limb. Newtons / N*m.
                                  Reaction on the person, world axes (+z up).
@@ -31,14 +31,14 @@ lossless PNG frames at 25 fps — the container rate is what sets dt downstream.
     n_frames  ()                 frames in video.mp4
     source    ()                 "parkour/<clip>"
 
-``contacts.npz``: ``contacts (N, 4) bool`` = linear-force norm > 50 N (the
-peter threshold; the extractor already zeroed anything under 30 N), plus the
-same ``captured`` / ``fps`` / ``limbs`` / ``threshold`` / ``source`` keys.
+`contacts.npz`: `contacts (N, 4) bool`, a linear-force norm over 50 N (the peter
+threshold; the extractor already zeroed anything under 30 N), plus the same `captured`,
+`fps`, `limbs`, `threshold` and `source` keys.
 
-``joints_3d.npz``: ``joints (N, 16, 3) float32`` metres in the MoCap world
-(+z up) + ``joint_names`` + ``fps``. Kept for later pose scoring.
+`joints_3d.npz`: `joints (N, 16, 3) float32` in metres in the MoCap world (+z up), with
+`joint_names` and `fps`. Kept for later pose scoring.
 
-Usage::
+Usage:
 
     uv run python bvr_datasets/parkour/import_parkour.py            # all 28 clips
     uv run python bvr_datasets/parkour/import_parkour.py --clips kv01_PKFC,mu02_PKLP
@@ -68,6 +68,7 @@ FPS = 25.0
 
 
 def _load_gt() -> tuple[dict, dict]:
+    """Load the force and the joint ground truth of every clip, by clip name."""
     gt = SRC / "gt_motion_forces"
     with open(gt / "contact_forces_local.pkl", "rb") as f:
         forces = pickle.load(f, encoding="latin1")
@@ -101,6 +102,7 @@ def _encode_video(frames_dir: Path, out_path: Path) -> None:
 
 
 def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
+    """Write the video and the three ground-truth files of one clip."""
     frames_dir = SRC / "frames" / name
     n_video = len(list(frames_dir.glob("*.png")))
     n_gt = force_gt["contact_forces_local"].shape[0]
@@ -157,6 +159,14 @@ def _import_clip(name: str, force_gt: dict, joint_gt: dict) -> None:
 
 
 def main() -> int:
+    """Import every clip, or the clips that --clips names.
+
+    Returns:
+        0, the exit code.
+
+    Raises:
+        SystemExit: --clips names a clip the dataset lacks.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--clips", default=None, help="comma-separated clip names (default: all)"
@@ -175,6 +185,7 @@ def main() -> int:
     print(f"[import_parkour] {len(names)} clip(s) → {DST}")
     for name in names:
         _import_clip(name, force_gt[name], joint_gt[name])
+
     return 0
 
 
