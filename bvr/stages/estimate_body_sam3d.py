@@ -97,57 +97,64 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
                 writer = files.video_writer(
                     overlay, float(settings["fps"] or files.frame_rate(clip.video)), (width, height)
                 )
-            for frame, frame_path in enumerate(frame_paths):
-                image = cv2.imread(str(frame_path))
-                rendered = image
-                for row, person in enumerate(people):
-                    if not boxes[row, frame].any():
-                        continue
-                    mask = cv2.imread(str(masks / f"{person:02d}" / f"frame_{frame:06d}.png"), cv2.IMREAD_GRAYSCALE)
-                    with contextlib.redirect_stdout(None):
-                        fitted = estimator.process_one_image(
-                            cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
-                            bboxes=boxes[row, frame][None].astype(np.float32),
-                            masks=mask[None],
-                            cam_int=torch.from_numpy(intrinsics[frame][None]).to(stage.device),
-                            inference_type=settings["inference_type"],
-                        )
-                    if not fitted:
-                        continue
-                    for key in _SAVED:
-                        value = np.asarray(fitted[0][key], dtype=np.float32)
-                        saved.setdefault(key, np.full((len(people), count, *value.shape), np.nan, np.float32))
-                        saved[key][row, frame] = value
-                    valid[row, frame] = True
-                    if settings["overlay"]:
-                        renderer = Renderer(focal_length=fitted[0]["focal_length"], faces=estimator.faces)
-                        rendered = (
-                            renderer(
-                                fitted[0]["pred_vertices"],
-                                fitted[0]["pred_cam_t"],
-                                rendered,
-                                mesh_base_color=_COLOURS[row % len(_COLOURS)],
-                                scene_bg_color=(1, 1, 1),
+            try:
+                for frame, frame_path in enumerate(frame_paths):
+                    image = cv2.imread(str(frame_path))
+                    rendered = image
+                    for row, person in enumerate(people):
+                        if not boxes[row, frame].any():
+                            continue
+                        mask = cv2.imread(str(masks / f"{person:02d}" / f"frame_{frame:06d}.png"), cv2.IMREAD_GRAYSCALE)
+                        with contextlib.redirect_stdout(None):
+                            fitted = estimator.process_one_image(
+                                cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
+                                bboxes=boxes[row, frame][None].astype(np.float32),
+                                masks=mask[None],
+                                cam_int=torch.from_numpy(intrinsics[frame][None]).to(stage.device),
+                                inference_type=settings["inference_type"],
                             )
-                            * 255
-                        ).astype(np.uint8)
+                        if not fitted:
+                            continue
+                        for key in _SAVED:
+                            value = np.asarray(fitted[0][key], dtype=np.float32)
+                            saved.setdefault(key, np.full((len(people), count, *value.shape), np.nan, np.float32))
+                            saved[key][row, frame] = value
+                        valid[row, frame] = True
+                        if settings["overlay"]:
+                            renderer = Renderer(focal_length=fitted[0]["focal_length"], faces=estimator.faces)
+                            rendered = (
+                                renderer(
+                                    fitted[0]["pred_vertices"],
+                                    fitted[0]["pred_cam_t"],
+                                    rendered,
+                                    mesh_base_color=_COLOURS[row % len(_COLOURS)],
+                                    scene_bg_color=(1, 1, 1),
+                                )
+                                * 255
+                            ).astype(np.uint8)
+                    if settings["overlay"]:
+                        writer.write(rendered)
+                if not valid.any():
+                    raise ValueError(f"SAM 3D Body fitted nobody on any of the {count} frames")
+                files.save_npz(
+                    clip.path(paths.SAM3D_PARAMS),
+                    "bvr-mhr",
+                    **saved,
+                    cam_intrinsics=intrinsics[0],
+                    valid_mask=valid,
+                    object_ids=np.array(people, dtype=np.int32),
+                    num_people=np.int32(len(people)),
+                    num_frames=np.int32(count),
+                    video_height=np.int32(height),
+                    video_width=np.int32(width),
+                )
                 if settings["overlay"]:
-                    writer.write(rendered)
-            files.save_npz(
-                clip.path(paths.SAM3D_PARAMS),
-                "bvr-mhr",
-                **saved,
-                cam_intrinsics=intrinsics[0],
-                valid_mask=valid,
-                object_ids=np.array(people, dtype=np.int32),
-                num_people=np.int32(len(people)),
-                num_frames=np.int32(count),
-                video_height=np.int32(height),
-                video_width=np.int32(width),
-            )
-            if settings["overlay"]:
-                writer.release()
-                overlay.replace(clip.path(paths.SAM3D_OVERLAY))
+                    writer.release()
+                    overlay.replace(clip.path(paths.SAM3D_OVERLAY))
+            finally:
+                if settings["overlay"]:  # a half video after an error is closed and removed; after the rename, no-ops
+                    writer.release()
+                    overlay.unlink(missing_ok=True)
         log.info("%d person(s) x %d frame(s), %d fitted", len(people), count, int(valid.sum()))
 
     return process
