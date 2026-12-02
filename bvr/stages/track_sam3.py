@@ -58,7 +58,8 @@ def load(stage: run.Stage) -> Callable[[paths.Clip], None]:
     video_model.tracker.backbone = video_model.detector.backbone
     tracker = video_model.tracker
     # The tracker entered a process-wide bf16 autocast when it was built, so grounding runs in bf16 too.
-    grounding = Sam3Processor(build_sam3_image_model(), device=device, confidence_threshold=settings["confidence"])
+    image_model = build_sam3_image_model(checkpoint_path=settings["checkpoint"] or None, device=device)
+    grounding = Sam3Processor(image_model, device=device, confidence_threshold=settings["confidence"])
 
     def process(clip: paths.Clip) -> None:
         with tempfile.TemporaryDirectory(prefix="sam3_") as scratch:
