@@ -27,12 +27,13 @@ they get the front pair only.
 
 Reads ``<save-dir>/scene/<set>/``: ``frames/``, ``calibration.npz`` and, for the checks, the
 older clouds ``scene.npz`` (with ``vggt/``) and ``scene_clean.npz``; the checks also read the
-inclination's gravity from the single-camera runs. Writes per set ``scene_calib.npz`` (the keys
+inclination's gravity from the single-camera run of the clip ``--gravity-clips`` names for it. Writes per set ``scene_calib.npz`` (the keys
 ``scene_clean.npz`` has, plus the per-view scales), ``scene_calib.ply``, and ``check_calib/`` —
 ``<view>.png`` and ``<view>_old.png``, where the *other* views' points are drawn over this view's
 undistorted frame (holds have to land on holds), plus ``report.json``.
 
-    uv run python bvr_datasets/peter/gt/rebuild_scene_calibrated.py --save-dir <root> [--sets 00 32]
+    uv run python bvr_datasets/peter/gt/rebuild_scene_calibrated.py --save-dir <root> \\
+        --gravity-clips <clip at 00> <clip at 16> <clip at 32> [--sets 00 32]
 """
 
 from __future__ import annotations
@@ -69,9 +70,6 @@ from bvr_datasets.peter.gt.reconstruct_vggt import (
 from bvr.geometry.backproject import backproject
 from bvr.geometry.clean import clean_depth
 from bvr_datasets.peter.gt.prepare_human import SINGLE_OUT
-
-#: One clip per inclination — the gravity of its single-camera run says which way is down.
-GRAVITY_CLIP = {"00": "b_00_02_part2", "16": "b_16_01_part3", "32": "b_32_02_part2"}
 
 SIFT_CONTRAST = 0.005  # low, so the wall's screw holes and hold edges all count
 RATIO = 0.8  # Lowe ratio test
@@ -428,7 +426,9 @@ def anchor_distance(points: np.ndarray, anchors: np.ndarray) -> dict:
     return {"n": int(len(d)), "median_mm": float(np.median(d) * 1e3), "p90_mm": float(np.percentile(d, 90) * 1e3)}
 
 
-def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.ndarray, anchors: np.ndarray) -> dict:
+def checks(
+    set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.ndarray, anchors: np.ndarray, gravity_clip: str
+) -> dict:
     """Overlays + the numbers, new cloud against the old one, both through the calibrated cameras."""
     out_dir = set_dir / "check_calib"
     out_dir.mkdir(exist_ok=True)
@@ -440,7 +440,7 @@ def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.nd
         render_overlay(
             old_pts[old_vid != k], view["image"], view["K"], view["extr"], out_dir / f"{view['name']}_old.png"
         )
-    gravity = np.load(SINGLE_OUT / GRAVITY_CLIP[set_dir.name[:2]] / "geocalib" / "gravity.npz")["gravity_world"]
+    gravity = np.load(SINGLE_OUT / gravity_clip / "geocalib" / "gravity.npz")["gravity_world"]
     old_raw_pts, old_raw_vid = old_before_cleaning(set_dir)
     return {
         "anchor_distance_new": anchor_distance(new_pts, anchors),
@@ -457,7 +457,7 @@ def checks(set_dir: Path, views: list[dict], calib: dict, raw: dict, keep: np.nd
 # --------------------------------------------------------------------------- #
 
 
-def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]]) -> None:
+def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]], gravity_clip: str) -> None:
     calib = load_calibration(scene, name)
     set_dir = scene / name
     with tempfile.TemporaryDirectory(prefix="rebuild_scene_") as work:
@@ -491,7 +491,7 @@ def rebuild(scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.nd
         "depth_scale": scale_report,
         "points": {"before_cleaning": int(len(keep)), "kept": int(keep.sum())},
         "points_per_view": {VIEW_NAMES[k]: int((raw["view_id"][keep] == k).sum()) for k in range(calib["n_views"])},
-        **checks(set_dir, views, calib, raw, keep, anchors),
+        **checks(set_dir, views, calib, raw, keep, anchors, gravity_clip),
     }
     (set_dir / "check_calib" / "report.json").write_text(json.dumps(report, indent=2, default=float))
     print(f"\n=== {name} -> {set_dir / 'scene_calib.npz'}")
@@ -502,10 +502,21 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/scene/<set>/")
     ap.add_argument("--sets", nargs="+", default=SETS, choices=SETS, help="camera sets to rebuild")
+    ap.add_argument(
+        "--gravity-clips",
+        nargs="+",
+        required=True,
+        metavar="CLIP",
+        help="one clip per inclination of the sets (a_00_01_part3 is at 00): its single-camera run's gravity is down",
+    )
     args = ap.parse_args()
+    # A clip's inclination is the second field of its name, a set's the first two characters of its name.
+    gravity_clips = {clip.split("_")[1]: clip for clip in args.gravity_clips}
+    if missing := sorted({name[:2] for name in args.sets} - set(gravity_clips)):
+        ap.error(f"--gravity-clips has no clip at inclination {', '.join(missing)}")
     vggt = vggt_model()
     for name in args.sets:
-        rebuild(args.save_dir / "scene", name, vggt)
+        rebuild(args.save_dir / "scene", name, vggt, gravity_clips[name[:2]])
 
 
 if __name__ == "__main__":

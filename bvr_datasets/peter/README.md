@@ -35,9 +35,9 @@ climb_wall_3 is the ForceWall benchmark of PACT, which publishes the trials of c
   the script stops before any fit and names the file.
   ```bash
   T=<data root>/peter/climb_wall_3_gt/human
-  mkdir -p <videos> && for c in $T/[ab]_*/; do ln -s "${c}views/cam_left/video.mp4" "<videos>/$(basename $c).mp4"; done
+  mkdir -p <videos> && for t in <trials>; do ln -s "$T/$t/views/cam_left/video.mp4" "<videos>/$t.mp4"; done
   uv run python -m bvr_datasets.peter.gt.shape --source <videos> --save-dir <run> --upstream $T --config bvr_datasets/peter/gt/gt.toml \
-      --clips a_00_01_part3,a_16_01_part2,a_32_01_part3,b_00_02_part2,b_16_01_part3,b_32_02_part2
+      --clips <trial>,<trial>,...
   uv run python -m bvr_datasets.peter.gt.fit_multiview --source <videos> --save-dir <run> --upstream $T --config bvr_datasets/peter/gt/gt.toml
   ```
   The scene and the trees come from the other scripts of `gt/`, run in this order on one root (`<root>/scene/<set>/`,
@@ -45,11 +45,12 @@ climb_wall_3 is the ForceWall benchmark of PACT, which publishes the trials of c
   cameras: `00`, `16`, `16b`, `16c`, `32` (`cam_3` was bumped twice at 16 degrees).
   ```bash
   G=<root, an absolute path>; P=bvr_datasets/peter/gt
-  uv run python $P/extract_frames.py --save-dir $G            # a people-free frame per camera and set (CPU, 7 s)
+  uv run python $P/extract_frames.py --save-dir $G --frames <set>:<camera>=<recording> ...  # a people-free frame per camera and set (CPU, 7 s)
   uv run python $P/calibrate_cameras.py --save-dir $G         # chessboard intrinsics and poses of sets 00, 16, 32 (CPU)
   uv run python $P/reconstruct_vggt.py --save-dir $G          # VGGT on the three stills: scene.npz in VGGT's cameras
   uv run python $P/clean_scene.py --save-dir $G               # scene_clean.npz (CPU, 35 s)
-  uv run python $P/rebuild_scene_calibrated.py --save-dir $G  # scene_calib.npz: VGGT's depth in the calibrated cameras
+  uv run python $P/rebuild_scene_calibrated.py --save-dir $G --gravity-clips <clip at 00> <clip at 16> <clip at 32>
+      # scene_calib.npz: VGGT's depth in the calibrated cameras; a clip's single-camera run gives its inclination's gravity
   uv run python $P/prepare_human.py --save-dir $G --clips <trials>   # the trees; --scene-only refreshes geometry/
   for t in <trials>; do         # the model steps on each camera of a trial (GPU, about 40 min a trial of 475 frames)
     mkdir -p $G/videos/$t && for c in cam_left cam_right cam_3; do ln -s $G/human/$t/views/$c/video.mp4 $G/videos/$t/$c.mp4; done

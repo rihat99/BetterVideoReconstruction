@@ -32,7 +32,7 @@ Once the model steps have run on the views (``views/<view>/sapiens/pose.npz``), 
 ``cameras.npz`` for the fit (:func:`solve_cam3`): cam_3's pose re-solved from the climber, the pose before in
 ``extrinsics_before_pnp``, and each camera's keypoint spread ``view_sigma_px``.
 
-    uv run python bvr_datasets/peter/gt/prepare_human.py --save-dir <root> [--clips a_00_01_part3,...] [--cam3]
+    uv run python bvr_datasets/peter/gt/prepare_human.py --save-dir <root> --clips <clip>,<clip>,... [--cam3]
 """
 
 from __future__ import annotations
@@ -59,9 +59,6 @@ from bvr_datasets.peter.sensor_forces import R_CW3_WALL_TO_WORLD, per_frame
 CLIPS_DIR = PETER / "climb_wall_3"
 SINGLE_OUT = PETER / "out_climb_wall_3_single"
 FPS = 30.0
-#: The six first clips: both climbers at every inclination, mid-climb parts, and
-#: only 16-degree recordings whose cam_3 pose the calibration video saw (set 16).
-DEFAULT_CLIPS = ["a_00_01_part3", "b_00_02_part2", "a_16_01_part2", "b_16_01_part3", "a_32_01_part3", "b_32_02_part2"]
 #: A keypoint places cam_3 when Sapiens scores it at least this in all three cameras ...
 CAM3_MIN_SCORE = 0.6
 #: ... and it lies within this distance (px) of its epipolar line in the front pair.
@@ -462,7 +459,7 @@ def epipolar_px(
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--save-dir", type=Path, required=True, help="the ground truth's root: <save-dir>/human/<clip>/")
-    ap.add_argument("--clips", default=",".join(DEFAULT_CLIPS), help="comma-separated clip names")
+    ap.add_argument("--clips", required=True, help="comma-separated clip names of peter/climb_wall_3/")
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--scene-only", action="store_true", help="only rewrite geometry/ from the set's wall cloud")
     ap.add_argument(
