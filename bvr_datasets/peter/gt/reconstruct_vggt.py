@@ -530,7 +530,7 @@ def write_ply(path: Path, pts: np.ndarray, cols: np.ndarray) -> None:
 def reconstruct(
     scene: Path, name: str, vggt: Callable[[list[Path]], dict[str, np.ndarray]]
 ) -> None:
-    """Reconstruct one set, scale it to metres, and write its files.
+    """Reconstruct one set and write its files, in metres where calibrated.
 
     Args:
         scene: `<save-dir>/scene`.

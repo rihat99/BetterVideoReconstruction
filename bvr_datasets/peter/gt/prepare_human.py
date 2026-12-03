@@ -548,7 +548,8 @@ def solve_cam3(clip_dir: Path) -> None:
     and it replaces that pose only if it lowers cam_3's median reprojection error.
     `view_sigma_px` is the front pair's median epipolar distance for each of the two,
     and cam_3's median reprojection error at the pose kept. A rerun starts again from
-    `extrinsics_before_pnp`. Both go into `cameras.npz`.
+    `extrinsics_before_pnp`. `extrinsics_before_pnp` and `view_sigma_px` go into
+    `cameras.npz`.
 
     Args:
         clip_dir: The clip's tree, after the model steps ran on its views.

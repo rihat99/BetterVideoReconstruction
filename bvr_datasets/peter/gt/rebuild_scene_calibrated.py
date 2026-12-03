@@ -92,7 +92,7 @@ PLANE_TRIALS = 2000
 
 
 def load_calibration(scene: Path, name: str) -> dict:
-    """Return a set's calibrated cameras; 16b and 16c keep the front pair.
+    """Return a set's calibrated cameras; 16b and 16c keep only the front pair.
 
     Args:
         scene: `<save-dir>/scene`.
@@ -628,7 +628,7 @@ def wall_plane(points: np.ndarray, calib: dict, gravity: np.ndarray) -> dict:
 def old_before_cleaning(set_dir: Path) -> tuple[np.ndarray, np.ndarray]:
     """Return the old cloud with only its per-pixel masks applied.
 
-    So it compares like for like.
+    Applying only those masks makes the comparison like for like.
 
     Args:
         set_dir: The set's folder.

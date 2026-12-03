@@ -107,11 +107,12 @@ def scene_rows(
             shape the witnesses.
 
     Returns:
-        The rows, and one note per person or joint that was skipped.
+        The rows, and one note per person skipped and per joint at an uncalibrated
+        report joint.
 
     Raises:
         ValueError: The prediction and the annotation differ in frame count, or an
-            annotated joint folds onto more than one report joint.
+            annotated joint folds onto no report joint or onto more than one.
     """
     ann = np.load(
         paths.feature_dir("annotation", scene) / "annotation.npz", allow_pickle=True
@@ -420,7 +421,7 @@ def metrics_line(name: str, p: np.ndarray, y: np.ndarray) -> str:
 
 
 def report(table: dict[str, np.ndarray], heads: dict[str, dict[str, float]]) -> None:
-    """Print the row counts, the cross-validation, the reliability and the fit.
+    """Print the row counts, cross-validation, reliability, stillness and fit.
 
     Args:
         table: The flat table of `build_table`.
@@ -614,7 +615,7 @@ def write_config(path: Path, block: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Fit the confidence heads, print the report, and write the configs.
+    """Fit the confidence heads, print the report; --write updates the configs.
 
     Args:
         argv: Command-line arguments; None reads `sys.argv`.

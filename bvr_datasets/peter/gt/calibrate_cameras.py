@@ -246,7 +246,7 @@ def stereo_fit(
     cal_b: tuple[np.ndarray, np.ndarray],
     size: tuple[int, int],
 ):
-    """Return the pose of camera b in camera a's frame.
+    """Return camera b's extrinsics, with camera a's frame as the world.
 
     Args:
         pts_a: (V, N_CORNERS, 2) corners of camera a.
@@ -552,7 +552,7 @@ def run_set(
         cal_b = (intr[b][1], intr[b][2])
         size = image_size(a)
 
-        # Rank the frame offsets on a few views each.
+        # Rank the frame offsets on at most SCAN_VIEWS views each.
         scan = {}
         for off in OFFSETS:
             pa, pb = pair_views(seen[(name, a)], seen[(name, b)], off)

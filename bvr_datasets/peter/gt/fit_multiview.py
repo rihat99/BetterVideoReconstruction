@@ -241,8 +241,9 @@ class Trial:
             (1, T, 211) configuration where a fit starts.
 
         Raises:
-            ValueError: The cameras' estimates are a metre or more apart (median
-                over the tracked frames): they track different people.
+            ValueError: cam_left's pelvis lies more than a metre from the cameras'
+                mean pelvis (median over the tracked frames): the cameras track
+                different people.
         """
         pelvis = torch.stack(
             [view.estimate.joint_translations[..., 0, :] for view in self.views]

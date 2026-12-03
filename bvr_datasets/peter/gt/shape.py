@@ -104,7 +104,8 @@ def fitted(trial: Trial, tall: float, heavy: float) -> torch.Tensor:
     """Fit the shape of the trial's climber to a measured height and mass.
 
     Args:
-        trial: The trial, fitted with its own shape before.
+        trial: The trial; it is first fitted at the converter's shape, as
+            kinematics_1 does.
         tall: The climber's height in metres.
         heavy: The climber's mass in kilograms.
 
@@ -122,8 +123,8 @@ def fitted(trial: Trial, tall: float, heavy: float) -> torch.Tensor:
     converted = (converted * seen[:, None]).sum(dim=0, keepdim=True) / seen.sum()
     start = placed(trial, body.bake(human, converted))
 
-    # Pose and shape move together; height, mass and the converter's shape hold the
-    # shape where the keypoints leave it free.
+    # Pose and shape move together against the keypoints, the height and the mass; the
+    # converter's shape holds the directions those leave free.
     problem = optim.Problem({"q": start, "betas": converted}, time=("q",))
     problem.cached(terms.RobotManifold(human.model).project, name="pose", reads=("q",))
     problem.cached(

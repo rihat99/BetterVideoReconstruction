@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: Command-line arguments; None reads `sys.argv`.
 
     Returns:
-        The exit code: 0 when every step of every scene is complete, 1 when no scene
-        matches the selection.
+        The exit code: 1 when no scene matches the selection or a step failed on a
+        scene, else 0.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(

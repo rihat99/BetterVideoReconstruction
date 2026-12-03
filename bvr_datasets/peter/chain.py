@@ -148,7 +148,7 @@ def measured_contacts(
         sensors: The sensor file to read.
 
     Raises:
-        ValueError: The clip tracks more than one person, the body file has other
+        ValueError: The clip does not track exactly one person, the body file has other
             contact frames than the body, or no sensor covers a contact frame.
     """
     fitted = files.load_npz(clip.find(bodies), "bvr-kinematics")

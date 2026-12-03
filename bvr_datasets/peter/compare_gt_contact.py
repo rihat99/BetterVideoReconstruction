@@ -11,13 +11,14 @@ Two tables, pooled over every clip of both runs and its four limbs:
 
 * Contacts: how well the estimated labels agree with the boards (the error the second
   table prices), per limb and pooled.
-* Forces: each run's solved limb force against the measured one. The mean absolute
-  error of the size in newtons, and its root-mean-square, which charges a few large
-  misses more than many small ones. The angle between the vectors where both read above
-  50 N, and the correlation of the sizes over time. The load-share error in percentage
-  points, where "the total is right but the limbs are wrong" shows. The hands-to-feet
-  split against the boards' own, the root residual the solve could not explain, and the
-  per-frame force step (jitter), with the boards' own step for scale.
+* Forces: each run's solved limb force against the measured one. The table gives the
+  mean absolute error of the size in newtons and its root-mean-square, which charges a
+  few large misses more than many small ones. It gives the angle between the vectors
+  where both read above 50 N and the correlation of the sizes over time. It gives the
+  load-share error in percentage points, where "the total is right but the limbs are
+  wrong" shows. Last come the hands-to-feet split against the boards' own, the root
+  residual the solve could not explain, and the per-frame force step (jitter), with the
+  boards' own step for scale.
 
 The force table is printed three times: over every clip, then over the clips whose
 reconstruction put the loaded limbs on the wall and over those where it did not
@@ -71,8 +72,9 @@ def limb_forces(kindyn_path: Path, num_frames: int) -> tuple[np.ndarray, np.ndar
         num_frames: N, the frames to keep.
 
     Returns:
-        (N, 4, 3) force of each limb in newtons, summed over its contact frames, and
-        (N,) root residual in body weights, the size of the base wrench's force.
+        (N, 4, 3) force of each limb in newtons, summed over the limb's joints in
+        `contact_forces_world`, and (N,) root residual in body weights, the size of
+        the base wrench's force.
     """
     kindyn = files.load_npz(kindyn_path, "bvr-kindyn")
     members = limb_members([str(x) for x in kindyn["joint_names"]])
